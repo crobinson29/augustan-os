@@ -97,7 +97,7 @@ investigating.)
 
 ## Status: what's built and what's missing
 
-_Checked 2026-12-18: 122 tests passing._
+_Checked 2026-12-18: 134 tests passing._
 
 ### 1. Dashboard: mostly built
 
@@ -112,16 +112,19 @@ Missing:
       shop that stands out (or "All shops 8.0%" when none does)
 - [x] Any date range (same picker as Reports; default last month), compared with the
       period before; 12-month chart
-- [ ] A link or box into the chat command center
+- [x] A question box that opens Ask ATLAS
 
-### 2. Chat command center: not started
+### 2. Chat command center: command mode built
 
-Plan (`/command` page, new sidebar item):
-- [ ] **Command mode, free, built first.** Plain-English commands matched by simple rules,
-      e.g. "profit last month", "sales by shop in November", "food cost % at Downtown",
-      "break-even for Mall". Each command calls a tool from part 3 and shows the answer,
-      how it was calculated, and links to the source report or transactions. Unknown
-      commands get a list of examples. Costs $0, no AI service.
+**Ask ATLAS** (`/command`, sidebar under Finance):
+- [x] **Command mode, free.** [command.ts](src/modules/finance/command.ts) (tests in
+      `tests/command.test.ts`) reads a question with simple rules: picks the tool by
+      keywords, finds the period ("in July", "last 3 months", "Q3"), the shop (full name or
+      code) and, for what-ifs, the changes ("prices up 5%", "10% fewer customers"). Shows
+      "Understood as: …", the answer card, and a "Change the details" link to the
+      calculator. Unknown questions get example questions, never a guess. Costs $0.
+- [ ] One question at a time for now: no follow-ups ("and in August?") and no comparing
+      two shops in one question.
 - [ ] **AI mode, optional, paid.** Uses the Claude API (`@anthropic-ai/sdk`) with tool use,
       calling the *same* tools. Off unless `ANTHROPIC_API_KEY` is set. The Claude API has
       **no free tier**: ask the user before adding it, and let them pick the model
@@ -187,9 +190,9 @@ pilot's real Toast and QuickBooks files.
 1. ~~Calculation functions + tests (part 3).~~ Done.
 2. ~~12 months of sample data (part 4).~~ Done.
 3. ~~Dashboard ratio tiles and date range (part 1).~~ Done.
-4. ~~Tools list and Calculators page.~~ Done. Next: the free command-mode chat (part 2),
-   which reads a typed question, picks a tool and its inputs, and shows `ToolResultCard`.
-5. Optional AI mode, only after the user approves the cost.
+4. ~~Tools list, Calculators page and the free command-mode chat.~~ Done.
+5. Next candidates: seasonal sales forecast; chat history and follow-up questions.
+6. Optional AI mode, only after the user approves the cost.
 
 ## Known out-of-date docs (fix when touching them)
 

@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Suspense } from "react";
 import { BarList, GroupedBarChart } from "@/components/charts";
+import { inputClass } from "@/components/form";
 import { PageHeader } from "@/components/page-header";
 import { formatMoney, money } from "@/lib/money";
 import { requireMember } from "@/lib/session";
@@ -158,6 +159,22 @@ async function DashboardView({ searchParams }: { searchParams: PageProps<"/">["s
 
   return (
     <div className="mt-6 flex flex-col gap-6">
+      <form action="/command" className="flex max-w-xl gap-2">
+        <input
+          name="q"
+          aria-label="Ask ATLAS a question"
+          placeholder="Ask a question, e.g. labor at Lakeside in July"
+          className={`${inputClass} flex-1`}
+          autoComplete="off"
+          maxLength={300}
+        />
+        <button
+          type="submit"
+          className="rounded-md border border-zinc-300 px-3 py-2 text-sm hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800"
+        >
+          Ask
+        </button>
+      </form>
       <div className="flex flex-wrap items-end justify-between gap-3">
         <ReportFilters action="/" scope={scope} mode="range" from={from} to={to} quick={quick} />
         <p className="text-sm text-zinc-500">

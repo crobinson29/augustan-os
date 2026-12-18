@@ -1,0 +1,176 @@
+/**
+ * Command mode for the chat: reads a typed question such as "labor at Lakeside in July"
+ * and works out which financial tool to run, for which period and shop. Simple rules,
+ * no AI service, so it costs nothing and always behaves the same way.
+ *
+ * It never guesses silently: the result says what was understood ("Cost ratios ·
+ * Lakeside · July 2026"), and a question it can't place gets example questions back.
+ *
+ * Pure functions (no database), tested in tests/command.test.ts.
+ */
+import { formatBps } from "./calculators";
+import { isInputError, parsePeriod, type ShopOption } from "./tool-inputs";
+import type { ToolInput, ToolName } from "./tools";
+
+export type Command = {
+  tool: ToolName;
+  input: ToolInput;
+  /** What was understood, to show next to the answer, e.g. "Cost ratios · Lakeside · July 2026". */
+  understood: string;
+};
+export type NotUnderstood = { help: string };
+
+const toolTitles: Record<ToolName, string> = {
+  profit_and_loss: "Profit & loss",
+  cost_ratios: "Cost ratios",
+  break_even: "Break-even",
+  what_if: "What if",
+  cash_runway: "Cash runway",
+  sales_forecast: "Sales forecast",
+  franchise_fees: "Franchise fee check",
+};
+
+/** Example questions, one or two per tool, shown when a question isn't understood. */
+export const exampleQuestions = [
+  "How did we do last month?",
+  "Labor at Lakeside in July",
+  "Food cost % in August",
+  "Break-even for the Mall in January",
+  "What if prices go up 5%?",
+  "What if we had 10% fewer customers in July?",
+  "Did we pay all the royalties in July?",
+  "How long will our cash last?",
+  "Forecast sales",
+];
+
+// Which tool a question is about, checked in this order (the first match wins), so that
+// "what if food costs rise 8%" is a what-if, not a cost ratio question.
+const toolRules: [ToolName, RegExp][] = [
+  ["what_if", /\bwhat if\b|\bif (?:we|prices?|customers?|food|rent|costs?)\b|\b(?:raise|raised|raising|cut|lower) (?:our |the )?prices?\b/],
+  ["break_even", /\bbreak[- ]?even\b/],
+  ["franchise_fees", /\broyalt(?:y|ies)\b|\bfranchise\b|\bbrand fund\b|\bfee check\b/],
+  ["cash_runway", /\brunway\b|\bburn\b|\bcash (?:last|run out|left)\b|\bhow long\b.*\bcash\b|\bcash\b.*\blast\b/],
+  ["sales_forecast", /\bforecast\b|\bpredict|\bprojection\b|\bnext (?:month|quarter|few months)\b|\bwill (?:sales|we sell)\b/],
+  ["cost_ratios", /\bfood cost|\blabou?r\b|\bprime cost\b|\bratios?\b|\bwages?\b|\bpayroll\b|\bstaff(?:ing)? cost/],
+  ["profit_and_loss", /\bprofit|\bloss(?:es)?\b|\bsales\b|\brevenue\b|\bmargin\b|\bp ?& ?l\b|\bhow did\b|\bhow (?:are|were|is|was) (?:we|things|it|business)\b|\bmak(?:e|ing) money\b|\blos(?:e|ing|t) money\b|\bearn/],
+];
+
+const monthWords = "january|february|march|april|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sept|sep|oct|nov|dec";
+
+// Period phrases, longest and most specific first. The text found is read by parsePeriod.
+const periodPatterns: RegExp[] = [
+  /\b(?:from )?\d{4}-\d{2}-\d{2}\s*(?:to|until|through|–|-)\s*\d{4}-\d{2}-\d{2}\b/,
+  /\b\d{4}-\d{2}-\d{2}\b/,
+  /\b\d{4}-\d{2}\b/,
+  /\b(?:last|past|previous) \d{1,2} months\b/,
+  /\b(?:last|previous|this) (?:month|year)\b|\bmonth to date\b|\byear to date\b|\bytd\b/,
+  /\bq[1-4](?: \d{4})?\b/,
+  new RegExp(`\\b(?:${monthWords})(?: (?:of )?\\d{4})?\\b`),
+  // "may" is also an everyday word, so only as a month after in/for/during/of or before a year.
+  /\b(?:in|for|during|of) may(?: \d{4})?\b|\bmay \d{4}\b/,
+  /\b20\d{2}\b/,
+  /\btoday\b|\byesterday\b/,
+];
+
+/** Finds a period in the question, e.g. "in July" → July. Null if there is none. */
+function findPeriod(text: string, today: Date) {
+  for (const pattern of periodPatterns) {
+    const match = pattern.exec(text);
+    if (!match) continue;
+    const phrase = match[0].replace(/^(?:in|for|during|of) (?=may)/, "");
+    return parsePeriod(phrase, today);
+  }
+  return null;
+}
+
+const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/** Finds the shops named in the question, by full name or code ("Lakeside", "S4"). */
+function findShops<T extends ShopOption>(text: string, shops: readonly T[]): T[] {
+  return shops.filter((s) => {
+    const names = [s.name, s.code].filter((n): n is string => Boolean(n));
+    return names.some((n) => new RegExp(`\\b${escape(n.toLowerCase())}\\b`).test(text));
+  });
+}
+
+type Change = "price" | "volume" | "cost" | "fixed";
+const changeWords: [Change, RegExp][] = [
+  ["price", /\bprices?\b|\bpricing\b|\bmenu\b/],
+  ["volume", /\bcustomers?\b|\bvisits?\b|\btraffic\b|\bvolume\b|\bfootfall\b|\bguests?\b/],
+  ["cost", /\bfood\b|\bingredients?\b|\bdairy\b|\bsupplies\b|\bcost of sales\b|\bpackaging\b/],
+  ["fixed", /\brent\b|\bfixed\b|\bsalar(?:y|ies)\b|\boverheads?\b|\binsurance\b/],
+];
+const downWords = /\b(?:down|fall|falls|fell|drop|drops|dropped|cut|cuts|fewer|less|lower|decrease|decreases|reduce|reduced|shrink|lose|lost|losing)\b/;
+
+/**
+ * Reads changes like "prices up 5%", "10% fewer customers", "food costs rise 8% and rent
+ * up 3%" into the what-if tool's inputs. Each part of the sentence (split at commas,
+ * "and", "but") gives at most one change.
+ */
+function findChanges(text: string): Partial<Record<Change, string>> {
+  const found: Partial<Record<Change, string>> = {};
+  for (const part of text.split(/,|;|\band\b|\bbut\b|\bwhile\b/)) {
+    const pct = /([+-]?)\s*(\d{1,4}(?:\.\d{1,2})?)\s*(?:%|percent\b|per cent\b)/.exec(part);
+    if (!pct) continue;
+    const subject = changeWords.find(([, words]) => words.test(part))?.[0];
+    if (!subject) continue;
+    const down = pct[1] === "-" || downWords.test(part);
+    found[subject] = `${down ? "-" : "+"}${pct[2]}%`;
+  }
+  return found;
+}
+
+/**
+ * Works out what a question asks. `shops` are the company's shops; `today` decides what
+ * "last month" means.
+ */
+export function interpretCommand<T extends ShopOption>(
+  question: string,
+  shops: readonly T[],
+  today: Date,
+): Command | NotUnderstood {
+  const text = question.toLowerCase().replace(/[’']/g, "'").replace(/[?!]/g, " ").replace(/\s+/g, " ").trim();
+  if (text === "") return { help: "Ask a question about the business, for example:" };
+
+  const tool = toolRules.find(([, rule]) => rule.test(text))?.[0];
+  if (!tool) return { help: `I didn't recognise "${question.trim()}". I can answer questions like these:` };
+
+  const input: ToolInput = {};
+  const parts: string[] = [toolTitles[tool]];
+
+  // Cash runway and the forecast always look at the latest months; no period or shop.
+  if (tool !== "cash_runway" && tool !== "sales_forecast") {
+    const period = findPeriod(text, today);
+    if (isInputError(period)) return { help: period.error };
+    if (period) input.period = `${period.from} to ${period.to}`;
+
+    if (tool !== "franchise_fees") {
+      const named = findShops(text, shops);
+      if (named.length > 1) {
+        return { help: `That names ${named.map((s) => s.name).join(" and ")}. I can look at one shop at a time, or all shops together: try asking about each one.` };
+      }
+      if (named.length === 1) {
+        input.shop = named[0].code ?? named[0].name;
+        parts.push(named[0].name);
+      } else {
+        parts.push("All shops");
+      }
+    }
+    parts.push(period ? period.label : "last month (no period given)");
+  }
+
+  if (tool === "what_if") {
+    const changes = findChanges(text);
+    if (Object.keys(changes).length === 0) {
+      return { help: 'What should change? Say it with a percentage, for example "what if prices go up 5%" or "what if we had 10% fewer customers".' };
+    }
+    Object.assign(input, changes);
+    const named: Record<Change, string> = { price: "prices", volume: "customers", cost: "food costs", fixed: "fixed costs" };
+    for (const [key, value] of Object.entries(changes) as [Change, string][]) {
+      const bps = Math.round(Number(value.replace("%", "")) * 100);
+      parts.push(`${named[key]} ${bps > 0 ? "+" : ""}${formatBps(bps)}`);
+    }
+  }
+
+  return { tool, input, understood: parts.join(" · ") };
+}

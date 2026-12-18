@@ -125,12 +125,23 @@ const profitAndLoss: Tool = {
       { label: "Margin", value: pct(marginBps) },
     ];
     // Without a shop: each shop's profit too, best first.
+    // Without a shop: each shop's profit too, best first, and which shops lost money.
+    let byShop = "";
     if (!shop && scope.locations && scope.locations.length > 1) {
       const rows = scope.locations
         .map((l) => ({ l, c: costBreakdown(totals.filter((t) => t.column === l.id)) }))
+        .filter((x) => x.c.netSales !== 0n || x.c.netProfit !== 0n)
         .sort((a, b) => Number(b.c.netProfit - a.c.netProfit));
       for (const { l, c: sc } of rows) {
         figures.push({ label: `${l.name} profit`, value: `${fmt(sc.netProfit)} (${pct(ratioBps(sc.netProfit, sc.netSales))})`, tone: sc.netProfit < 0n ? "bad" : undefined });
+      }
+      const losing = rows.filter((x) => x.c.netProfit < 0n);
+      if (rows.length > 0) {
+        byShop =
+          ` Best: ${rows[0].l.name} (${fmt(rows[0].c.netProfit)}).` +
+          (losing.length === 0
+            ? " Every shop made a profit before whole-company costs."
+            : ` Losing money: ${losing.map((x) => `${x.l.name} (${fmt(x.c.netProfit)})`).join(", ")}.`);
       }
     }
     const made = c.netProfit >= 0n ? `made a net profit of ${fmt(c.netProfit)}` : `lost ${fmt(-c.netProfit)}`;
@@ -139,7 +150,7 @@ const profitAndLoss: Tool = {
       answer:
         c.netSales === 0n && costs === 0n
           ? `Nothing was recorded for ${where(shop)} in ${period.label}.`
-          : `${where(shop)} ${made} on ${fmt(c.netSales)} of sales in ${period.label}${marginBps === null ? "" : ` (a ${formatBps(marginBps)} margin)`}.`,
+          : `${where(shop)} ${made} on ${fmt(c.netSales)} of sales in ${period.label}${marginBps === null ? "" : ` (a ${formatBps(marginBps)} margin)`}.${byShop}`,
       figures,
       method: "Net sales minus all costs (food, labor, rent, fees and everything else) recorded in the period. Margin is net profit as a share of net sales.",
       sources: [plLink(scope, period)],
