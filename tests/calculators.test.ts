@@ -1,0 +1,237 @@
+import { describe, expect, test } from "vitest";
+import type { AccountGroup, AccountType } from "@/generated/prisma/enums";
+import {
+  averagePerDay,
+  breakEvenSales,
+  cashRunway,
+  costBreakdown,
+  daysInclusive,
+  divRound,
+  isLaborCode,
+  percentChange,
+  ratioBps,
+  scaleBy,
+  shopRatios,
+  trailingAverageForecast,
+  whatIf,
+} from "@/modules/finance/calculators";
+import type { AccountTotal } from "@/modules/finance/reports";
+
+const t = (code: string, type: AccountType, group: AccountGroup, debit: number, credit: number): AccountTotal => ({
+  code,
+  name: `Account ${code}`,
+  type,
+  group,
+  column: "shopA",
+  debit: BigInt(debit),
+  credit: BigInt(credit),
+});
+
+/**
+ * One shop's month, in cents, using the food & beverage franchise chart:
+ * $1,000 sales; $250 food and packaging; $200 labor; $80 franchise fees (6% + 2%);
+ * $26 card fees; $300 rent. Net profit = 1,000 − 250 − 200 − 80 − 26 − 300 = $144.
+ */
+const month = [
+  t("4000", "INCOME", "REVENUE", 0, 100000),
+  t("5000", "EXPENSE", "COST_OF_SALES", 20000, 0),
+  t("5100", "EXPENSE", "COST_OF_SALES", 5000, 0),
+  t("6000", "EXPENSE", "OPERATING_EXPENSE", 18000, 0),
+  t("6050", "EXPENSE", "OPERATING_EXPENSE", 2000, 0),
+  t("6100", "EXPENSE", "OPERATING_EXPENSE", 6000, 0),
+  t("6110", "EXPENSE", "OPERATING_EXPENSE", 2000, 0),
+  t("6300", "EXPENSE", "OPERATING_EXPENSE", 2600, 0),
+  t("6200", "EXPENSE", "OPERATING_EXPENSE", 30000, 0),
+];
+
+describe("rounding helpers", () => {
+  test("divRound rounds to the nearest whole number, halves away from zero", () => {
+    expect(divRound(7n, 3n)).toBe(2n); // 2.33
+    expect(divRound(5n, 2n)).toBe(3n); // 2.5
+    expect(divRound(-5n, 2n)).toBe(-3n); // -2.5
+    expect(divRound(-7n, 3n)).toBe(-2n); // -2.33
+    expect(() => divRound(1n, 0n)).toThrow();
+  });
+
+  test("scaleBy changes an amount by a percentage", () => {
+    expect(scaleBy(10000n, 500)).toBe(10500n); // +5%
+    expect(scaleBy(999n, -1000)).toBe(899n); // −10% of $9.99 = $8.991 → $8.99
+    expect(scaleBy(12345n, 0)).toBe(12345n);
+  });
+});
+
+describe("percentages", () => {
+  test("ratioBps gives a share in basis points, rounded", () => {
+    expect(ratioBps(2500n, 10000n)).toBe(2500); // 25%
+    expect(ratioBps(1n, 3n)).toBe(3333); // 33.33%
+    expect(ratioBps(2n, 3n)).toBe(6667); // 66.67%
+  });
+
+  test("ratioBps refuses to divide by zero or negative sales", () => {
+    expect(ratioBps(100n, 0n)).toBeNull();
+    expect(ratioBps(100n, -5n)).toBeNull();
+  });
+
+  test("percentChange compares with the earlier number", () => {
+    expect(percentChange(1250n, 1000n)).toBe(2500); // up 25%
+    expect(percentChange(750n, 1000n)).toBe(-2500); // down 25%
+    expect(percentChange(-50n, -100n)).toBe(5000); // a loss halving is an improvement
+    expect(percentChange(100n, 0n)).toBeNull();
+  });
+});
+
+describe("cost breakdown and shop ratios", () => {
+  const costs = costBreakdown(month);
+
+  test("sorts costs into the right buckets", () => {
+    expect(costs.netSales).toBe(100000n);
+    expect(costs.costOfSales).toBe(25000n); // food + packaging
+    expect(costs.labor).toBe(20000n); // wages + payroll tax
+    expect(costs.franchiseFees).toBe(8000n); // royalty + brand fund
+    expect(costs.variableCosts).toBe(35600n); // cost of sales + franchise fees + card fees
+    expect(costs.fixedCosts).toBe(50000n); // labor + rent
+    expect(costs.netProfit).toBe(14400n);
+  });
+
+  test("variable and fixed costs add up to all costs", () => {
+    expect(costs.netSales - costs.variableCosts - costs.fixedCosts).toBe(costs.netProfit);
+  });
+
+  test("works out the standard ratios", () => {
+    expect(shopRatios(costs)).toEqual({
+      foodCostBps: 2500, // 25%
+      laborBps: 2000, // 20%
+      primeCostBps: 4500, // 45%
+      franchiseFeesBps: 800, // 8%, matching 6% + 2%
+      netMarginBps: 1440, // 14.4%
+    });
+  });
+
+  test("refunds and discounts reduce net sales before ratios are worked out", () => {
+    const withRefunds = costBreakdown([...month, t("4900", "INCOME", "CONTRA_REVENUE", 20000, 0)]);
+    expect(withRefunds.netSales).toBe(80000n);
+    expect(shopRatios(withRefunds).foodCostBps).toBe(3125); // 250 ÷ 800
+  });
+
+  test("ratios are empty, not zero, when there are no sales", () => {
+    const ratios = shopRatios(costBreakdown([t("6200", "EXPENSE", "OPERATING_EXPENSE", 30000, 0)]));
+    expect(ratios.foodCostBps).toBeNull();
+    expect(ratios.primeCostBps).toBeNull();
+  });
+
+  test("labor means accounts 6000 to 6099 only", () => {
+    expect(isLaborCode("6000")).toBe(true);
+    expect(isLaborCode("6060")).toBe(true);
+    expect(isLaborCode("6100")).toBe(false); // royalties
+    expect(isLaborCode("5999")).toBe(false);
+  });
+});
+
+describe("break-even", () => {
+  test("finds the sales where profit is zero, rounded up to the cent", () => {
+    // 50,000 × 100,000 ÷ (100,000 − 35,600) = 77,639.75 → 77,640
+    const breakEven = breakEvenSales(costBreakdown(month));
+    expect(breakEven).toBe(77640n);
+    // Check: at that level of sales, profit is zero or a fraction of a cent above.
+    const profit = breakEven! - (breakEven! * 35600n) / 100000n - 50000n;
+    expect(profit >= 0n && profit < 100n).toBe(true);
+  });
+
+  test("is zero when there are no fixed costs", () => {
+    expect(breakEvenSales({ netSales: 1000n, variableCosts: 400n, fixedCosts: 0n })).toBe(0n);
+  });
+
+  test("is empty when it can't be worked out", () => {
+    expect(breakEvenSales({ netSales: 0n, variableCosts: 0n, fixedCosts: 500n })).toBeNull();
+    // Variable costs eat every dollar of sales: selling more never helps.
+    expect(breakEvenSales({ netSales: 1000n, variableCosts: 1000n, fixedCosts: 500n })).toBeNull();
+  });
+});
+
+describe("daily averages", () => {
+  test("counts both the first and last day", () => {
+    expect(daysInclusive("2026-11-01", "2026-11-30")).toBe(30);
+    expect(daysInclusive("2028-02-01", "2028-02-29")).toBe(29); // leap year
+    expect(daysInclusive("2026-11-05", "2026-11-05")).toBe(1);
+  });
+
+  test("refuses periods that end before they start, or bad dates", () => {
+    expect(daysInclusive("2026-11-30", "2026-11-01")).toBeNull();
+    expect(daysInclusive("not a date", "2026-11-01")).toBeNull();
+  });
+
+  test("spreads an amount evenly over the days", () => {
+    expect(averagePerDay(3000000n, "2026-11-01", "2026-11-30")).toBe(100000n); // $30,000 → $1,000/day
+    expect(averagePerDay(100n, "2026-11-01", "2026-11-03")).toBe(33n); // $1.00 over 3 days
+  });
+});
+
+describe("cash runway", () => {
+  test("months of cash left at the average monthly burn", () => {
+    // Average loss $2,000/month; $12,000 in the bank → 6 months.
+    expect(cashRunway(1200000n, [-100000n, -200000n, -300000n])).toEqual({ burnPerMonth: 200000n, months: 6 });
+  });
+
+  test("rounds down to one decimal, never sounding better than it is", () => {
+    // $10,000 ÷ $3,000/month = 3.33 → 3.3
+    expect(cashRunway(1000000n, [-300000n]).months).toBe(3.3);
+  });
+
+  test("no runway figure when cash is going up or there is no history", () => {
+    expect(cashRunway(1000000n, [100000n, -50000n])).toEqual({ burnPerMonth: 0n, months: null });
+    expect(cashRunway(1000000n, [])).toEqual({ burnPerMonth: 0n, months: null });
+  });
+
+  test("zero months when cash has already run out", () => {
+    expect(cashRunway(0n, [-100000n]).months).toBe(0);
+  });
+});
+
+describe("forecast", () => {
+  test("repeats the average of the last few months", () => {
+    // Average of 200, 300, 600 = 366.67 → 367
+    expect(trailingAverageForecast([100n, 200n, 300n, 600n], 3, 2)).toEqual([367n, 367n]);
+  });
+
+  test("uses all the history when there is less than the window", () => {
+    expect(trailingAverageForecast([100n, 300n], 6, 1)).toEqual([200n]);
+  });
+
+  test("gives nothing without history", () => {
+    expect(trailingAverageForecast([], 3, 2)).toEqual([]);
+    expect(trailingAverageForecast([100n], 3, 0)).toEqual([]);
+  });
+});
+
+describe("what if", () => {
+  const base = costBreakdown(month); // sales 100,000; profit 14,400
+
+  test("no changes gives back the same profit", () => {
+    const result = whatIf(base, {});
+    expect(result.profit).toBe(14400n);
+    expect(result.profitChange).toBe(0n);
+  });
+
+  test("raising prices raises sales and the fees charged on sales, not food costs", () => {
+    // Sales 110,000; food 25,000; fees 10,600 → 11,660; fixed 50,000.
+    const result = whatIf(base, { priceBps: 1000 });
+    expect(result.netSales).toBe(110000n);
+    expect(result.variableCosts).toBe(36660n);
+    expect(result.profit).toBe(23340n);
+    expect(result.profitChange).toBe(8940n);
+  });
+
+  test("fewer customers lowers sales, food costs and fees together", () => {
+    // Sales 90,000; food 22,500; fees 9,540 → profit 7,960.
+    const result = whatIf(base, { volumeBps: -1000 });
+    expect(result.netSales).toBe(90000n);
+    expect(result.variableCosts).toBe(32040n);
+    expect(result.profit).toBe(7960n);
+    expect(result.profitChange).toBe(-6440n);
+  });
+
+  test("ingredient and fixed cost changes", () => {
+    expect(whatIf(base, { variableCostBps: 800 }).profitChange).toBe(-2000n); // food 25,000 → 27,000
+    expect(whatIf(base, { fixedCostBps: 500 }).profitChange).toBe(-2500n); // fixed 50,000 → 52,500
+  });
+});
