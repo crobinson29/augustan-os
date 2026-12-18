@@ -30,6 +30,21 @@ whole business, strong security, AI on top of real company data) but stands apar
 3. **Fast, self-serve setup.** Useful in days, not months, without consultants.
 4. Secondary: easy to get data in and out (no lock-in), and clear published pricing.
 
+## First trial customer
+
+A franchisee running **4 ice cream shops** (franchise locations of a brand he doesn't own).
+
+- **Today:** QuickBooks for the books, Toast as the register (POS).
+- **Trial approach:** run ATLAS alongside QuickBooks and check the numbers match before relying on it.
+- **What matters most for him:**
+  - profit & loss per shop and for all four combined
+  - daily sales imported from Toast exports (an automatic Toast connection comes later)
+  - franchise fees (royalty and marketing fees, usually a % of sales) tracked per shop
+  - bank statement import
+- **Still to confirm:** are the four shops one company, or each its own LLC?
+- **Rough target:** a usable trial after M0–M3 plus putting the app online (about 6–9 weeks
+  at a few sessions per week).
+
 ## Core concept: double-entry accounting
 
 Every money movement is recorded in at least two accounts that balance.
@@ -53,10 +68,13 @@ Users don't need to think in debits and credits; the screens ask simple question
 Each milestone ends with something you can open and use.
 
 ### M0: Foundation
-- [ ] PostgreSQL database (hosted, free tier) connected through Prisma
+- [x] PostgreSQL database connected through Prisma (local PostgreSQL 18 for development;
+      hosted free tier when we put the app online)
 - [ ] Sign-in and user accounts
-- [ ] Organizations, entities, members and basic roles (owner, admin, member, viewer)
-- [ ] Audit log
+- [x] Organizations, entities, locations, members and roles (owner, admin, member, viewer):
+      database tables and demo data
+- [ ] Role checks enforced on every screen and action (needs sign-in)
+- [x] Audit log table and helper (`src/lib/audit.ts`)
 - [x] App layout: sidebar navigation and page shell
 - [x] Money helper with automated tests proving exact math (`src/lib/money.ts`)
 
@@ -71,6 +89,9 @@ Each milestone ends with something you can open and use.
 - [ ] Original currency plus exchange rate on each transaction
 - [ ] Searchable transaction list; edit and reverse
 - [ ] Bank statement import from CSV
+- [ ] Toast daily sales export import
+- [ ] Locations (e.g. each shop) on every transaction, for per-location reports
+- [ ] Franchise fees (royalty / marketing % of sales) calculated per location
 - [ ] Optional approvals (submitted → approved → recorded), off by default
 
 ### M3: Reports and dashboard

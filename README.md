@@ -5,12 +5,25 @@ The current goal is **ATLAS V1**, a financial intelligence and business manageme
 
 ## Run it on your computer
 
+You need Node.js (LTS) and PostgreSQL running locally, plus a `.env` file in this folder
+with `DATABASE_URL` pointing at the `atlas` database (the file is private and never
+committed).
+
 ```powershell
 npm install
+npm run db:migrate
+npm run db:seed
 npm run dev
 ```
 
 Then open http://localhost:3000 in your browser.
+
+## Database commands
+
+- `npm run db:migrate`: apply database changes after editing `prisma/schema.prisma`
+  (add `-- --name what_changed` when you make a new change)
+- `npm run db:seed`: add demo data (a demo company with four shops)
+- `npm run db:studio`: browse and edit the database in your web browser
 
 ## Folders
 

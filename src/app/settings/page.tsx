@@ -1,10 +1,114 @@
+import { Suspense } from "react";
+import { connection } from "next/server";
 import { ComingSoon, PageHeader } from "@/components/page-header";
+import { db } from "@/lib/db";
 
 export default function SettingsPage() {
   return (
     <>
-      <PageHeader title="Settings" description="Your organization, its companies, members and permissions." />
-      <ComingSoon milestone="M0">Organizations, companies (entities), team members and roles, once sign-in is added.</ComingSoon>
+      <PageHeader
+        title="Settings"
+        description="Your organization, its companies, members and permissions."
+      />
+      <Suspense fallback={<p className="mt-6 text-sm text-zinc-500">Loading…</p>}>
+        <OrganizationOverview />
+      </Suspense>
+      <ComingSoon milestone="M0">
+        Signing in, inviting team members, and editing companies and locations.
+      </ComingSoon>
     </>
+  );
+}
+
+async function OrganizationOverview() {
+  // Read fresh data from the database for every visit, rather than once at build time.
+  await connection();
+
+  // Until sign-in exists, show the first organization. Later this will be the
+  // organization of the signed-in user.
+  const org = await db.organization.findFirst({
+    orderBy: { createdAt: "asc" },
+    include: {
+      entities: {
+        where: { archivedAt: null },
+        orderBy: { name: "asc" },
+        include: { locations: { where: { archivedAt: null }, orderBy: { code: "asc" } } },
+      },
+      memberships: { include: { user: true }, orderBy: { createdAt: "asc" } },
+      auditLogs: { orderBy: { createdAt: "desc" }, take: 8 },
+    },
+  });
+
+  if (!org) {
+    return (
+      <p className="mt-6 text-sm text-zinc-600">
+        No organization yet. Run <code>npm run db:seed</code> to add demo data.
+      </p>
+    );
+  }
+
+  return (
+    <div className="mt-6 grid gap-6 lg:grid-cols-2">
+      <Card title="Organization">
+        <dl className="grid grid-cols-[8rem_1fr] gap-y-1 text-sm">
+          <dt className="text-zinc-500">Name</dt>
+          <dd>{org.name}</dd>
+          <dt className="text-zinc-500">Report currency</dt>
+          <dd>{org.baseCurrency}</dd>
+        </dl>
+      </Card>
+
+      <Card title="Members">
+        <ul className="text-sm">
+          {org.memberships.map((m) => (
+            <li key={m.id} className="flex justify-between py-1">
+              <span>{m.user.name ?? m.user.email}</span>
+              <span className="text-zinc-500">{m.role.toLowerCase()}</span>
+            </li>
+          ))}
+        </ul>
+      </Card>
+
+      <Card title="Companies and locations">
+        {org.entities.map((entity) => (
+          <div key={entity.id} className="text-sm">
+            <p className="font-medium">
+              {entity.legalName ?? entity.name}{" "}
+              <span className="font-normal text-zinc-500">· {entity.currency}</span>
+            </p>
+            <ul className="mt-1 grid grid-cols-2 gap-1">
+              {entity.locations.map((loc) => (
+                <li key={loc.id} className="rounded bg-zinc-100 px-2 py-1 dark:bg-zinc-800">
+                  {loc.code ? <span className="text-zinc-500">{loc.code} </span> : null}
+                  {loc.name}
+                </li>
+              ))}
+            </ul>
+          </div>
+        ))}
+      </Card>
+
+      <Card title="Recent changes (audit trail)">
+        <ul className="text-sm">
+          {org.auditLogs.map((log) => (
+            <li key={log.id} className="flex justify-between gap-4 py-1">
+              <span>
+                {log.action} {log.objectType}
+              </span>
+              <span className="text-zinc-500">{log.createdAt.toLocaleString("en-US")}</span>
+            </li>
+          ))}
+        </ul>
+      </Card>
+    </div>
+  );
+}
+
+function Card({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <section className="rounded-lg border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-950">
+      <h2 className="mb-3 text-sm font-semibold text-zinc-900 dark:text-zinc-100">{title}</h2>
+      {children}
+    </section>
   );
 }
