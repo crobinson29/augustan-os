@@ -12,7 +12,7 @@ import { PrismaClient } from "../src/generated/prisma/client";
 import { recordAudit } from "../src/lib/audit";
 import { createDefaultChart } from "../src/modules/finance/default-chart";
 import { moneyInLines, moneyOutLines, transferLines, type LineDraft } from "../src/modules/finance/journal";
-import { postEntry } from "../src/modules/finance/post-entry";
+import { postEntry, saveOpeningBalances } from "../src/modules/finance/post-entry";
 import { feeOn } from "../src/modules/finance/franchise-fees";
 
 const db = new PrismaClient({
@@ -52,6 +52,50 @@ async function main() {
   await ensureDemoChart();
   await ensureDemoTransactions();
   await ensureDemoFeeRates();
+  await ensureDemoOpeningBalances();
+}
+
+/**
+ * Where the demo books stood on Oct 31, 2026, the day before the demo data starts.
+ * Matches docs/samples/quickbooks-trial-balance-sample.csv.
+ */
+async function ensureDemoOpeningBalances() {
+  const entity = await db.entity.findFirst({
+    where: { organization: { slug: DEMO_SLUG } },
+    include: { accounts: true, organization: true },
+  });
+  if (!entity) return;
+  const existing = await db.journalEntry.count({ where: { entityId: entity.id, kind: "OPENING_BALANCE" } });
+  if (existing > 0) return;
+  const dollars: Record<string, number> = {
+    "1000": 1200, // register floats and safe
+    "1010": 25000,
+    "1300": 4500,
+    "1500": 180000,
+    "1590": -40000, // accumulated depreciation reduces equipment
+    "1700": 60000, // franchise fees paid to open the shops
+    "1790": -12000,
+    "2100": 8000,
+    "2200": 3100,
+    "2700": 120000,
+    "3000": 50000,
+  };
+  const balances = Object.entries(dollars).map(([code, amount]) => {
+    const account = entity.accounts.find((a) => a.code === code);
+    if (!account) throw new Error(`Demo opening balances need account ${code}.`);
+    return { accountId: account.id, type: account.type, amount: BigInt(amount) * 100n };
+  });
+  await db.$transaction((tx) =>
+    saveOpeningBalances(tx, {
+      organizationId: entity.organizationId,
+      entityId: entity.id,
+      asOf: new Date(Date.UTC(2026, 9, 31)),
+      balances,
+      actorId: null,
+      source: "SEED",
+    }),
+  );
+  console.log("Added demo opening balances as of 2026-10-31.");
 }
 
 /** The demo brand charges a 6% royalty and a 2% brand marketing fund. */

@@ -7,6 +7,7 @@ import type { Prisma } from "@/generated/prisma/client";
 import type { EntryKind, EntrySource } from "@/generated/prisma/enums";
 import { recordAudit } from "@/lib/audit";
 import { checkBalanced, formatEntryNumber, reverseLines, type LineDraft } from "./journal";
+import { openingLines, RETAINED_EARNINGS_CODE, type OpeningBalance } from "./opening-balances";
 
 export class PostingError extends Error {
   constructor(message: string) {
@@ -127,7 +128,14 @@ export async function postEntry(tx: Prisma.TransactionClient, input: PostEntryIn
  */
 export async function reverseEntry(
   tx: Prisma.TransactionClient,
-  input: { organizationId: string; entryId: string; date: Date; actorId: string | null },
+  input: {
+    organizationId: string;
+    entryId: string;
+    date: Date;
+    actorId: string | null;
+    /** Opening balances are only replaced from their own page, never reversed alone. */
+    allowOpening?: boolean;
+  },
 ) {
   const original = await tx.journalEntry.findFirst({
     where: { id: input.entryId, entity: { organizationId: input.organizationId } },
@@ -135,6 +143,9 @@ export async function reverseEntry(
   });
   if (!original) throw new PostingError("Entry not found.");
   if (original.kind === "REVERSAL") throw new PostingError("A reversal can't be reversed.");
+  if (original.kind === "OPENING_BALANCE" && !input.allowOpening) {
+    throw new PostingError("Change opening balances on the Opening balances page.");
+  }
   if (original.reversedBy) throw new PostingError("This entry has already been reversed.");
   // A reversal can't be dated before the entry it cancels.
   const date = input.date < original.date ? original.date : input.date;
@@ -149,5 +160,54 @@ export async function reverseEntry(
     lines: reverseLines(original.lines),
     actorId: input.actorId,
     reversesId: original.id,
+  });
+}
+
+/**
+ * Sets a company's opening balances. If it already has some, they are reversed and the
+ * new ones recorded, so the history shows every change. Balances are company-wide (no shop).
+ */
+export async function saveOpeningBalances(
+  tx: Prisma.TransactionClient,
+  input: {
+    organizationId: string;
+    entityId: string;
+    asOf: Date;
+    balances: readonly OpeningBalance[];
+    actorId: string | null;
+    source?: EntrySource;
+  },
+) {
+  const retained = await tx.ledgerAccount.findFirst({
+    where: { entityId: input.entityId, code: RETAINED_EARNINGS_CODE },
+    select: { id: true },
+  });
+  if (!retained) throw new PostingError(`This company needs account ${RETAINED_EARNINGS_CODE} Retained earnings.`);
+  const { lines } = openingLines(input.balances, retained.id);
+
+  const current = await tx.journalEntry.findFirst({
+    where: { entityId: input.entityId, kind: "OPENING_BALANCE", reversedBy: null },
+    select: { id: true },
+  });
+  if (current) {
+    await reverseEntry(tx, {
+      organizationId: input.organizationId,
+      entryId: current.id,
+      date: input.asOf,
+      actorId: input.actorId,
+      allowOpening: true,
+    });
+  }
+  if (lines.length === 0) return null;
+  const asOfText = input.asOf.toISOString().slice(0, 10);
+  return postEntry(tx, {
+    organizationId: input.organizationId,
+    entityId: input.entityId,
+    date: input.asOf,
+    memo: `Opening balances as of ${asOfText}`,
+    kind: "OPENING_BALANCE",
+    source: input.source ?? "MANUAL",
+    lines,
+    actorId: input.actorId,
   });
 }

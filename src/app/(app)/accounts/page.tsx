@@ -83,9 +83,16 @@ async function AccountsView({
         ) : (
           <p className="font-medium">{entity.legalName ?? entity.name}</p>
         )}
-        <Link href={query({ archived: !showArchived })} className="text-zinc-600 underline dark:text-zinc-400">
-          {showArchived ? "Hide archived accounts" : "Show archived accounts"}
-        </Link>
+        <span className="flex gap-4">
+          {canEdit ? (
+            <Link href={`/accounts/opening-balances?entity=${entity.id}`} className="text-zinc-600 underline dark:text-zinc-400">
+              Opening balances
+            </Link>
+          ) : null}
+          <Link href={query({ archived: !showArchived })} className="text-zinc-600 underline dark:text-zinc-400">
+            {showArchived ? "Hide archived accounts" : "Show archived accounts"}
+          </Link>
+        </span>
       </div>
 
       {canEdit ? (

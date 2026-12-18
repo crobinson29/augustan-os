@@ -1,4 +1,6 @@
+import Link from "next/link";
 import { Suspense } from "react";
+import { db } from "@/lib/db";
 import { PageHeader } from "@/components/page-header";
 import { requireMember } from "@/lib/session";
 import { toDateInput } from "@/modules/finance/journal";
@@ -31,7 +33,11 @@ async function BalanceSheetView({ searchParams }: { searchParams: PageProps<"/re
     { key: "today", from: to, to: today, label: "Today" },
     { key: "end-last", from: lastMonth.to, to: lastMonth.to, label: `End of ${lastMonth.label}` },
   ];
-  const bs = balanceSheet(await accountTotals({ scope, from: null, to, columns: "none" }));
+  const [totals, openingCount] = await Promise.all([
+    accountTotals({ scope, from: null, to, columns: "none" }),
+    db.journalEntry.count({ where: { entityId: { in: scope.entityIds }, kind: "OPENING_BALANCE", reversedBy: null } }),
+  ]);
+  const bs = balanceSheet(totals);
   const cur = scope.currency;
   const query = new URLSearchParams({ entity: scope.key, from: one(params.from) || lastMonth.from, to }).toString();
 
@@ -117,10 +123,16 @@ async function BalanceSheetView({ searchParams }: { searchParams: PageProps<"/re
           ? "✓ Balanced: what the business owns equals what it owes plus the owners' share."
           : "These don't balance. This should never happen; please report it."}
       </p>
-      <p className="text-xs text-zinc-500">
-        The demo books start in November 2026 with no opening balances, so some balances (like the
-        credit card) only reflect activity since then.
-      </p>
+      {openingCount < scope.entityIds.length ? (
+        <p className="text-xs text-zinc-500">
+          {scope.entityIds.length > 1 ? "Some companies have" : "This company has"} no opening balances yet, so
+          balances only count what was recorded in ATLAS. Add them in{" "}
+          <Link href={`/accounts/opening-balances?entity=${scope.entityIds[0]}`} className="underline">
+            Chart of accounts → Opening balances
+          </Link>
+          .
+        </p>
+      ) : null}
     </div>
   );
 }

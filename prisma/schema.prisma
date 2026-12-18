@@ -250,6 +250,8 @@ enum EntryKind {
   JOURNAL
   /// Cancels an earlier entry by recording its exact opposite.
   REVERSAL
+  /// Starting balances carried over from the old books (e.g. QuickBooks).
+  OPENING_BALANCE
 }
 
 /// Where an entry came from.

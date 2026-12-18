@@ -15,6 +15,7 @@ const kindLabels = {
   TRANSFER: "Transfer",
   JOURNAL: "Journal entry",
   REVERSAL: "Reversal",
+  OPENING_BALANCE: "Opening balances",
 } as const;
 
 const sourceLabels = {
@@ -61,7 +62,7 @@ async function EntryDetail({ params }: { params: PageProps<"/transactions/[id]">
 
   const fmt = (amount: bigint) => formatMoney(money(amount, entry.currency));
   const t = totals(entry.lines);
-  const canReverse = hasRole(role, "MEMBER") && entry.kind !== "REVERSAL" && !entry.reversedBy;
+  const canReverse = hasRole(role, "MEMBER") && entry.kind !== "REVERSAL" && entry.kind !== "OPENING_BALANCE" && !entry.reversedBy;
 
   return (
     <div className="mt-6 flex max-w-4xl flex-col gap-4">

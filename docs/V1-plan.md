@@ -118,7 +118,10 @@ Each milestone ends with something you can open and use.
       not yet tried with real multi-company data)
 - [x] Every report number clicks through to its transactions (account detail page)
 - [x] Dashboard: cash, sales, costs, profit, sales vs costs by month, profit by shop
-- [ ] Year-end close (move profit into retained earnings) and opening balances
+- [x] Opening balances: typed in, or filled from a QuickBooks trial balance export;
+      the balancing figure goes to retained earnings
+- [ ] Year-end close (move the year's profit into retained earnings)
+- [ ] Try the trial balance import with the pilot's real QuickBooks export
 
 ### M4: Business management
 - [ ] Customers and vendors

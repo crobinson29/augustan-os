@@ -1,0 +1,3 @@
+-- AlterEnum
+ALTER TYPE "EntryKind" ADD VALUE 'OPENING_BALANCE';
+
