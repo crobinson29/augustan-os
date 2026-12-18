@@ -25,7 +25,10 @@ You can also create an account, or sign in as `demo@atlas.test` with the
 
 - `npm run db:migrate`: apply database changes after editing `prisma/schema.prisma`
   (add `-- --name what_changed` when you make a new change)
-- `npm run db:seed`: add demo data (a demo company with four shops)
+- `npm run db:seed`: add demo data (a demo company with four ice cream shops and a year of
+  transactions, December 2025 to November 2026)
+- `npm run db:reset-demo`: delete the demo company and build it again (other companies are
+  not touched)
 - `npm run db:studio`: browse and edit the database in your web browser
 
 After changing the database layout, restart `npm run dev` so the app picks up the change.

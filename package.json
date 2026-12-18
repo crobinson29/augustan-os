@@ -12,6 +12,7 @@
     "postinstall": "prisma generate",
     "db:migrate": "prisma migrate dev",
     "db:seed": "prisma db seed",
+    "db:reset-demo": "tsx prisma/seed.ts --reset-demo",
     "db:studio": "prisma studio",
     "user:create": "tsx scripts/create-user.ts",
     "build:vercel": "node scripts/vercel-build.mjs"

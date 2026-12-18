@@ -1,0 +1,241 @@
+/**
+ * A year of made-up activity for the demo company's four ice cream shops,
+ * December 2025 to November 2026. Used by prisma/seed.ts; tested in tests/demo-data.test.ts.
+ *
+ * Pure code (no database): it returns the entries, and the seed saves them. The numbers
+ * vary, but follow a fixed pattern, so every run gives exactly the same books.
+ *
+ * What the year shows:
+ * - Seasons: busy summers, slow winters (sales in July are about 4× January's).
+ * - Card and cash sales per shop for each week of the month, food bought each week,
+ *   payroll on the 15th and last day, monthly rent, utilities, card fees and franchise
+ *   fees; company-wide insurance, software, loan payments, depreciation and owner's draws.
+ * - Three things for a demo to find (see `demoFindings`):
+ *   1. Riverside's July 2026 royalty was never recorded.
+ *   2. Lakeside is overstaffed: its hourly labor runs about 35% above the others.
+ *   3. Food costs jumped in August 2026 (a dairy price spike).
+ */
+import { feeOn } from "../src/modules/finance/franchise-fees";
+import { moneyInLines, moneyOutLines, transferLines, type LineDraft } from "../src/modules/finance/journal";
+
+/** The demo's opening balances are on this day; activity starts the next day. */
+export const DEMO_OPENING_DATE = new Date(Date.UTC(2025, 10, 30));
+export const DEMO_FIRST_DAY = "2025-12-01";
+export const DEMO_LAST_DAY = "2026-11-30";
+
+export const demoFindings = {
+  missedRoyalty: { shopCode: "S2", month: "2026-07" },
+  overstaffedShop: { shopCode: "S4", laborFactor: 1.35 },
+  foodCostSpike: { month: "2026-08", factor: 1.2 },
+} as const;
+
+export type DemoShop = { id: string; code: string | null };
+
+export type DemoDraft = {
+  date: Date;
+  memo: string;
+  kind: "MONEY_IN" | "MONEY_OUT" | "TRANSFER" | "JOURNAL";
+  lines: LineDraft[];
+};
+
+/** How busy each month is compared with an average month (index 0 = January). */
+const season = [0.45, 0.55, 0.75, 0.95, 1.25, 1.6, 1.75, 1.6, 1.15, 0.85, 0.65, 0.55];
+
+/** Bigger shops sell more; the mall shop sells most. */
+const shopSize: Record<string, number> = { S1: 1.0, S2: 0.8, S3: 1.3, S4: 0.9 };
+
+const dollars = (n: number) => BigInt(Math.round(n * 100));
+const monthOf = (d: Date) => d.toISOString().slice(0, 7);
+const utc = (y: number, m: number, d: number) => new Date(Date.UTC(y, m, d));
+const shortDate = (d: Date) => d.toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+const monthName = (d: Date) => d.toLocaleDateString("en-US", { month: "long", year: "numeric", timeZone: "UTC" });
+
+/**
+ * Builds the year's entries, oldest first.
+ * `account(code)` turns an account code like "1010" into that account's id.
+ */
+export function buildDemoYear(account: (code: string) => string, shops: readonly DemoShop[]): DemoDraft[] {
+  const a = {
+    cash: account("1000"), bank: account("1010"), card: account("2100"), salesTax: account("2200"),
+    loan: account("2700"), draws: account("3100"), sales: account("4000"),
+    food: account("5000"), packaging: account("5100"),
+    wages: account("6000"), managers: account("6010"), payrollTax: account("6050"),
+    royalties: account("6100"), brandFund: account("6110"), localMarketing: account("6120"),
+    rent: account("6200"), cam: account("6210"), utilities: account("6220"),
+    cardFees: account("6300"), software: account("6310"), repairs: account("6400"),
+    insurance: account("6500"), accounting: account("6600"), bankFees: account("6800"),
+    depreciation: account("6900"), amortization: account("6910"), interest: account("7000"),
+    accumDep: account("1590"), accumAmort: account("1790"),
+  };
+
+  // Small fixed "random" generator: amounts vary, but are the same on every run.
+  let state = 20251201;
+  const wobble = (spread: number) => {
+    state = (state * 1103515245 + 12345) % 2147483648;
+    return 1 - spread + (state / 2147483648) * spread * 2;
+  };
+
+  const drafts: DemoDraft[] = [];
+  const out = (date: Date, memo: string, locationId: string | null, amount: bigint, paidFrom: string, category: string) =>
+    drafts.push({ date, memo, kind: "MONEY_OUT", lines: moneyOutLines({ locationId, amount, paidFromAccountId: paidFrom, categoryAccountId: category }) });
+
+  // Card purchases by month, so each month's card bill can be paid on the 25th of the next.
+  const cardCharges = new Map<string, bigint>();
+  const onCard = (date: Date, memo: string, locationId: string | null, amount: bigint, category: string) => {
+    out(date, memo, locationId, amount, a.card, category);
+    cardCharges.set(monthOf(date), (cardCharges.get(monthOf(date)) ?? 0n) + amount);
+  };
+
+  // ── Each shop ──────────────────────────────────────────────────────────────
+  for (const shop of shops) {
+    const code = shop.code ?? "";
+    const size = shopSize[code] ?? 1;
+    const at = shop.id;
+    const laborFactor = code === demoFindings.overstaffedShop.shopCode ? demoFindings.overstaffedShop.laborFactor : 1;
+
+    for (let m = 0; m < 12; m++) {
+      const first = utc(2025, 11 + m, 1);
+      const last = utc(2025, 12 + m, 0);
+      const day = (d: number) => utc(2025, 11 + m, d);
+      const lastDay = last.getUTCDate();
+      const month = monthOf(first);
+      const busy = season[first.getUTCMonth()];
+      const label = monthName(first);
+      const spike = month === demoFindings.foodCostSpike.month;
+
+      // Sales are recorded for each stretch of the month (1–7, 8–14, 15–21, 22–28,
+      // 29–end), so every sale and every purchase belongs to its own month.
+      let sales = 0n;
+      let cardSales = 0n;
+      let firstHalfSales = 0n;
+      for (const [start, end] of [[1, 7], [8, 14], [15, 21], [22, 28], [29, lastDay]]) {
+        if (start > lastDay) continue;
+        const share = (end - start + 1) / 7;
+        const card = dollars(6900 * size * busy * share * wobble(0.12));
+        const cash = dollars(1100 * size * busy * share * wobble(0.15));
+        const stretch = card + cash;
+        sales += stretch;
+        cardSales += card;
+        if (end <= 14) firstHalfSales += stretch;
+        const range = start === end ? `${shortDate(day(start))}` : `${shortDate(day(start))}–${end}`;
+        drafts.push(
+          { date: day(end), memo: `Card sales, ${range}`, kind: "MONEY_IN", lines: moneyInLines({ locationId: at, amount: card, depositAccountId: a.bank, categoryAccountId: a.sales }) },
+          { date: day(end), memo: `Cash sales, ${range}`, kind: "MONEY_IN", lines: moneyInLines({ locationId: at, amount: cash, depositAccountId: a.cash, categoryAccountId: a.sales }) },
+          { date: day(Math.min(end + 1, lastDay)), memo: "Cash deposit to bank", kind: "TRANSFER", lines: transferLines({ locationId: at, amount: cash, fromAccountId: a.cash, toAccountId: a.bank }) },
+        );
+        // Food is bought during each stretch: about 22% of its sales.
+        const foodBps = Math.round(2200 * wobble(0.04) * (spike ? demoFindings.foodCostSpike.factor : 1));
+        onCard(
+          day(Math.min(start + 2, end)),
+          spike ? "Ice cream mix & toppings (Sysco), dairy price surcharge" : "Ice cream mix & toppings (Sysco)",
+          at,
+          (stretch * BigInt(foodBps)) / 10000n,
+          a.food,
+        );
+      }
+
+      // Cups, cones and napkins twice a month: about 5.5% of sales.
+      onCard(day(14), "Cups, cones & napkins", at, (firstHalfSales * 550n) / 10000n, a.packaging);
+      onCard(last, "Cups, cones & napkins", at, ((sales - firstHalfSales) * 550n) / 10000n, a.packaging);
+
+      // Hourly payroll on the 15th and the last day. Hours follow the seasons, but not
+      // all the way: someone has to open every day.
+      const monthHourly = 6300 * size * (0.2 + 0.8 * busy) * laborFactor;
+      for (const payday of [day(15), last]) {
+        const hourly = dollars((monthHourly / 2) * wobble(0.04));
+        out(payday, `Payroll, hourly staff (${shortDate(payday)})`, at, hourly, a.bank, a.wages);
+        out(payday, "Employer payroll taxes, hourly staff", at, (hourly * 765n) / 10000n, a.bank, a.payrollTax);
+      }
+
+      out(first, `${label} rent`, at, dollars(3200 * size), a.bank, a.rent);
+      out(first, `${label} common area charges`, at, dollars(420 * size * wobble(0.05)), a.bank, a.cam);
+      // Freezers and air conditioning work harder in summer.
+      out(day(12), `${label} electricity & water`, at, dollars(600 * size * (0.6 + 0.4 * busy) * wobble(0.08)), a.bank, a.utilities);
+      const salary = dollars(3800);
+      out(last, `Shop manager salary, ${label}`, at, salary, a.bank, a.managers);
+      out(last, "Employer payroll taxes, manager", at, (salary * 765n) / 10000n, a.bank, a.payrollTax);
+      out(last, `Card processing fees, ${label}`, at, (cardSales * 290n) / 10000n, a.bank, a.cardFees);
+      const missed = code === demoFindings.missedRoyalty.shopCode && month === demoFindings.missedRoyalty.month;
+      if (!missed) out(last, `Franchise royalty (6% of ${label} sales)`, at, feeOn(sales, 600), a.bank, a.royalties);
+      out(last, `Brand marketing fund (2% of ${label} sales)`, at, feeOn(sales, 200), a.bank, a.brandFund);
+    }
+
+    // Spring local marketing before the busy season.
+    onCard(utc(2026, 3, 8), "Spring flyers & local sponsorship", at, dollars(900 * size), a.localMarketing);
+  }
+
+  // One-off repair at the Mall shop in the middle of summer.
+  const mall = shops.find((s) => s.code === "S3");
+  if (mall) out(utc(2026, 6, 16), "Dipping cabinet compressor repair", mall.id, dollars(2450), a.bank, a.repairs);
+
+  // ── Whole company (no shop) ────────────────────────────────────────────────
+  // The SBA loan: $120,000 at 7.5% a year, $1,800 of principal each month plus interest.
+  let loanBalance = dollars(120000);
+  for (let m = 0; m < 12; m++) {
+    const first = utc(2025, 11 + m, 1);
+    const last = utc(2025, 12 + m, 0);
+    const label = monthName(first);
+    const day = (d: number) => utc(2025, 11 + m, d);
+
+    onCard(day(5), "POS & software subscriptions", null, dollars(549), a.software);
+    out(day(10), "Bookkeeping & payroll service", null, dollars(450), a.bank, a.accounting);
+    out(day(15), `Business insurance, ${label}`, null, dollars(1120), a.bank, a.insurance);
+
+    // Owner's draws follow the cash: nothing in winter, more in summer.
+    const month = first.getUTCMonth();
+    const draw = [0, 0, 0, 6000, 10000, 18000, 22000, 22000, 14000, 8000, 4000, 0][month];
+    if (draw > 0) out(day(15), "Owner's draw", null, dollars(draw), a.bank, a.draws);
+
+    const interest = (loanBalance * 75n + 6000n) / 12000n; // 7.5% ÷ 12, to the nearest cent
+    const principal = dollars(1800);
+    drafts.push({
+      date: day(20),
+      memo: "SBA loan payment",
+      kind: "JOURNAL",
+      lines: [
+        { accountId: a.loan, locationId: null, debit: principal, credit: 0n, memo: "Principal" },
+        { accountId: a.interest, locationId: null, debit: interest, credit: 0n, memo: "Interest" },
+        { accountId: a.bank, locationId: null, debit: 0n, credit: principal + interest },
+      ],
+    });
+    loanBalance -= principal;
+
+    // Pay last month's card bill in full (December pays the $8,000 carried in).
+    const previous = monthOf(utc(2025, 10 + m, 1));
+    const bill = m === 0 ? dollars(8000) : (cardCharges.get(previous) ?? 0n);
+    if (bill > 0n) {
+      drafts.push({ date: day(25), memo: "Pay credit card balance", kind: "TRANSFER", lines: transferLines({ locationId: null, amount: bill, fromAccountId: a.bank, toAccountId: a.card }) });
+    }
+
+    out(last, "Bank service fees", null, dollars(35), a.bank, a.bankFees);
+    drafts.push(
+      {
+        date: last,
+        memo: `Depreciation, ${label}`,
+        kind: "JOURNAL",
+        lines: [
+          { accountId: a.depreciation, locationId: null, debit: dollars(2140), credit: 0n },
+          { accountId: a.accumDep, locationId: null, debit: 0n, credit: dollars(2140) },
+        ],
+      },
+      {
+        date: last,
+        memo: `Franchise rights amortization, ${label}`,
+        kind: "JOURNAL",
+        lines: [
+          { accountId: a.amortization, locationId: null, debit: dollars(500), credit: 0n },
+          { accountId: a.accumAmort, locationId: null, debit: 0n, credit: dollars(500) },
+        ],
+      },
+    );
+  }
+
+  // Sales tax owed at the start, paid in December.
+  out(utc(2025, 11, 20), "Sales tax payment (November 2025)", null, dollars(3100), a.bank, a.salesTax);
+
+  // Oldest first; entries on the same day keep the order they were made in.
+  return drafts
+    .map((d, i) => ({ d, i }))
+    .sort((x, y) => x.d.date.getTime() - y.d.date.getTime() || x.i - y.i)
+    .map(({ d }) => d);
+}

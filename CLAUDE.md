@@ -97,7 +97,7 @@ investigating.)
 
 ## Status: what's built and what's missing
 
-_Checked 2026-12-18: 68 tests passing._
+_Checked 2026-12-18: 105 tests passing._
 
 ### 1. Dashboard: mostly built
 
@@ -110,7 +110,6 @@ Missing:
 - [ ] Restaurant ratios as tiles: food cost %, labor %, prime cost %, franchise fees %
 - [ ] Any date range (today only last month / this month)
 - [ ] A link or box into the chat command center
-- [ ] Charts only look full once the sample data covers more than one month (see 4)
 
 ### 2. Chat command center: not started
 
@@ -138,32 +137,33 @@ Built: P&L and balance sheet builders and `margin()`
 [fee-check.ts](src/modules/finance/fee-check.ts)), exact money helpers.
 
 Missing:
-- [ ] `src/modules/finance/calculators.ts`: pure, tested functions on bigint cents:
-      food cost %, labor %, prime cost %, gross margin, break-even sales, average daily
-      sales, period-over-period change, cash runway (months of cash at current burn),
-      simple forecast (trailing average), what-if (price or cost change by X%)
+- [x] [calculators.ts](src/modules/finance/calculators.ts) (tests in
+      `tests/calculators.test.ts`): cost breakdown (variable vs fixed), food cost %,
+      labor %, prime cost %, franchise fees %, net margin, break-even sales, average per
+      day, percent change, cash runway, trailing-average forecast, what-if. Percentages
+      are basis points (show with `formatRate`); "can't work it out" is `null`.
 - [ ] `src/modules/finance/tools.ts`: one list of named tools, each with a description,
       typed inputs, an access check, and a result that carries its numbers plus source
       links. The dashboard, a Calculators page and the chat all use this list.
 - [ ] Budgets and budget vs actual (M5 in the plan)
 
-### 4. Sample company data: one month built
+### 4. Sample company data: a full year built
 
-Built ([prisma/seed.ts](prisma/seed.ts)): **Demo Creamery Group** (fictional), one company
+Built ([prisma/seed.ts](prisma/seed.ts) saves what [prisma/demo-data.ts](prisma/demo-data.ts)
+builds; tests in `tests/demo-data.test.ts`): **Demo Creamery Group** (fictional), one company
 "Demo Creamery LLC", four ice cream shops (Downtown S1, Riverside S2, Mall S3, Lakeside S4),
 food-franchise chart of accounts, 6% royalty + 2% brand fund, opening balances on
-2026-10-31, and November 2026 transactions. Login `demo@atlas.test` (password from `.env`),
+2025-11-30, and about 1,700 transactions from December 2025 to November 2026 with seasons
+(July sells about 4× January). Planted findings (`demoFindings`): Riverside's July 2026
+royalty is missing, Lakeside is overstaffed (labor about 39% vs 28–34%), and food cost
+jumps in August 2026. `npm run db:reset-demo` deletes only the demo organization and
+builds it again. Login `demo@atlas.test` (password from `.env`),
 or **Try the demo** on your own computer. Sample import files are in
 [docs/samples/](docs/samples/).
 
 Missing:
-- [ ] 12 months of history (Dec 2025 – Nov 2026) with ice cream seasonality (busy summers,
-      slow winters), so charts, trends and forecasts have something to show. This means
-      moving the opening balance date to 2025-11-30 and updating
-      `docs/samples/quickbooks-trial-balance-sample.csv` to match.
-- [ ] A few deliberate "findings" for demos: a missed royalty payment, one shop with high
-      labor %, a month where food costs jump
-- [ ] Seed must stay safe to run twice and always produce the same numbers
+- [ ] Nothing left for V1. Keep the seed safe to run twice and always producing the same
+      numbers.
 
 ### Other open items from the plan
 

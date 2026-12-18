@@ -10,7 +10,7 @@ Made-up files for trying the import page (Transactions → Import) with the demo
 
 The Toast file's columns are a best guess at Toast's daily sales export. Once we have a real
 export from a shop, the importer will be adjusted to read it exactly.
-- `quickbooks-trial-balance-sample.csv`: a QuickBooks-style trial balance as of Oct 31, 2026,
+- `quickbooks-trial-balance-sample.csv`: a QuickBooks-style trial balance as of Nov 30, 2025,
   for Chart of accounts → Opening balances → Fill from QuickBooks. Some names don't match
   ATLAS accounts on purpose (Checking, Petty Cash, Inventory Asset, SBA Loan), to show
   choosing the account for each. The income and expense lines go into retained earnings.
