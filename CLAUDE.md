@@ -97,18 +97,21 @@ investigating.)
 
 ## Status: what's built and what's missing
 
-_Checked 2026-12-18: 105 tests passing._
+_Checked 2026-12-18: 109 tests passing._
 
 ### 1. Dashboard: mostly built
 
 Built ([src/app/(app)/page.tsx](src/app/(app)/page.tsx)): cash today, net sales, costs, net
-profit with margin and month-over-month change; sales vs costs by month chart; profit by shop;
-last month / this month toggle; per-company or combined view; every number clicks through.
+profit with margin and change vs the period before; cost ratio tiles; 12-month sales vs costs
+chart; profit by shop; date range picker; per-company or combined view; every number clicks
+through.
 Behind it: P&L, balance sheet, cash flow and ledger reports.
 
 Missing:
-- [ ] Restaurant ratios as tiles: food cost %, labor %, prime cost %, franchise fees %
-- [ ] Any date range (today only last month / this month)
+- [x] Ratio tiles: food cost %, labor %, prime cost %, franchise fees %, each naming the
+      shop that stands out (or "All shops 8.0%" when none does)
+- [x] Any date range (same picker as Reports; default last month), compared with the
+      period before; 12-month chart
 - [ ] A link or box into the chat command center
 
 ### 2. Chat command center: not started

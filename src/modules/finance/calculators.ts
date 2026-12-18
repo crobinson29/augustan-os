@@ -42,6 +42,11 @@ export function ratioBps(part: bigint, whole: bigint): number | null {
   return Number(divRound(part * 10_000n, whole));
 }
 
+/** Basis points as a percentage for screens: 2805 → "28.1%", -250 → "-2.5%". */
+export function formatBps(bps: number, digits = 1): string {
+  return `${(bps / 100).toFixed(digits)}%`;
+}
+
 /**
  * How much a number went up or down, as basis points of the earlier one.
  * 1,000 → 1,250 is +2500 (+25%). Null when the earlier number is zero.
@@ -159,6 +164,36 @@ export function daysInclusive(from: string, to: string): number | null {
   const end = Date.parse(`${to}T00:00:00Z`);
   if (Number.isNaN(start) || Number.isNaN(end) || end < start) return null;
   return Math.round((end - start) / 86_400_000) + 1;
+}
+
+const dayText = (time: number) => new Date(time).toISOString().slice(0, 10);
+
+/** True when the period is exactly one calendar month, e.g. 2026-11-01 to 2026-11-30. */
+export function isWholeMonth(from: string, to: string): boolean {
+  if (!from.endsWith("-01") || from.slice(0, 7) !== to.slice(0, 7)) return false;
+  const start = Date.parse(`${from}T00:00:00Z`);
+  if (Number.isNaN(start)) return false;
+  const d = new Date(start);
+  return to === dayText(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0));
+}
+
+/**
+ * The period to compare with: the whole month before for a whole month (November is
+ * compared with all of October), otherwise the same number of days just before.
+ * Null for an invalid period.
+ */
+export function previousPeriod(from: string, to: string): { from: string; to: string } | null {
+  const days = daysInclusive(from, to);
+  if (days === null) return null;
+  const start = Date.parse(`${from}T00:00:00Z`);
+  if (isWholeMonth(from, to)) {
+    const d = new Date(start);
+    return {
+      from: dayText(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() - 1, 1)),
+      to: dayText(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 0)),
+    };
+  }
+  return { from: dayText(start - days * 86_400_000), to: dayText(start - 86_400_000) };
 }
 
 /** An amount spread evenly over the days of a period, e.g. average daily sales. */

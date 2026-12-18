@@ -4,9 +4,20 @@ import { BarList, GroupedBarChart } from "@/components/charts";
 import { PageHeader } from "@/components/page-header";
 import { formatMoney, money } from "@/lib/money";
 import { requireMember } from "@/lib/session";
+import {
+  costBreakdown,
+  formatBps,
+  isWholeMonth,
+  percentChange,
+  previousPeriod,
+  ratioBps,
+  shopRatios,
+  type ShopRatios,
+} from "@/modules/finance/calculators";
 import { toDateInput } from "@/modules/finance/journal";
-import { accountTotals, cashOnDate, loadScope, monthlyTotals } from "@/modules/finance/report-data";
-import { margin, profitAndLoss, quickPeriods } from "@/modules/finance/reports";
+import { accountTotals, cashOnDate, loadScope, monthlyTotals, readPeriod } from "@/modules/finance/report-data";
+import { profitAndLoss, quickPeriods } from "@/modules/finance/reports";
+import { ReportFilters } from "./reports/report-parts";
 
 export default function DashboardPage({ searchParams }: PageProps<"/">) {
   return (
@@ -19,6 +30,11 @@ export default function DashboardPage({ searchParams }: PageProps<"/">) {
   );
 }
 
+const monthLabel = (m: string) =>
+  new Date(`${m}-01T00:00:00Z`).toLocaleDateString("en-US", { month: "short", year: "2-digit", timeZone: "UTC" });
+const longMonth = (day: string) =>
+  new Date(`${day}T00:00:00Z`).toLocaleDateString("en-US", { month: "long", year: "numeric", timeZone: "UTC" });
+
 async function DashboardView({ searchParams }: { searchParams: PageProps<"/">["searchParams"] }) {
   const { organization } = await requireMember();
   const params = await searchParams;
@@ -26,146 +42,150 @@ async function DashboardView({ searchParams }: { searchParams: PageProps<"/">["s
   const scope = await loadScope(organization.id, one(params.entity) || "all");
   if (!scope) return <p className="mt-6 text-sm text-zinc-600">No companies yet.</p>;
 
+  // The period: ?from=&to= from the date picker, or last month. (Older links used
+  // ?period=this for "this month so far".)
   const today = toDateInput(new Date());
-  const [thisMonth, lastMonth] = quickPeriods(new Date());
-  const period = one(params.period) === "this" ? thisMonth : lastMonth;
+  const quick = quickPeriods(new Date());
+  const [thisMonth, lastMonth] = quick;
+  const { from, to } = readPeriod(one(params.from), one(params.to), one(params.period) === "this" ? thisMonth : lastMonth);
+  const before = previousPeriod(from, to)!;
   const byCompany = scope.key === "all";
 
-  const [cash, months, totals] = await Promise.all([
+  const [cash, months, totals, beforeTotals] = await Promise.all([
     cashOnDate(scope, today),
-    monthlyTotals(scope, today, 6),
-    accountTotals({ scope, from: period.from, to: period.to, columns: byCompany ? "entity" : "location", incomeAndExpenseOnly: true }),
+    monthlyTotals(scope, to, 12),
+    accountTotals({ scope, from, to, columns: byCompany ? "entity" : "location", incomeAndExpenseOnly: true }),
+    accountTotals({ scope, from: before.from, to: before.to, columns: "none", incomeAndExpenseOnly: true }),
   ]);
   const pl = profitAndLoss(totals);
-  // The month before the chosen period, for the comparison under each number.
-  const previous = months.find((m) => m.month === previousMonthOf(period.from));
-  const costs = pl.costOfSales.total + pl.operatingExpenses.total + pl.otherExpenses.total;
-  // Only show months from the first one with any activity.
-  const firstActive = months.findIndex((m) => m.netSales !== 0n || m.expenses !== 0n);
-  const shown = firstActive < 0 ? [] : months.slice(firstActive);
+  const costs = costBreakdown(totals);
+  const earlier = costBreakdown(beforeTotals);
+  const ratios = shopRatios(costs);
+  const allCosts = costs.variableCosts + costs.fixedCosts;
 
   const cur = scope.currency;
   const fmt = (n: bigint) => formatMoney(money(n, cur));
   const whole = (n: number) =>
     new Intl.NumberFormat("en-US", { style: "currency", currency: cur, maximumFractionDigits: 0 }).format(n);
-  const monthLabel = (m: string) =>
-    new Date(`${m}-01T00:00:00Z`).toLocaleDateString("en-US", { month: "short", year: "2-digit", timeZone: "UTC" });
-  const plHref = (extra = "") => `/reports?entity=${scope.key}&from=${period.from}&to=${period.to}${extra}`;
-  const change = (now: bigint, before: bigint | undefined, goodWhenUp: boolean) => {
-    if (before === undefined || before === 0n) return null;
-    const pct = Number(((now - before) * 1000n) / (before < 0n ? -before : before)) / 10;
-    const up = pct >= 0;
-    const good = up === goodWhenUp;
+  const plHref = `/reports?entity=${scope.key}&from=${from}&to=${to}`;
+
+  const periodLabel =
+    quick.find((p) => p.from === from && p.to === to)?.label ??
+    (isWholeMonth(from, to) ? longMonth(from) : `${from} to ${to}`);
+  const compareLabel = isWholeMonth(before.from, before.to)
+    ? longMonth(before.from).split(" ")[0]
+    : "the days before";
+
+  /** "▲ 12.5% vs October", green when the change is good news. */
+  const change = (now: bigint, then: bigint, goodWhenUp: boolean) => {
+    const bps = percentChange(now, then);
+    if (bps === null) return null;
+    const up = bps >= 0;
     return (
-      <span className={good ? "text-green-700 dark:text-green-400" : "text-red-700 dark:text-red-400"}>
-        {up ? "▲" : "▼"} {Math.abs(pct).toFixed(1)}% vs {monthLabel(previous!.month)}
+      <span className={up === goodWhenUp ? "text-green-700 dark:text-green-400" : "text-red-700 dark:text-red-400"}>
+        {up ? "▲" : "▼"} {formatBps(Math.abs(bps))} vs {compareLabel}
       </span>
     );
   };
-  const comparable = period === lastMonth;
 
-  const tiles = [
+  const moneyTiles: TileProps[] = [
     { label: "Cash today", value: fmt(cash), href: `/reports/cash-flow?entity=${scope.key}`, note: "Registers, safe and bank" },
-    {
-      label: "Net sales",
-      value: fmt(pl.netSales.total),
-      href: plHref(),
-      note: comparable ? change(pl.netSales.total, previous?.netSales, true) : null,
-    },
-    {
-      label: "Costs",
-      value: fmt(costs),
-      href: plHref(),
-      note: comparable ? change(costs, previous?.expenses, false) : null,
-    },
+    { label: "Net sales", value: fmt(costs.netSales), href: plHref, note: change(costs.netSales, earlier.netSales, true) },
+    { label: "Costs", value: fmt(allCosts), href: plHref, note: change(allCosts, earlier.variableCosts + earlier.fixedCosts, false) },
     {
       label: "Net profit",
-      value: fmt(pl.netProfit.total),
-      href: plHref(),
-      note: (() => {
-        const m = margin(pl.netProfit.total, pl.netSales.total);
-        return m === null ? null : `${m.toFixed(1)}% margin`;
-      })(),
-      negative: pl.netProfit.total < 0n,
+      value: fmt(costs.netProfit),
+      href: plHref,
+      note: ratios.netMarginBps === null ? null : `${formatBps(ratios.netMarginBps)} margin`,
+      negative: costs.netProfit < 0n,
     },
   ];
 
+  // Ratios per shop (or per company when combined), to point at the one that stands out.
   const columns = byCompany
     ? scope.entities.map((e) => ({ id: e.id as string | null, label: e.name }))
     : (scope.locations ?? []).map((l) => ({ id: l.id as string | null, label: l.name }));
+  const perColumn = columns.map((c) => ({ label: c.label, ratios: shopRatios(costBreakdown(totals.filter((t) => t.column === c.id))) }));
+  /**
+   * "Highest: Lakeside 39.3%" (or lowest) when one shop differs from the rest by at least
+   * `minSpread` basis points; "All shops 8.0%" or a range when they are close together.
+   */
+  const standout = (key: keyof ShopRatios, pick: "highest" | "lowest", minSpread: number) => {
+    const values = perColumn.flatMap((c) => (c.ratios[key] === null ? [] : [{ label: c.label, bps: c.ratios[key]! }]));
+    if (values.length < 2) return null;
+    const sorted = [...values].sort((a, b) => a.bps - b.bps);
+    const [low, high] = [sorted[0], sorted.at(-1)!];
+    const all = byCompany ? "All companies" : "All shops";
+    if (high.bps - low.bps < minSpread) {
+      return formatBps(low.bps) === formatBps(high.bps)
+        ? `${all} ${formatBps(low.bps)}`
+        : `${all} ${formatBps(low.bps)}–${formatBps(high.bps)}`;
+    }
+    const best = pick === "highest" ? high : low;
+    return `${pick === "highest" ? "Highest" : "Lowest"}: ${best.label} ${formatBps(best.bps)}`;
+  };
+  const pct = (bps: number | null) => (bps === null ? "–" : formatBps(bps));
+  const ratioTiles: TileProps[] = [
+    // Costs: a shop more than 1 point above the others is worth a look.
+    { label: "Food cost", value: pct(ratios.foodCostBps), href: plHref, note: standout("foodCostBps", "highest", 100) ?? "Food & packaging ÷ net sales" },
+    { label: "Labor", value: pct(ratios.laborBps), href: plHref, note: standout("laborBps", "highest", 100) ?? "Wages, payroll taxes & benefits ÷ net sales" },
+    { label: "Prime cost", value: pct(ratios.primeCostBps), href: plHref, note: standout("primeCostBps", "highest", 100) ?? "Food + labor ÷ net sales" },
+    // Fees are a fixed % by contract, so even a small gap means something was missed.
+    { label: "Franchise fees", value: pct(ratios.franchiseFeesBps), href: "/franchise-fees", note: standout("franchiseFeesBps", "lowest", 10) ?? "Royalty + brand fund ÷ net sales" },
+  ];
+
   const shopRows = columns
     .map((c) => {
       const profit = pl.netProfit.amounts.get(c.id) ?? 0n;
-      const m = margin(profit, pl.netSales.amounts.get(c.id) ?? 0n);
+      const sales = pl.netSales.amounts.get(c.id) ?? 0n;
+      const marginBps = ratioBps(profit, sales);
+      const m = marginBps === null ? null : formatBps(marginBps);
       return {
         key: c.id ?? "none",
         label: c.label,
         value: Number(profit) / 100,
         display: fmt(profit),
-        note: m === null ? undefined : `${m.toFixed(1)}% margin`,
-        href: byCompany ? `/reports?entity=${c.id}&from=${period.from}&to=${period.to}` : plHref(),
+        note: m === null ? undefined : `${m} margin`,
+        href: byCompany ? `/reports?entity=${c.id}&from=${from}&to=${to}` : plHref,
       };
     })
     .sort((a, b) => b.value - a.value);
   const unassigned = byCompany ? 0n : (pl.netProfit.amounts.get(null) ?? 0n);
 
-  const toggle = (key: "last" | "this", label: string) => {
-    const active = (key === "this") === (period === thisMonth);
-    return (
-      <Link
-        href={`/?entity=${scope.key}&period=${key}`}
-        aria-current={active ? "page" : undefined}
-        className={
-          active
-            ? "rounded-md bg-zinc-900 px-3 py-1.5 text-sm font-medium text-white dark:bg-zinc-100 dark:text-zinc-900"
-            : "rounded-md border border-zinc-300 px-3 py-1.5 text-sm hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800"
-        }
-      >
-        {label}
-      </Link>
-    );
-  };
+  // Only show months from the first one with any activity.
+  const firstActive = months.findIndex((m) => m.netSales !== 0n || m.expenses !== 0n);
+  const shown = firstActive < 0 ? [] : months.slice(firstActive);
 
   return (
     <div className="mt-6 flex flex-col gap-6">
-      <div className="flex flex-wrap items-center gap-2">
-        {toggle("last", lastMonth.label)}
-        {toggle("this", thisMonth.label)}
-        {scope.entities.length > 1 ? (
-          <span className="ml-2 flex gap-2 text-sm">
-            <Link href={`/?entity=all&period=${period === thisMonth ? "this" : "last"}`} className="underline">
-              All companies
-            </Link>
-            {scope.entities.map((e) => (
-              <Link key={e.id} href={`/?entity=${e.id}`} className="underline">
-                {e.name}
-              </Link>
-            ))}
-          </span>
-        ) : null}
-        <span className="ml-auto text-sm text-zinc-500">{scope.label}</span>
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <ReportFilters action="/" scope={scope} mode="range" from={from} to={to} quick={quick} />
+        <p className="text-sm text-zinc-500">
+          {scope.label} · {periodLabel}
+        </p>
       </div>
 
       <section aria-label="Key numbers" className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        {tiles.map((t) => (
-          <Link
-            key={t.label}
-            href={t.href}
-            className="rounded-lg border border-zinc-200 bg-white p-4 hover:border-zinc-400 dark:border-zinc-800 dark:bg-zinc-950 dark:hover:border-zinc-600"
-          >
-            <p className="text-sm text-zinc-500">{t.label}</p>
-            <p className={`mt-1 text-2xl font-semibold tabular-nums ${t.negative ? "text-red-700 dark:text-red-400" : ""}`}>
-              {t.value}
-            </p>
-            <p className="mt-1 text-xs text-zinc-500">{t.note ?? "\u00a0"}</p>
-          </Link>
+        {moneyTiles.map((t) => (
+          <Tile key={t.label} {...t} />
         ))}
+      </section>
+
+      <section aria-labelledby="ratios-heading" className="flex flex-col gap-2">
+        <h2 id="ratios-heading" className="text-sm font-semibold">
+          Costs as a share of sales
+        </h2>
+        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          {ratioTiles.map((t) => (
+            <Tile key={t.label} {...t} />
+          ))}
+        </div>
       </section>
 
       <div className="grid gap-6 xl:grid-cols-[3fr_2fr]">
         <section className="rounded-lg border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-950">
           <h2 className="text-sm font-semibold">Sales and costs by month</h2>
-          <p className="mb-3 text-xs text-zinc-500">Click a month to open its profit &amp; loss.</p>
+          <p className="mb-3 text-xs text-zinc-500">Up to {longMonth(to)}. Click a month to open its profit &amp; loss.</p>
           {shown.length === 0 ? (
             <p className="text-sm text-zinc-500">No sales or costs recorded yet.</p>
           ) : (
@@ -183,7 +203,7 @@ async function DashboardView({ searchParams }: { searchParams: PageProps<"/">["s
         </section>
         <section className="rounded-lg border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-950">
           <h2 className="text-sm font-semibold">Net profit by {byCompany ? "company" : "shop"}</h2>
-          <p className="mb-3 text-xs text-zinc-500">{period.label}, best first.</p>
+          <p className="mb-3 text-xs text-zinc-500">{periodLabel}, best first.</p>
           {shopRows.length === 0 ? (
             <p className="text-sm text-zinc-500">No shops set up.</p>
           ) : (
@@ -201,9 +221,20 @@ async function DashboardView({ searchParams }: { searchParams: PageProps<"/">["s
   );
 }
 
-function previousMonthOf(date: string): string {
-  const [y, m] = date.split("-").map(Number);
-  return new Date(Date.UTC(y, m - 2, 1)).toISOString().slice(0, 7);
+type TileProps = { label: string; value: string; href: string; note?: React.ReactNode; negative?: boolean };
+
+/** One number on the dashboard, clicking through to the detail behind it. */
+function Tile({ label, value, href, note, negative }: TileProps) {
+  return (
+    <Link
+      href={href}
+      className="rounded-lg border border-zinc-200 bg-white p-4 hover:border-zinc-400 dark:border-zinc-800 dark:bg-zinc-950 dark:hover:border-zinc-600"
+    >
+      <p className="text-sm text-zinc-500">{label}</p>
+      <p className={`mt-1 text-2xl font-semibold tabular-nums ${negative ? "text-red-700 dark:text-red-400" : ""}`}>{value}</p>
+      <p className="mt-1 text-xs text-zinc-500">{note ?? "\u00a0"}</p>
+    </Link>
+  );
 }
 
 function lastDay(month: string): string {

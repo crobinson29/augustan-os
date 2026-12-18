@@ -7,8 +7,11 @@ import {
   costBreakdown,
   daysInclusive,
   divRound,
+  formatBps,
   isLaborCode,
+  isWholeMonth,
   percentChange,
+  previousPeriod,
   ratioBps,
   scaleBy,
   shopRatios,
@@ -70,6 +73,13 @@ describe("percentages", () => {
   test("ratioBps refuses to divide by zero or negative sales", () => {
     expect(ratioBps(100n, 0n)).toBeNull();
     expect(ratioBps(100n, -5n)).toBeNull();
+  });
+
+  test("formatBps shows a percentage for screens", () => {
+    expect(formatBps(2805)).toBe("28.1%");
+    expect(formatBps(800)).toBe("8.0%");
+    expect(formatBps(-250)).toBe("-2.5%");
+    expect(formatBps(625, 2)).toBe("6.25%");
   });
 
   test("percentChange compares with the earlier number", () => {
@@ -163,6 +173,28 @@ describe("daily averages", () => {
   test("spreads an amount evenly over the days", () => {
     expect(averagePerDay(3000000n, "2026-11-01", "2026-11-30")).toBe(100000n); // $30,000 → $1,000/day
     expect(averagePerDay(100n, "2026-11-01", "2026-11-03")).toBe(33n); // $1.00 over 3 days
+  });
+});
+
+describe("periods", () => {
+  test("recognises a whole calendar month", () => {
+    expect(isWholeMonth("2026-11-01", "2026-11-30")).toBe(true);
+    expect(isWholeMonth("2028-02-01", "2028-02-29")).toBe(true); // leap year
+    expect(isWholeMonth("2026-11-01", "2026-11-29")).toBe(false);
+    expect(isWholeMonth("2026-11-02", "2026-11-30")).toBe(false);
+    expect(isWholeMonth("2026-11-01", "2026-12-31")).toBe(false);
+  });
+
+  test("compares a whole month with the whole month before", () => {
+    expect(previousPeriod("2026-11-01", "2026-11-30")).toEqual({ from: "2026-10-01", to: "2026-10-31" });
+    expect(previousPeriod("2026-03-01", "2026-03-31")).toEqual({ from: "2026-02-01", to: "2026-02-28" });
+    expect(previousPeriod("2026-01-01", "2026-01-31")).toEqual({ from: "2025-12-01", to: "2025-12-31" });
+  });
+
+  test("compares any other period with the same number of days just before", () => {
+    expect(previousPeriod("2026-12-01", "2026-12-18")).toEqual({ from: "2026-11-13", to: "2026-11-30" });
+    expect(previousPeriod("2026-11-15", "2026-11-15")).toEqual({ from: "2026-11-14", to: "2026-11-14" });
+    expect(previousPeriod("2026-11-30", "2026-11-01")).toBeNull();
   });
 });
 
