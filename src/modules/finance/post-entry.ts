@@ -1,0 +1,150 @@
+/**
+ * Saving ("posting") journal entries to the database. Every entry, whether typed in a
+ * form, imported or created by the demo seed, goes through postEntry, so the rules
+ * below apply to all of them.
+ */
+import type { Prisma } from "@/generated/prisma/client";
+import type { EntryKind, EntrySource } from "@/generated/prisma/enums";
+import { recordAudit } from "@/lib/audit";
+import { checkBalanced, formatEntryNumber, reverseLines, type LineDraft } from "./journal";
+
+export class PostingError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "PostingError";
+  }
+}
+
+export type PostEntryInput = {
+  organizationId: string;
+  entityId: string;
+  date: Date;
+  memo: string;
+  kind: EntryKind;
+  source?: EntrySource;
+  lines: readonly LineDraft[];
+  actorId: string | null;
+  reversesId?: string;
+};
+
+/** Checks every rule, numbers the entry, saves it with its lines, and audits it. */
+export async function postEntry(tx: Prisma.TransactionClient, input: PostEntryInput) {
+  const memo = input.memo.trim().replace(/\s+/g, " ");
+  if (memo.length < 2 || memo.length > 200) {
+    throw new PostingError("The description must be between 2 and 200 characters.");
+  }
+  const balanceError = checkBalanced(input.lines);
+  if (balanceError) throw new PostingError(balanceError);
+
+  const entity = await tx.entity.findFirst({
+    where: { id: input.entityId, organizationId: input.organizationId },
+    select: { id: true, currency: true },
+  });
+  if (!entity) throw new PostingError("Company not found.");
+
+  // Every account and location must belong to this company and be in use.
+  const accountIds = [...new Set(input.lines.map((l) => l.accountId))];
+  const accounts = await tx.ledgerAccount.findMany({
+    where: { id: { in: accountIds }, entityId: entity.id },
+    select: { id: true, archivedAt: true },
+  });
+  if (accounts.length !== accountIds.length) throw new PostingError("Account not found.");
+  if (input.kind !== "REVERSAL" && accounts.some((a) => a.archivedAt)) {
+    throw new PostingError("One of the accounts is archived.");
+  }
+  const locationIds = [
+    ...new Set(input.lines.map((l) => l.locationId).filter((id): id is string => id !== null)),
+  ];
+  if (locationIds.length > 0) {
+    const locations = await tx.location.count({
+      where: { id: { in: locationIds }, entityId: entity.id },
+    });
+    if (locations !== locationIds.length) throw new PostingError("Location not found.");
+  }
+
+  // Number entries 1, 2, 3… per company. The lock makes two people saving at the same
+  // moment wait for each other instead of getting the same number.
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${entity.id}))`;
+  const last = await tx.journalEntry.aggregate({
+    where: { entityId: entity.id },
+    _max: { number: true },
+  });
+  const number = (last._max.number ?? 0) + 1;
+
+  const entry = await tx.journalEntry.create({
+    data: {
+      entityId: entity.id,
+      number,
+      date: input.date,
+      memo,
+      kind: input.kind,
+      source: input.source ?? "MANUAL",
+      currency: entity.currency,
+      reversesId: input.reversesId ?? null,
+      createdById: input.actorId,
+      lines: {
+        create: input.lines.map((l, position) => ({
+          accountId: l.accountId,
+          locationId: l.locationId,
+          debit: l.debit,
+          credit: l.credit,
+          memo: l.memo ?? null,
+          position,
+        })),
+      },
+    },
+  });
+
+  await recordAudit(tx, {
+    organizationId: input.organizationId,
+    actorId: input.actorId,
+    action: "create",
+    objectType: "JournalEntry",
+    objectId: entry.id,
+    after: {
+      number: formatEntryNumber(number),
+      date: entry.date.toISOString().slice(0, 10),
+      memo,
+      kind: entry.kind,
+      lines: input.lines.map((l) => ({
+        accountId: l.accountId,
+        locationId: l.locationId,
+        debit: l.debit.toString(),
+        credit: l.credit.toString(),
+      })),
+    },
+  });
+
+  return entry;
+}
+
+/**
+ * Cancels an entry by posting its exact opposite. The original stays in the books, so
+ * the history shows both what happened and that it was undone.
+ */
+export async function reverseEntry(
+  tx: Prisma.TransactionClient,
+  input: { organizationId: string; entryId: string; date: Date; actorId: string | null },
+) {
+  const original = await tx.journalEntry.findFirst({
+    where: { id: input.entryId, entity: { organizationId: input.organizationId } },
+    include: { lines: { orderBy: { position: "asc" } }, reversedBy: { select: { id: true } } },
+  });
+  if (!original) throw new PostingError("Entry not found.");
+  if (original.kind === "REVERSAL") throw new PostingError("A reversal can't be reversed.");
+  if (original.reversedBy) throw new PostingError("This entry has already been reversed.");
+  // A reversal can't be dated before the entry it cancels.
+  const date = input.date < original.date ? original.date : input.date;
+
+  return postEntry(tx, {
+    organizationId: input.organizationId,
+    entityId: original.entityId,
+    date,
+    memo: `Reversal of ${formatEntryNumber(original.number)}: ${original.memo}`.slice(0, 200),
+    kind: "REVERSAL",
+    source: original.source,
+    lines: reverseLines(original.lines),
+    actorId: input.actorId,
+    reversesId: original.id,
+  });
+}

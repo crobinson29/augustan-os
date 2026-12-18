@@ -11,6 +11,8 @@ import { hashPassword } from "better-auth/crypto";
 import { PrismaClient } from "../src/generated/prisma/client";
 import { recordAudit } from "../src/lib/audit";
 import { createDefaultChart } from "../src/modules/finance/default-chart";
+import { moneyInLines, moneyOutLines, transferLines, type LineDraft } from "../src/modules/finance/journal";
+import { postEntry } from "../src/modules/finance/post-entry";
 
 const db = new PrismaClient({
   adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL! }),
@@ -47,6 +49,7 @@ async function main() {
   await createDemoOrganization();
   await ensureDemoLogin();
   await ensureDemoChart();
+  await ensureDemoTransactions();
 }
 
 /** Gives demo companies that have no accounts yet the food franchise chart. */
@@ -68,6 +71,94 @@ async function ensureDemoChart() {
     );
     console.log(`Added ${count} accounts to ${entity.name}.`);
   }
+}
+
+/**
+ * A month (November 2026) of realistic activity for the four demo shops, so reports and
+ * screens have something to show: weekly sales, cash deposits, supplies, payroll, rent,
+ * card fees and franchise fees. Runs only if the demo company has no entries yet.
+ * The numbers are made up but follow a fixed pattern, so every run gives the same books.
+ */
+async function ensureDemoTransactions() {
+  const org = await db.organization.findUnique({
+    where: { slug: DEMO_SLUG },
+    include: { entities: { include: { locations: true, _count: { select: { entries: true } } } } },
+  });
+  const entity = org?.entities[0];
+  if (!org || !entity || entity._count.entries > 0) return;
+
+  const accounts = await db.ledgerAccount.findMany({ where: { entityId: entity.id } });
+  const acct = (code: string) => {
+    const found = accounts.find((a) => a.code === code);
+    if (!found) throw new Error(`Demo data needs account ${code}.`);
+    return found.id;
+  };
+  const cash = acct("1000"), bank = acct("1010"), card = acct("2100"), sales = acct("4000");
+  const food = acct("5000"), packaging = acct("5100"), wages = acct("6000"), managers = acct("6010");
+  const royalties = acct("6100"), brandFund = acct("6110"), rent = acct("6200"), cam = acct("6210");
+  const cardFees = acct("6300"), software = acct("6310"), insurance = acct("6500");
+
+  // Small fixed "random" generator, so amounts vary but are the same every run.
+  let state = 20261101;
+  const vary = (dollars: number, spread = 0.15) => {
+    state = (state * 1103515245 + 12345) % 2147483648;
+    const factor = 1 - spread + (state / 2147483648) * spread * 2;
+    return BigInt(Math.round(dollars * factor * 100));
+  };
+  const day = (d: number) => new Date(Date.UTC(2026, 10, d));
+
+  type Draft = { date: Date; memo: string; kind: "MONEY_IN" | "MONEY_OUT" | "TRANSFER"; lines: LineDraft[] };
+  const drafts: Draft[] = [];
+  // Busier shops sell more; the mall shop sells most.
+  const sizes: Record<string, number> = { S1: 1.0, S2: 0.8, S3: 1.3, S4: 0.9 };
+
+  for (const shop of entity.locations) {
+    const size = sizes[shop.code ?? ""] ?? 1;
+    const at = { locationId: shop.id };
+    let monthSales = 0n;
+    for (const [week, end] of [[1, 7], [2, 14], [3, 21], [4, 28]] as const) {
+      const cardSales = vary(6200 * size);
+      const cashSales = vary(1100 * size);
+      monthSales += cardSales + cashSales;
+      drafts.push(
+        { date: day(end), memo: `Card sales, week ${week}`, kind: "MONEY_IN", lines: moneyInLines({ ...at, amount: cardSales, depositAccountId: bank, categoryAccountId: sales }) },
+        { date: day(end), memo: `Cash sales, week ${week}`, kind: "MONEY_IN", lines: moneyInLines({ ...at, amount: cashSales, depositAccountId: cash, categoryAccountId: sales }) },
+        { date: day(end + 1), memo: `Cash deposit to bank, week ${week}`, kind: "TRANSFER", lines: transferLines({ ...at, amount: cashSales, fromAccountId: cash, toAccountId: bank }) },
+        { date: day(end - 4), memo: "Ice cream mix & toppings (Sysco)", kind: "MONEY_OUT", lines: moneyOutLines({ ...at, amount: vary(1650 * size), paidFromAccountId: card, categoryAccountId: food }) },
+      );
+      if (week % 2 === 0) {
+        drafts.push(
+          { date: day(end - 2), memo: "Cups, cones & napkins", kind: "MONEY_OUT", lines: moneyOutLines({ ...at, amount: vary(420 * size), paidFromAccountId: card, categoryAccountId: packaging }) },
+          { date: day(end), memo: `Payroll, hourly staff (period ending Nov ${end})`, kind: "MONEY_OUT", lines: moneyOutLines({ ...at, amount: vary(3400 * size, 0.08), paidFromAccountId: bank, categoryAccountId: wages }) },
+        );
+      }
+    }
+    drafts.push(
+      { date: day(1), memo: "November rent", kind: "MONEY_OUT", lines: moneyOutLines({ ...at, amount: BigInt(Math.round(3800 * size)) * 100n, paidFromAccountId: bank, categoryAccountId: rent }) },
+      { date: day(1), memo: "November common area charges", kind: "MONEY_OUT", lines: moneyOutLines({ ...at, amount: vary(450 * size, 0.05), paidFromAccountId: bank, categoryAccountId: cam }) },
+      { date: day(30), memo: "Shop manager salary, November", kind: "MONEY_OUT", lines: moneyOutLines({ ...at, amount: 425000n, paidFromAccountId: bank, categoryAccountId: managers }) },
+      { date: day(30), memo: "Card processing fees, November", kind: "MONEY_OUT", lines: moneyOutLines({ ...at, amount: (monthSales * 26n) / 1000n, paidFromAccountId: bank, categoryAccountId: cardFees }) },
+      // Franchise fees: 6% royalty and 2% brand fund on the month's sales.
+      { date: day(30), memo: "Franchise royalty (6% of November sales)", kind: "MONEY_OUT", lines: moneyOutLines({ ...at, amount: (monthSales * 6n) / 100n, paidFromAccountId: bank, categoryAccountId: royalties }) },
+      { date: day(30), memo: "Brand marketing fund (2% of November sales)", kind: "MONEY_OUT", lines: moneyOutLines({ ...at, amount: (monthSales * 2n) / 100n, paidFromAccountId: bank, categoryAccountId: brandFund }) },
+    );
+  }
+  drafts.push(
+    { date: day(5), memo: "POS & software subscriptions", kind: "MONEY_OUT", lines: moneyOutLines({ locationId: null, amount: 54900n, paidFromAccountId: card, categoryAccountId: software }) },
+    { date: day(15), memo: "Business insurance, November", kind: "MONEY_OUT", lines: moneyOutLines({ locationId: null, amount: 112000n, paidFromAccountId: bank, categoryAccountId: insurance }) },
+    { date: day(25), memo: "Pay credit card balance", kind: "TRANSFER", lines: transferLines({ locationId: null, amount: 1800000n, fromAccountId: bank, toAccountId: card }) },
+  );
+
+  drafts.sort((a, b) => a.date.getTime() - b.date.getTime());
+  await db.$transaction(
+    async (tx) => {
+      for (const d of drafts) {
+        await postEntry(tx, { organizationId: org.id, entityId: entity.id, actorId: null, source: "SEED", ...d });
+      }
+    },
+    { timeout: 120_000 },
+  );
+  console.log(`Added ${drafts.length} demo transactions for November 2026.`);
 }
 
 async function createDemoOrganization() {

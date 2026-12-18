@@ -98,7 +98,16 @@ export async function updateAccount(
   if (before.isSystem && (result.account.code !== before.code || result.account.type !== before.type)) {
     return { error: "This account is used by ATLAS itself, so its code and type can't change.", values };
   }
-  // From M2 on: refuse changing the type of an account that already has transactions.
+  // Changing the type would silently change every report it appears in.
+  if (result.account.type !== before.type) {
+    const used = await db.journalLine.count({ where: { accountId: before.id } });
+    if (used > 0) {
+      return {
+        error: "This account already has transactions, so its type can't change. Create a new account instead.",
+        values,
+      };
+    }
+  }
 
   try {
     await db.$transaction(async (tx) => {

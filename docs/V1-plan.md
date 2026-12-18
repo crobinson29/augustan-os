@@ -92,13 +92,16 @@ Each milestone ends with something you can open and use.
 - [ ] Refuse changing an account's type once it has transactions (with M2)
 
 ### M2: Transactions
-- [ ] Simple "money in / money out / transfer" form
-- [ ] Balanced double-entry journal lines behind the scenes; unbalanced entries rejected
+- [x] Simple "money in / money out / transfer" form
+- [x] Balanced double-entry journal lines behind the scenes; unbalanced entries rejected
+      (checked in code and again by the database)
 - [ ] Original currency plus exchange rate on each transaction
-- [ ] Searchable transaction list; edit and reverse
+- [x] Searchable transaction list with location filter; mistakes fixed by reversing
+      (entries are never edited or deleted, so the history can be trusted)
 - [ ] Bank statement import from CSV
 - [ ] Toast daily sales export import
-- [ ] Locations (e.g. each shop) on every transaction, for per-location reports
+- [x] Locations (e.g. each shop) on every transaction, for per-location reports
+- [x] A month of realistic demo transactions for the four demo shops
 - [ ] Franchise fees (royalty / marketing % of sales) calculated per location
 - [ ] Optional approvals (submitted → approved → recorded), off by default
 

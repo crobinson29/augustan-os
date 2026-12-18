@@ -16,8 +16,10 @@ npm run db:seed
 npm run dev
 ```
 
-Then open http://localhost:3000 in your browser. Create an account, or sign in as
-`demo@atlas.test` with the `DEMO_USER_PASSWORD` from your `.env`.
+Then open http://localhost:3000 in your browser. To show ATLAS to someone, click
+**Try the demo** on the sign-in page (no password needed; only on your own computer).
+You can also create an account, or sign in as `demo@atlas.test` with the
+`DEMO_USER_PASSWORD` from your `.env`.
 
 ## Database commands
 

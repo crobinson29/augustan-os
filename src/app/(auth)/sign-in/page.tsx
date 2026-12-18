@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Field, FormError, SubmitButton, inputClass } from "@/components/form";
 import { authClient } from "@/lib/auth-client";
+import { signInAsDemo } from "./actions";
 
 export default function SignInPage() {
   const router = useRouter();
@@ -30,6 +31,7 @@ export default function SignInPage() {
   }
 
   return (
+    <div className="flex flex-col gap-4">
     <form onSubmit={onSubmit} className="flex flex-col gap-4">
       <h1 className="text-lg font-semibold">Sign in</h1>
       <FormError message={error} />
@@ -53,5 +55,17 @@ export default function SignInPage() {
         </Link>
       </p>
     </form>
+      {process.env.NODE_ENV !== "production" ? (
+        <form action={signInAsDemo} className="border-t border-zinc-200 pt-4 dark:border-zinc-800">
+          <button
+            type="submit"
+            className="w-full rounded-md border border-zinc-300 px-3 py-2 text-sm hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800"
+          >
+            Try the demo (no password needed)
+          </button>
+          <p className="mt-1 text-center text-xs text-zinc-500">Signs in as demo@atlas.test · only on this computer</p>
+        </form>
+      ) : null}
+    </div>
   );
 }

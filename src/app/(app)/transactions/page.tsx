@@ -1,10 +1,220 @@
-import { ComingSoon, PageHeader } from "@/components/page-header";
+import Link from "next/link";
+import { Suspense } from "react";
+import { inputClass } from "@/components/form";
+import { PageHeader } from "@/components/page-header";
+import type { Prisma } from "@/generated/prisma/client";
+import { db } from "@/lib/db";
+import { formatMoney, money } from "@/lib/money";
+import { hasRole } from "@/lib/roles";
+import { requireMember } from "@/lib/session";
+import { formatEntryNumber, toDateInput, totals } from "@/modules/finance/journal";
+import { EntryForm } from "./entry-form";
 
-export default function TransactionsPage() {
+const PAGE_SIZE = 50;
+
+export default function TransactionsPage({ searchParams }: PageProps<"/transactions">) {
   return (
     <>
-      <PageHeader title="Transactions" description="Money in, money out and transfers, recorded with balanced double-entry." />
-      <ComingSoon milestone="M2">Simple forms for recording money movements, bank statement import, and optional approvals.</ComingSoon>
+      <PageHeader
+        title="Transactions"
+        description="Money in, money out and transfers, recorded with balanced double-entry."
+      />
+      <Suspense fallback={<p className="mt-6 text-sm text-zinc-500">Loading…</p>}>
+        <TransactionsView searchParams={searchParams} />
+      </Suspense>
     </>
+  );
+}
+
+async function TransactionsView({
+  searchParams,
+}: {
+  searchParams: PageProps<"/transactions">["searchParams"];
+}) {
+  const { organization, role } = await requireMember();
+  const params = await searchParams;
+  const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?? "";
+  const q = one(params.q).trim().slice(0, 100);
+  const locationFilter = one(params.location);
+
+  const entities = await db.entity.findMany({
+    where: { organizationId: organization.id, archivedAt: null },
+    orderBy: { name: "asc" },
+    include: {
+      locations: { where: { archivedAt: null }, orderBy: [{ code: "asc" }, { name: "asc" }] },
+    },
+  });
+  if (entities.length === 0) {
+    return <p className="mt-6 text-sm text-zinc-600">This organization has no companies yet.</p>;
+  }
+  const entity = entities.find((e) => e.id === one(params.entity)) ?? entities[0];
+  const location = entity.locations.find((l) => l.id === locationFilter);
+
+  const accounts = await db.ledgerAccount.findMany({
+    where: { entityId: entity.id, archivedAt: null },
+    orderBy: { code: "asc" },
+    select: { id: true, code: true, name: true, type: true },
+  });
+
+  const where: Prisma.JournalEntryWhereInput = {
+    entityId: entity.id,
+    ...(q ? { memo: { contains: q, mode: "insensitive" } } : {}),
+    ...(location ? { lines: { some: { locationId: location.id } } } : {}),
+  };
+  const [entries, count] = await Promise.all([
+    db.journalEntry.findMany({
+      where,
+      orderBy: [{ date: "desc" }, { number: "desc" }],
+      take: PAGE_SIZE,
+      include: {
+        lines: {
+          orderBy: { position: "asc" },
+          include: {
+            account: { select: { code: true, name: true } },
+            location: { select: { name: true, code: true } },
+          },
+        },
+        reversedBy: { select: { id: true } },
+      },
+    }),
+    db.journalEntry.count({ where }),
+  ]);
+
+  const fmt = (amount: bigint) => formatMoney(money(amount, entity.currency));
+  const canRecord = hasRole(role, "MEMBER");
+
+  return (
+    <div className="mt-6 flex flex-col gap-6">
+      {entities.length > 1 ? (
+        <nav aria-label="Companies" className="flex flex-wrap gap-2 text-sm">
+          {entities.map((e) => (
+            <Link
+              key={e.id}
+              href={`/transactions?entity=${e.id}`}
+              aria-current={e.id === entity.id ? "page" : undefined}
+              className={
+                e.id === entity.id
+                  ? "rounded-md bg-zinc-900 px-3 py-1 text-white dark:bg-zinc-100 dark:text-zinc-900"
+                  : "rounded-md border border-zinc-300 px-3 py-1 dark:border-zinc-700"
+              }
+            >
+              {e.legalName ?? e.name}
+            </Link>
+          ))}
+        </nav>
+      ) : null}
+
+      {canRecord ? (
+        <section className="rounded-lg border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-950">
+          <h2 className="mb-3 text-sm font-semibold">Record a transaction</h2>
+          <EntryForm
+            entityId={entity.id}
+            currency={entity.currency}
+            today={toDateInput(new Date())}
+            accounts={accounts}
+            locations={entity.locations.map((l) => ({ id: l.id, name: l.name, code: l.code }))}
+          />
+        </section>
+      ) : null}
+
+      <section className="rounded-lg border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-950">
+        <form
+          role="search"
+          className="flex flex-wrap items-end gap-3 border-b border-zinc-200 p-4 dark:border-zinc-800"
+        >
+          <input type="hidden" name="entity" value={entity.id} />
+          <label className="text-sm">
+            <span className="font-medium">Search descriptions</span>
+            <input name="q" defaultValue={q} className={`${inputClass} w-56`} />
+          </label>
+          <label className="text-sm">
+            <span className="font-medium">Location</span>
+            <select name="location" defaultValue={location?.id ?? ""} className={`${inputClass} w-44`}>
+              <option value="">All locations</option>
+              {entity.locations.map((l) => (
+                <option key={l.id} value={l.id}>
+                  {l.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <button
+            type="submit"
+            className="rounded-md border border-zinc-300 px-3 py-2 text-sm hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800"
+          >
+            Filter
+          </button>
+          {q || location ? (
+            <Link href={`/transactions?entity=${entity.id}`} className="py-2 text-sm underline">
+              Clear
+            </Link>
+          ) : null}
+          <p className="ml-auto py-2 text-xs text-zinc-500">
+            {count === 0
+              ? "No transactions"
+              : `Showing ${Math.min(count, PAGE_SIZE)} of ${count}, newest first`}
+          </p>
+        </form>
+
+        {entries.length === 0 ? (
+          <p className="p-4 text-sm text-zinc-500">
+            {q || location ? "No transactions match." : "No transactions yet. Record the first one above."}
+          </p>
+        ) : (
+          <table className="w-full text-sm">
+            <thead className="text-left text-xs text-zinc-500">
+              <tr>
+                <th className="px-4 py-2 font-medium">Date</th>
+                <th className="py-2 pr-4 font-medium">Description</th>
+                <th className="hidden py-2 pr-4 font-medium md:table-cell">Accounts</th>
+                <th className="hidden py-2 pr-4 font-medium lg:table-cell">Location</th>
+                <th className="py-2 pr-4 text-right font-medium">Amount</th>
+              </tr>
+            </thead>
+            <tbody>
+              {entries.map((e) => {
+                const debits = e.lines.filter((l) => l.debit > 0n);
+                const credits = e.lines.filter((l) => l.credit > 0n);
+                const shops = [...new Set(e.lines.map((l) => l.location?.name).filter(Boolean))];
+                return (
+                  <tr key={e.id} className="border-t border-zinc-100 align-top dark:border-zinc-900">
+                    <td className="px-4 py-2 whitespace-nowrap tabular-nums">
+                      {toDateInput(e.date)}
+                      <span className="block text-xs text-zinc-500">{formatEntryNumber(e.number)}</span>
+                    </td>
+                    <td className="py-2 pr-4">
+                      <Link href={`/transactions/${e.id}`} className="underline-offset-2 hover:underline">
+                        {e.memo}
+                      </Link>
+                      {e.kind === "REVERSAL" ? <Badge>reversal</Badge> : null}
+                      {e.reversedBy ? <Badge>reversed</Badge> : null}
+                    </td>
+                    <td className="hidden py-2 pr-4 text-xs text-zinc-600 md:table-cell dark:text-zinc-400">
+                      {debits.map((l) => l.account.name).join(", ")}
+                      <span className="text-zinc-400"> ← </span>
+                      {credits.map((l) => l.account.name).join(", ")}
+                    </td>
+                    <td className="hidden py-2 pr-4 text-xs text-zinc-600 lg:table-cell dark:text-zinc-400">
+                      {shops.join(", ") || "—"}
+                    </td>
+                    <td className="py-2 pr-4 text-right whitespace-nowrap tabular-nums">
+                      {fmt(totals(e.lines).debit)}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        )}
+      </section>
+    </div>
+  );
+}
+
+function Badge({ children }: { children: React.ReactNode }) {
+  return (
+    <span className="ml-2 rounded bg-zinc-100 px-1.5 py-0.5 text-xs text-zinc-500 dark:bg-zinc-800">
+      {children}
+    </span>
   );
 }

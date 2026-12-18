@@ -30,6 +30,7 @@ model User {
   auditLogs   AuditLog[]
   sessions    Session[]
   accounts    Account[]
+  entries     JournalEntry[]
 
   @@map("users")
 }
@@ -149,9 +150,10 @@ model Entity {
   createdAt      DateTime  @default(now()) @map("created_at")
   updatedAt      DateTime  @updatedAt @map("updated_at")
 
-  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  organization Organization    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   locations    Location[]
   accounts     LedgerAccount[]
+  entries      JournalEntry[]
 
   @@unique([organizationId, name])
   @@map("entities")
@@ -169,7 +171,8 @@ model Location {
   createdAt  DateTime  @default(now()) @map("created_at")
   updatedAt  DateTime  @updatedAt @map("updated_at")
 
-  entity Entity @relation(fields: [entityId], references: [id], onDelete: Cascade)
+  entity Entity        @relation(fields: [entityId], references: [id], onDelete: Cascade)
+  lines  JournalLine[]
 
   @@unique([entityId, name])
   @@map("locations")
@@ -222,11 +225,91 @@ model LedgerAccount {
   createdAt   DateTime     @default(now()) @map("created_at")
   updatedAt   DateTime     @updatedAt @map("updated_at")
 
-  entity Entity @relation(fields: [entityId], references: [id], onDelete: Cascade)
+  entity Entity        @relation(fields: [entityId], references: [id], onDelete: Cascade)
+  lines  JournalLine[]
 
   @@unique([entityId, code])
   @@index([entityId, type])
   @@map("ledger_accounts")
+}
+
+// ─── Journal (the books) ────────────────────────────────────────────────────
+
+/// How an entry was entered: which simple form, or the full journal.
+enum EntryKind {
+  /// Money received, e.g. sales deposited in the bank.
+  MONEY_IN
+  /// Money spent, e.g. paying rent or buying ingredients.
+  MONEY_OUT
+  /// Money moved between the business's own accounts.
+  TRANSFER
+  /// A general entry with any balanced lines (for accountants).
+  JOURNAL
+  /// Cancels an earlier entry by recording its exact opposite.
+  REVERSAL
+}
+
+/// Where an entry came from.
+enum EntrySource {
+  MANUAL
+  SEED
+  BANK_IMPORT
+  POS_IMPORT
+}
+
+/// One recorded event in a company's books, e.g. "Paid November rent".
+/// Its lines always balance: total debits = total credits.
+/// Entries are never edited or deleted once saved: mistakes are fixed by reversing.
+model JournalEntry {
+  id          String      @id @default(uuid(7)) @db.Uuid
+  entityId    String      @map("entity_id") @db.Uuid
+  /// Running number inside the company: 1, 2, 3… shown as JE-0001.
+  number      Int
+  /// The day the event happened (not when it was typed in).
+  date        DateTime    @db.Date
+  memo        String
+  kind        EntryKind
+  source      EntrySource @default(MANUAL)
+  /// Currency of every line; for now always the company's currency.
+  currency    String      @db.Char(3)
+  /// Set on an entry that reverses another one.
+  reversesId  String?     @unique @map("reverses_id") @db.Uuid
+  createdById String?     @map("created_by_id") @db.Uuid
+  createdAt   DateTime    @default(now()) @map("created_at")
+
+  entity     Entity        @relation(fields: [entityId], references: [id], onDelete: Cascade)
+  lines      JournalLine[]
+  reverses   JournalEntry? @relation("Reversal", fields: [reversesId], references: [id], onDelete: NoAction)
+  reversedBy JournalEntry? @relation("Reversal")
+  createdBy  User?         @relation(fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@unique([entityId, number])
+  @@index([entityId, date])
+  @@map("journal_entries")
+}
+
+/// One side of an entry: an amount debited or credited to one account, optionally
+/// for one location (shop). Amounts are whole minor units (cents), never decimals.
+/// Exactly one of debit / credit is above zero (enforced by the database too).
+model JournalLine {
+  id         String  @id @default(uuid(7)) @db.Uuid
+  entryId    String  @map("entry_id") @db.Uuid
+  accountId  String  @map("account_id") @db.Uuid
+  locationId String? @map("location_id") @db.Uuid
+  debit      BigInt  @default(0)
+  credit     BigInt  @default(0)
+  memo       String?
+  /// Keeps lines in the order they were entered.
+  position   Int
+
+  entry    JournalEntry  @relation(fields: [entryId], references: [id], onDelete: Cascade)
+  account  LedgerAccount @relation(fields: [accountId], references: [id], onDelete: NoAction)
+  location Location?     @relation(fields: [locationId], references: [id], onDelete: NoAction)
+
+  @@index([entryId])
+  @@index([accountId])
+  @@index([locationId])
+  @@map("journal_lines")
 }
 
 // ─── Audit trail ────────────────────────────────────────────────────────────
