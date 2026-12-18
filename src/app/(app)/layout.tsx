@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { Suspense } from "react";
 import { AppSidebar } from "@/components/app-sidebar";
 import { SignOutButton } from "@/components/sign-out-button";
@@ -29,7 +30,15 @@ async function SidebarAccount() {
       <p className="truncate text-xs text-zinc-500">
         {organization.name} · {roleLabels[role]}
       </p>
-      <SignOutButton />
+      <div className="flex gap-3">
+        <Link
+          href="/account"
+          className="mt-2 text-xs text-zinc-500 underline-offset-2 hover:text-zinc-900 hover:underline dark:hover:text-zinc-100"
+        >
+          Change password
+        </Link>
+        <SignOutButton />
+      </div>
     </div>
   );
 }

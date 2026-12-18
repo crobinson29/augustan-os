@@ -4,6 +4,7 @@ import { ComingSoon, PageHeader } from "@/components/page-header";
 import { db } from "@/lib/db";
 import { hasRole, roleLabels } from "@/lib/roles";
 import { requireMember } from "@/lib/session";
+import { AddMemberForm } from "./add-member-form";
 
 export default function SettingsPage() {
   return (
@@ -15,9 +16,7 @@ export default function SettingsPage() {
       <Suspense fallback={<p className="mt-6 text-sm text-zinc-500">Loading…</p>}>
         <OrganizationOverview />
       </Suspense>
-      <ComingSoon milestone="M0">
-        Inviting team members, and editing companies and locations.
-      </ComingSoon>
+      <ComingSoon milestone="a later step">Editing companies and locations, and removing people.</ComingSoon>
     </>
   );
 }
@@ -63,12 +62,16 @@ async function OrganizationOverview() {
       <Card title="Members">
         <ul className="text-sm">
           {org.memberships.map((m) => (
-            <li key={m.id} className="flex justify-between py-1">
-              <span>{m.user.name ?? m.user.email}</span>
+            <li key={m.id} className="flex justify-between gap-3 py-1">
+              <span>
+                {m.user.name}
+                <span className="block text-xs text-zinc-500">{m.user.email}</span>
+              </span>
               <span className="text-zinc-500">{roleLabels[m.role]}</span>
             </li>
           ))}
         </ul>
+        {hasRole(role, "ADMIN") ? <AddMemberForm canAddOwner={hasRole(role, "OWNER")} /> : null}
       </Card>
 
       <Card title="Companies and locations">
