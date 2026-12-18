@@ -92,8 +92,8 @@ npm run db:studio      # browse the database in the browser
 
 After editing `prisma/schema.prisma`: `npm run db:migrate -- --name what_changed`, then restart
 `npm run dev`. Before saying a change is done, run `npm test`, `npm run lint` and `npm run build`.
-(The first `npm test` after a restart can fail on a slow cold start; run it again before
-investigating.)
+(Vitest's disk cache is off in `vitest.config.mts` (`fsModuleCache: false`): a stale copy
+made every test file fail with "reading 'config'". Keep it off.)
 
 ## Status: what's built and what's missing
 
