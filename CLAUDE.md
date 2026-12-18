@@ -1,0 +1,190 @@
+@AGENTS.md
+
+# ATLAS Financial Intelligence V1: instructions for Claude
+
+ATLAS OS is an AI-powered business operating system. **V1 is financial intelligence** for a
+small multi-location business, built so it can grow into an enterprise product later.
+The full product plan is in [docs/V1-plan.md](docs/V1-plan.md); this file is the working brief.
+
+V1 has four parts:
+
+1. **Dashboard**: cash, sales, costs, profit and key ratios at a glance.
+2. **Chat command center**: ask questions in plain English, get answers with sources.
+3. **Financial calculation tools**: exact, tested calculations that the dashboard, reports
+   and chat all share.
+4. **Sample company data**: one fictional company, realistic enough to demo every screen.
+
+## Who you are working with
+
+- The user is a **beginner programmer on Windows PowerShell**. Act as lead engineer.
+- Explain each step in plain language. Define a technical term the first time you use it.
+- Give terminal commands in **PowerShell** syntax, one command per code block, and say what
+  each one does before the user runs it. Never use `&&` (it fails in Windows PowerShell 5.1);
+  use `;` or separate blocks.
+- Show findings and a plan before large changes. Don't commit or push unless asked.
+
+## Hard rules
+
+- **Free tiers only.** Don't add a paid service, paid plan or paid API without asking first,
+  and state the cost in dollars. Prefer code we write over new packages.
+- **Money is never a decimal number.** Amounts are whole cents in a `bigint`
+  (see [src/lib/money.ts](src/lib/money.ts)). Percentages are basis points (600 = 6%) or are
+  computed from bigints at display time only.
+- **Every number is traceable.** Anything shown on the dashboard, in a report or in a chat
+  answer links to the transactions or report behind it.
+- **The books are append-only.** Journal entries are never edited or deleted; mistakes are
+  fixed by reversing (`reverseEntry` in [post-entry.ts](src/modules/finance/post-entry.ts)).
+  All posting goes through `postEntry`, which rejects unbalanced entries.
+- **Access checks everywhere.** Every page, server action and chat tool starts with
+  `requireMember()` or `requireRole()` from [src/lib/session.ts](src/lib/session.ts) and only
+  reads the current organization's data. Record changes with `recordAudit`
+  ([src/lib/audit.ts](src/lib/audit.ts)).
+- **AI never acts alone.** The chat may read and calculate. It may *draft* a change, but a
+  person must approve it before anything is recorded.
+- **Tests for every calculation.** New money or ratio logic gets a Vitest test in `tests/`.
+- Don't copy Palantir's product, names or branding. Borrow ideas, stay different.
+
+## The stack (already installed: don't swap pieces out)
+
+| Piece | What it is | Notes |
+|---|---|---|
+| Next.js 16.5 (App Router) + React 19.3 + TypeScript | The web app | **Newer than your training data.** Read `node_modules/next/dist/docs/` before writing Next.js code. |
+| Tailwind CSS 4 | Styling | Configured through `@tailwindcss/turbopack` in `next.config.ts` |
+| PostgreSQL + Prisma 7 | Database | Local PostgreSQL for development; Neon free tier online. Client is generated into `src/generated/prisma` |
+| Better Auth | Sign-in (email + password) | Invite-only online unless `ALLOW_SIGNUP="true"` |
+| Vitest 5 | Automatic tests | `npm test` |
+| Hand-drawn SVG charts | [src/components/charts.tsx](src/components/charts.tsx) | No chart library. Follow the dataviz skill's palette |
+| Vercel (Hobby) | Hosting | See [docs/DEPLOY.md](docs/DEPLOY.md) |
+
+Next.js 16 patterns this code already uses: `src/proxy.ts` (not `middleware.ts`),
+`cacheComponents: true` (wrap anything that reads the request or database in `<Suspense>`),
+`searchParams` and `params` are Promises you `await`, and the global `PageProps<"/route">` type.
+
+## How the code is organized
+
+| Folder | What's in it |
+|---|---|
+| `src/app/(app)/` | Signed-in pages: dashboard (`page.tsx`), accounts, transactions, imports, franchise fees, reports, settings |
+| `src/app/(auth)/` | Sign-in, sign-up, onboarding |
+| `src/modules/finance/` | Accounting logic: journal, posting, reports, imports, franchise fees, opening balances |
+| `src/modules/operations/` | Customers, vendors, invoices (empty: M4) |
+| `src/lib/` | Shared helpers: money, database, session/roles, audit, CSV |
+| `src/components/` | Reusable screen pieces: sidebar, charts, forms, page header |
+| `prisma/` | `schema.prisma` (tables), `migrations/`, `seed.ts` (sample data) |
+| `tests/` | Vitest tests |
+| `docs/` | Plan, deploy guide, sample CSV files |
+
+Logic goes in `src/modules/`, not in pages. Pages load data, call module functions and render.
+Keep pure calculations (no database) separate from data loading so they can be tested.
+
+## Commands (PowerShell, from the project folder)
+
+```powershell
+npm install            # download the packages listed in package.json
+npm run db:migrate     # create/update the database tables
+npm run db:seed        # add the sample company (safe to run twice)
+npm run dev            # start the app at http://localhost:3000
+npm test               # run the automatic checks
+npm run lint           # check for common code mistakes
+npm run build          # check the app builds for production
+npm run db:studio      # browse the database in the browser
+```
+
+After editing `prisma/schema.prisma`: `npm run db:migrate -- --name what_changed`, then restart
+`npm run dev`. Before saying a change is done, run `npm test`, `npm run lint` and `npm run build`.
+(The first `npm test` after a restart can fail on a slow cold start; run it again before
+investigating.)
+
+## Status: what's built and what's missing
+
+_Checked 2026-12-18: 68 tests passing._
+
+### 1. Dashboard: mostly built
+
+Built ([src/app/(app)/page.tsx](src/app/(app)/page.tsx)): cash today, net sales, costs, net
+profit with margin and month-over-month change; sales vs costs by month chart; profit by shop;
+last month / this month toggle; per-company or combined view; every number clicks through.
+Behind it: P&L, balance sheet, cash flow and ledger reports.
+
+Missing:
+- [ ] Restaurant ratios as tiles: food cost %, labor %, prime cost %, franchise fees %
+- [ ] Any date range (today only last month / this month)
+- [ ] A link or box into the chat command center
+- [ ] Charts only look full once the sample data covers more than one month (see 4)
+
+### 2. Chat command center: not started
+
+Plan (`/command` page, new sidebar item):
+- [ ] **Command mode, free, built first.** Plain-English commands matched by simple rules,
+      e.g. "profit last month", "sales by shop in November", "food cost % at Downtown",
+      "break-even for Mall". Each command calls a tool from part 3 and shows the answer,
+      how it was calculated, and links to the source report or transactions. Unknown
+      commands get a list of examples. Costs $0, no AI service.
+- [ ] **AI mode, optional, paid.** Uses the Claude API (`@anthropic-ai/sdk`) with tool use,
+      calling the *same* tools. Off unless `ANTHROPIC_API_KEY` is set. The Claude API has
+      **no free tier**: ask the user before adding it, and let them pick the model
+      (default `claude-opus-5-5` at $4 / $20 per million tokens in/out, or the much cheaper
+      `claude-haiku-5-5` at $0.10 / $0.50). Read the `claude-api` skill before writing it.
+      AI tools are read-only; answers must cite which tool results they used.
+- [ ] Only demo data goes to an AI service until the owner of a real company agrees.
+- [ ] Chat history kept per user (a new table), so answers can be reviewed later.
+
+### 3. Financial calculation tools: partly built
+
+Built: P&L and balance sheet builders and `margin()`
+([reports.ts](src/modules/finance/reports.ts)), account totals, monthly totals and cash
+([report-data.ts](src/modules/finance/report-data.ts)), franchise fee math and checks
+([franchise-fees.ts](src/modules/finance/franchise-fees.ts),
+[fee-check.ts](src/modules/finance/fee-check.ts)), exact money helpers.
+
+Missing:
+- [ ] `src/modules/finance/calculators.ts`: pure, tested functions on bigint cents:
+      food cost %, labor %, prime cost %, gross margin, break-even sales, average daily
+      sales, period-over-period change, cash runway (months of cash at current burn),
+      simple forecast (trailing average), what-if (price or cost change by X%)
+- [ ] `src/modules/finance/tools.ts`: one list of named tools, each with a description,
+      typed inputs, an access check, and a result that carries its numbers plus source
+      links. The dashboard, a Calculators page and the chat all use this list.
+- [ ] Budgets and budget vs actual (M5 in the plan)
+
+### 4. Sample company data: one month built
+
+Built ([prisma/seed.ts](prisma/seed.ts)): **Demo Creamery Group** (fictional), one company
+"Demo Creamery LLC", four ice cream shops (Downtown S1, Riverside S2, Mall S3, Lakeside S4),
+food-franchise chart of accounts, 6% royalty + 2% brand fund, opening balances on
+2026-10-31, and November 2026 transactions. Login `demo@atlas.test` (password from `.env`),
+or **Try the demo** on your own computer. Sample import files are in
+[docs/samples/](docs/samples/).
+
+Missing:
+- [ ] 12 months of history (Dec 2025 – Nov 2026) with ice cream seasonality (busy summers,
+      slow winters), so charts, trends and forecasts have something to show. This means
+      moving the opening balance date to 2025-11-30 and updating
+      `docs/samples/quickbooks-trial-balance-sample.csv` to match.
+- [ ] A few deliberate "findings" for demos: a missed royalty payment, one shop with high
+      labor %, a month where food costs jump
+- [ ] Seed must stay safe to run twice and always produce the same numbers
+
+### Other open items from the plan
+
+Team invites by email and password reset (need an email service), year-end close,
+customers/vendors/invoices (M4), budgets and forecasts (M5), testing imports against the
+pilot's real Toast and QuickBooks files.
+
+## Suggested build order
+
+1. Calculation functions + tests (part 3), since everything else uses them.
+2. 12 months of sample data (part 4).
+3. Dashboard ratio tiles and date range (part 1).
+4. Tools list, then the free command-mode chat (part 2).
+5. Optional AI mode, only after the user approves the cost.
+
+## Known out-of-date docs (fix when touching them)
+
+- [docs/README.md](docs/README.md) says Auth.js and Recharts are "planned"; we use Better Auth
+  and our own SVG charts.
+- [prisma/README.md](prisma/README.md) and the README folder table say the database is
+  "coming soon"; it exists.
+- [docs/DEPLOY.md](docs/DEPLOY.md) mentions Vercel Pro ($20/month) and Neon paid plans for
+  real business use. V1 stays on free plans; Vercel's free Hobby plan is for
+  non-commercial use, so moving the real pilot online is a cost decision for the user.
