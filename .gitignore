@@ -42,3 +42,4 @@ next-env.d.ts
 
 # prisma (generated database client; rebuilt by `npm install` / `npx prisma generate`)
 /src/generated/
+!.env.example

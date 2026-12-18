@@ -7,6 +7,7 @@
  */
 import "dotenv/config";
 import { PrismaPg } from "@prisma/adapter-pg";
+import { hashPassword } from "better-auth/crypto";
 import { PrismaClient } from "../src/generated/prisma/client";
 import { recordAudit } from "../src/lib/audit";
 
@@ -16,18 +17,48 @@ const db = new PrismaClient({
 
 const DEMO_SLUG = "demo-creamery";
 
+const DEMO_EMAIL = "demo@atlas.test";
+
+/** Lets the demo user sign in with DEMO_USER_PASSWORD from .env. */
+async function ensureDemoLogin() {
+  const password = process.env.DEMO_USER_PASSWORD;
+  if (!password) {
+    console.log("DEMO_USER_PASSWORD is not set in .env; the demo user cannot sign in.");
+    return;
+  }
+  const user = await db.user.findUnique({ where: { email: DEMO_EMAIL } });
+  if (!user) return;
+  const hashed = await hashPassword(password);
+  const existing = await db.account.findFirst({
+    where: { userId: user.id, providerId: "credential" },
+  });
+  if (existing) {
+    await db.account.update({ where: { id: existing.id }, data: { password: hashed } });
+  } else {
+    await db.account.create({
+      data: { userId: user.id, providerId: "credential", accountId: user.id, password: hashed },
+    });
+  }
+  console.log(`Demo login ready: ${DEMO_EMAIL} (password is DEMO_USER_PASSWORD in .env).`);
+}
+
 async function main() {
+  await createDemoOrganization();
+  await ensureDemoLogin();
+}
+
+async function createDemoOrganization() {
   const existing = await db.organization.findUnique({ where: { slug: DEMO_SLUG } });
   if (existing) {
-    console.log(`Demo organization already exists (${existing.name}); nothing to do.`);
+    console.log(`Demo organization already exists (${existing.name}).`);
     return;
   }
 
   await db.$transaction(async (tx) => {
     const user = await tx.user.upsert({
-      where: { email: "demo@atlas.test" },
+      where: { email: DEMO_EMAIL },
       update: {},
-      create: { email: "demo@atlas.test", name: "Demo Owner" },
+      create: { email: DEMO_EMAIL, name: "Demo Owner" },
     });
 
     const org = await tx.organization.create({

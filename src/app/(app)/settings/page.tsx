@@ -1,7 +1,9 @@
 import { Suspense } from "react";
-import { connection } from "next/server";
+import { notFound } from "next/navigation";
 import { ComingSoon, PageHeader } from "@/components/page-header";
 import { db } from "@/lib/db";
+import { hasRole, roleLabels } from "@/lib/roles";
+import { requireMember } from "@/lib/session";
 
 export default function SettingsPage() {
   return (
@@ -14,38 +16,38 @@ export default function SettingsPage() {
         <OrganizationOverview />
       </Suspense>
       <ComingSoon milestone="M0">
-        Signing in, inviting team members, and editing companies and locations.
+        Inviting team members, and editing companies and locations.
       </ComingSoon>
     </>
   );
 }
 
 async function OrganizationOverview() {
-  // Read fresh data from the database for every visit, rather than once at build time.
-  await connection();
+  // Only ever the signed-in user's own organization.
+  const { organization, role } = await requireMember();
+  const canSeeAudit = hasRole(role, "ADMIN");
 
-  // Until sign-in exists, show the first organization. Later this will be the
-  // organization of the signed-in user.
-  const org = await db.organization.findFirst({
-    orderBy: { createdAt: "asc" },
+  const org = await db.organization.findUnique({
+    where: { id: organization.id },
     include: {
       entities: {
         where: { archivedAt: null },
         orderBy: { name: "asc" },
         include: { locations: { where: { archivedAt: null }, orderBy: { code: "asc" } } },
       },
-      memberships: { include: { user: true }, orderBy: { createdAt: "asc" } },
-      auditLogs: { orderBy: { createdAt: "desc" }, take: 8 },
+      memberships: {
+        include: { user: { select: { name: true, email: true } } },
+        orderBy: { createdAt: "asc" },
+      },
+      // The audit trail is for admins and owners: others get no rows.
+      auditLogs: {
+        orderBy: { createdAt: "desc" },
+        take: canSeeAudit ? 8 : 0,
+        include: { actor: { select: { name: true } } },
+      },
     },
   });
-
-  if (!org) {
-    return (
-      <p className="mt-6 text-sm text-zinc-600">
-        No organization yet. Run <code>npm run db:seed</code> to add demo data.
-      </p>
-    );
-  }
+  if (!org) notFound();
 
   return (
     <div className="mt-6 grid gap-6 lg:grid-cols-2">
@@ -63,7 +65,7 @@ async function OrganizationOverview() {
           {org.memberships.map((m) => (
             <li key={m.id} className="flex justify-between py-1">
               <span>{m.user.name ?? m.user.email}</span>
-              <span className="text-zinc-500">{m.role.toLowerCase()}</span>
+              <span className="text-zinc-500">{roleLabels[m.role]}</span>
             </li>
           ))}
         </ul>
@@ -88,18 +90,21 @@ async function OrganizationOverview() {
         ))}
       </Card>
 
-      <Card title="Recent changes (audit trail)">
-        <ul className="text-sm">
-          {org.auditLogs.map((log) => (
-            <li key={log.id} className="flex justify-between gap-4 py-1">
-              <span>
-                {log.action} {log.objectType}
-              </span>
-              <span className="text-zinc-500">{log.createdAt.toLocaleString("en-US")}</span>
-            </li>
-          ))}
-        </ul>
-      </Card>
+      {canSeeAudit ? (
+        <Card title="Recent changes (audit trail)">
+          <ul className="text-sm">
+            {org.auditLogs.map((log) => (
+              <li key={log.id} className="flex justify-between gap-4 py-1">
+                <span>
+                  {log.action} {log.objectType}
+                  <span className="text-zinc-500"> by {log.actor?.name ?? "system"}</span>
+                </span>
+                <span className="text-zinc-500">{log.createdAt.toLocaleString("en-US")}</span>
+              </li>
+            ))}
+          </ul>
+        </Card>
+      ) : null}
     </div>
   );
 }

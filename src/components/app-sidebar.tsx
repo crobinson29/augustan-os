@@ -29,11 +29,11 @@ function isActive(pathname: string, href: string): boolean {
   return href === "/" ? pathname === "/" : pathname.startsWith(href);
 }
 
-export function AppSidebar() {
+export function AppSidebar({ footer }: { footer?: React.ReactNode }) {
   const pathname = usePathname();
 
   return (
-    <aside className="flex w-60 shrink-0 flex-col border-r border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-950">
+    <aside className="sticky top-0 flex h-screen w-60 shrink-0 flex-col overflow-y-auto border-r border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-950">
       <div className="px-5 py-5">
         <Link href="/" className="block">
           <span className="text-lg font-semibold tracking-tight text-zinc-950 dark:text-zinc-50">
@@ -42,7 +42,7 @@ export function AppSidebar() {
           <span className="block text-xs text-zinc-500">Financial intelligence</span>
         </Link>
       </div>
-      <nav aria-label="Main" className="flex flex-col gap-6 px-3 pb-6">
+      <nav aria-label="Main" className="flex flex-1 flex-col gap-6 px-3 pb-6">
         {sections.map((section) => (
           <div key={section.title}>
             <p className="px-2 pb-1 text-xs font-medium uppercase tracking-wide text-zinc-400">
@@ -71,6 +71,7 @@ export function AppSidebar() {
           </div>
         ))}
       </nav>
+      {footer}
     </aside>
   );
 }

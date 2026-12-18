@@ -70,10 +70,14 @@ Each milestone ends with something you can open and use.
 ### M0: Foundation
 - [x] PostgreSQL database connected through Prisma (local PostgreSQL 18 for development;
       hosted free tier when we put the app online)
-- [ ] Sign-in and user accounts
+- [x] Sign-in and user accounts (email + password, Better Auth), with sign-up and an
+      onboarding step that creates the organization, first company and locations
+- [ ] Invite team members to an organization; switch between organizations
+- [ ] Password reset by email (needs an email-sending service)
 - [x] Organizations, entities, locations, members and roles (owner, admin, member, viewer):
       database tables and demo data
-- [ ] Role checks enforced on every screen and action (needs sign-in)
+- [x] Role checks available everywhere (`src/lib/session.ts`: `requireMember`, `requireRole`);
+      each new screen and action must use them
 - [x] Audit log table and helper (`src/lib/audit.ts`)
 - [x] App layout: sidebar navigation and page shell
 - [x] Money helper with automated tests proving exact math (`src/lib/money.ts`)

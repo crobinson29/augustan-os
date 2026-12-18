@@ -5,8 +5,8 @@ The current goal is **ATLAS V1**, a financial intelligence and business manageme
 
 ## Run it on your computer
 
-You need Node.js (LTS) and PostgreSQL running locally, plus a `.env` file in this folder
-with `DATABASE_URL` pointing at the `atlas` database (the file is private and never
+You need Node.js (LTS) and PostgreSQL running locally, plus a `.env` file in this folder.
+Copy `.env.example` to `.env` and fill in the values (the file is private and never
 committed).
 
 ```powershell
@@ -16,7 +16,8 @@ npm run db:seed
 npm run dev
 ```
 
-Then open http://localhost:3000 in your browser.
+Then open http://localhost:3000 in your browser. Create an account, or sign in as
+`demo@atlas.test` with the `DEMO_USER_PASSWORD` from your `.env`.
 
 ## Database commands
 
@@ -24,6 +25,8 @@ Then open http://localhost:3000 in your browser.
   (add `-- --name what_changed` when you make a new change)
 - `npm run db:seed`: add demo data (a demo company with four shops)
 - `npm run db:studio`: browse and edit the database in your web browser
+
+After changing the database layout, restart `npm run dev` so the app picks up the change.
 
 ## Folders
 
