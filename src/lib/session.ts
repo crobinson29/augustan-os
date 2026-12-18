@@ -32,7 +32,7 @@ export async function requireUser(): Promise<CurrentUser> {
 
 export type MemberContext = {
   user: CurrentUser;
-  organization: { id: string; name: string; baseCurrency: string };
+  organization: { id: string; name: string; slug: string; baseCurrency: string };
   role: Role;
 };
 
@@ -47,7 +47,7 @@ export const requireMember = cache(async (): Promise<MemberContext> => {
   const membership = await db.membership.findFirst({
     where: { userId: user.id },
     orderBy: { createdAt: "asc" },
-    include: { organization: { select: { id: true, name: true, baseCurrency: true } } },
+    include: { organization: { select: { id: true, name: true, slug: true, baseCurrency: true } } },
   });
   if (!membership) redirect("/onboarding");
   return { user, organization: membership.organization, role: membership.role };

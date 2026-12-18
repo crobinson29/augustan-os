@@ -4,14 +4,23 @@ import { redirect } from "next/navigation";
 import type { Prisma } from "@/generated/prisma/client";
 import { db } from "@/lib/db";
 import { requireMember } from "@/lib/session";
+import { askAi } from "@/modules/finance/ai-assistant";
+import { aiSettings } from "@/modules/finance/ai-chat";
 import { interpretCommand } from "@/modules/finance/command";
 import { loadScope } from "@/modules/finance/report-data";
 import { isToolName, runTool, type ToolInput } from "@/modules/finance/tools";
+
+/** How many earlier questions and answers the AI sees, for follow-ups. */
+const AI_HISTORY = 6;
 
 /**
  * Answers a question in Ask ATLAS and keeps it in the person's history. Anyone in the
  * organization can ask (viewers too): questions only read the books, and each person's
  * history is their own.
+ *
+ * "Ask" uses the free rules (command mode). When AI mode is on, "Ask AI" uses Claude,
+ * and so does "Ask" when the rules can't place a question. If the AI fails, the free
+ * answer is given instead.
  */
 export async function ask(form: FormData): Promise<void> {
   const { user, organization } = await requireMember();
@@ -19,13 +28,43 @@ export async function ask(form: FormData): Promise<void> {
   if (!question) redirect("/command");
 
   const mine = { userId: user.id, organizationId: organization.id };
+  const today = new Date();
   const [scope, last] = await Promise.all([
     loadScope(organization.id, "all"),
     db.chatMessage.findFirst({ where: { ...mine, tool: { not: null } }, orderBy: { createdAt: "desc" } }),
   ]);
+  const shops = scope?.locations ?? [];
   const previous = last?.tool && isToolName(last.tool) ? { tool: last.tool, input: (last.input ?? {}) as ToolInput } : undefined;
-  const command = interpretCommand(question, scope?.locations ?? [], new Date(), previous);
+  const command = interpretCommand(question, shops, today, previous);
 
+  let aiProblem: string | null = null;
+  const ai = aiSettings(process.env, organization.slug);
+  if (ai.on && (form.get("mode") === "ai" || !("tool" in command))) {
+    const earlier = await db.chatMessage.findMany({ where: mine, orderBy: { createdAt: "desc" }, take: AI_HISTORY });
+    const reply = await askAi({ model: ai.model, orgName: organization.name, shops, history: earlier.reverse(), question, today });
+    const lastOk = reply.calls.findLast((c) => c.ok);
+    const usage = { model: ai.model, inputTokens: reply.usage.inputTokens, outputTokens: reply.usage.outputTokens };
+    if (!("error" in reply)) {
+      await db.chatMessage.create({
+        data: {
+          ...mine,
+          question,
+          mode: "ai",
+          answer: reply.answer,
+          // The last tool it used, so a free follow-up ("and in August?") can build on it.
+          tool: lastOk?.tool ?? null,
+          input: lastOk ? (lastOk.input as Prisma.InputJsonObject) : undefined,
+          toolCalls: reply.calls as unknown as Prisma.InputJsonArray,
+          ...usage,
+        },
+      });
+      redirect("/command");
+    }
+    aiProblem = reply.error;
+    if (usage.inputTokens > 0) console.warn(`AI mode spent ${usage.inputTokens} input / ${usage.outputTokens} output tokens without an answer.`);
+  }
+
+  const note = aiProblem ? `AI mode didn't answer (${aiProblem}) This answer comes from the free rules. ` : "";
   if ("tool" in command) {
     const result = await runTool(command.tool, command.input);
     await db.chatMessage.create({
@@ -35,11 +74,11 @@ export async function ask(form: FormData): Promise<void> {
         tool: command.tool,
         input: command.input as Prisma.InputJsonObject,
         understood: command.understood,
-        answer: "error" in result ? result.error : result.answer,
+        answer: note + ("error" in result ? result.error : result.answer),
       },
     });
   } else {
-    await db.chatMessage.create({ data: { ...mine, question, answer: command.help } });
+    await db.chatMessage.create({ data: { ...mine, question, answer: note + command.help } });
   }
   redirect("/command");
 }

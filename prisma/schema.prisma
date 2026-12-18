@@ -368,6 +368,15 @@ model ChatMessage {
   understood     String?
   /// The answer as it was given; later changes to the books don't rewrite it.
   answer         String
+  /// Who answered: "rules" (free command mode) or "ai" (the optional, paid AI mode).
+  mode           String   @default("rules")
+  /// AI mode only: every tool the AI ran, as [{ tool, input, understood, ok }], so each
+  /// AI answer shows the tool results it was based on.
+  toolCalls      Json?    @map("tool_calls")
+  /// AI mode only: model and tokens used, so the cost of each answer can be checked.
+  model          String?
+  inputTokens    Int?     @map("input_tokens")
+  outputTokens   Int?     @map("output_tokens")
   createdAt      DateTime @default(now()) @map("created_at")
 
   user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)

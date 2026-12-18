@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { exampleQuestions, interpretCommand } from "@/modules/finance/command";
+import { describeToolCall, exampleQuestions, interpretCommand } from "@/modules/finance/command";
 
 const today = new Date(Date.UTC(2026, 11, 18)); // Dec 18, 2026
 const shops = [
@@ -152,5 +152,17 @@ describe("questions it can't answer", () => {
 
   test("every example question is understood", () => {
     for (const q of exampleQuestions) expect(ask(q), q).toHaveProperty("tool");
+  });
+});
+
+describe("describeToolCall", () => {
+  test("names the tool, shop, period and changes", () => {
+    expect(describeToolCall("cost_ratios", { shop: "lakeside", period: "July 2026" }, shops, today)).toBe("Cost ratios · Lakeside · July 2026");
+    expect(describeToolCall("what_if", { price: "+5%" }, shops, today)).toBe("What if · All shops · last month (no period given) · prices +5.0%");
+    expect(describeToolCall("cash_runway", { period: "July" }, shops, today)).toBe("Cash runway");
+  });
+  test("shows inputs it can't read in quotes instead of guessing", () => {
+    expect(describeToolCall("profit_and_loss", { shop: "Nowhere", period: "someday" }, shops, today)).toBe('Profit & loss · "Nowhere" · "someday"');
+    expect(describeToolCall("what_if", { cost: "a lot" }, shops, today)).toContain('food costs "a lot"');
   });
 });

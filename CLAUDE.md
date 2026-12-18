@@ -97,7 +97,7 @@ made every test file fail with "reading 'config'". Keep it off.)
 
 ## Status: what's built and what's missing
 
-_Checked 2026-12-18: 146 tests passing._
+_Checked 2026-12-18: 163 tests passing._
 
 ### 1. Dashboard: mostly built
 
@@ -114,7 +114,7 @@ Missing:
       period before; 12-month chart
 - [x] A question box that opens Ask ATLAS
 
-### 2. Chat command center: command mode built
+### 2. Chat command center: command mode and optional AI mode built
 
 **Ask ATLAS** (`/command`, sidebar under Finance):
 - [x] **Command mode, free.** [command.ts](src/modules/finance/command.ts) (tests in
@@ -126,13 +126,19 @@ Missing:
 - [x] Follow-ups: "and in August?", "what about the Mall?", "all shops" reuse the last
       question's tool, period and shop (shown as "Follow-up: …"). Still missing: comparing
       two shops in one question.
-- [ ] **AI mode, optional, paid.** Uses the Claude API (`@anthropic-ai/sdk`) with tool use,
-      calling the *same* tools. Off unless `ANTHROPIC_API_KEY` is set. The Claude API has
-      **no free tier**: ask the user before adding it, and let them pick the model
-      (default `claude-opus-5-5` at $4 / $20 per million tokens in/out, or the much cheaper
-      `claude-haiku-5-5` at $0.10 / $0.50). Read the `claude-api` skill before writing it.
-      AI tools are read-only; answers must cite which tool results they used.
-- [ ] Only demo data goes to an AI service until the owner of a real company agrees.
+- [x] **AI mode, optional, paid** (approved by the user 2026-12-18, with Haiku). The Claude
+      API has **no free tier**. [ai-chat.ts](src/modules/finance/ai-chat.ts) is the pure
+      part (settings, tool definitions, the tool-use loop; tests in `tests/ai-chat.test.ts`
+      use a fake Claude, so they cost nothing). [ai-assistant.ts](src/modules/finance/ai-assistant.ts)
+      connects it to `@anthropic-ai/sdk` and `runTool`. Off unless `ANTHROPIC_API_KEY` is
+      in `.env`; model from `ATLAS_AI_MODEL` (default `claude-haiku-5-5`, $0.10 / $0.50 per
+      million tokens; `claude-opus-5-5` is $4 / $20). Effort "low", prompt caching on.
+      "Ask" uses the free rules and calls the AI only when they can't place a question;
+      "Ask AI" always uses it. Each AI answer lists the tool results it used (`toolCalls`),
+      its tokens and rough cost; if the AI fails, the free answer is shown with the reason.
+      Read the `claude-api` skill before changing it. Never give the AI tools that write.
+- [x] Only demo data goes to an AI service: `aiSettings` allows the `demo-creamery`
+      organization, plus slugs in `AI_ALLOWED_ORGS` once a real company's owner agrees.
 - [x] Chat history per user and organization in the `chat_messages` table (`ChatMessage`
       in the schema). Questions post to the `ask` server action
       ([command/actions.ts](src/app/(app)/command/actions.ts)); the page shows the last 20,
@@ -197,7 +203,8 @@ pilot's real Toast and QuickBooks files.
 3. ~~Dashboard ratio tiles and date range (part 1).~~ Done.
 4. ~~Tools list, Calculators page and the free command-mode chat.~~ Done.
 5. ~~Seasonal sales forecast.~~ ~~Chat history and follow-up questions.~~ Done.
-6. Optional AI mode, only after the user approves the cost.
+6. ~~Optional AI mode (approved, Haiku).~~ Done.
+7. Next free work: budgets and budget vs actual (M5), or comparing shops in command mode.
 
 ## Known out-of-date docs (fix when touching them)
 

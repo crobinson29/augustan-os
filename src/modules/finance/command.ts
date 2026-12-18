@@ -9,7 +9,7 @@
  * Pure functions (no database), tested in tests/command.test.ts.
  */
 import { formatBps } from "./calculators";
-import { isInputError, parsePeriod, type ShopOption } from "./tool-inputs";
+import { isInputError, parsePeriod, parseShop, type ShopOption } from "./tool-inputs";
 import type { ToolInput, ToolName } from "./tools";
 
 export type Command = {
@@ -174,26 +174,39 @@ export function interpretCommand<T extends ShopOption>(
   else if (named.length === 1) input.shop = named[0].code ?? named[0].name;
   else if (allShops) delete input.shop;
 
-  const parts: string[] = [toolTitles[tool]];
-  if (tool !== "franchise_fees") {
-    const shop = input.shop ? shops.find((s) => (s.code ?? s.name) === input.shop) : undefined;
-    parts.push(shop ? shop.name : "All shops");
-  }
-  const periodRead = input.period ? parsePeriod(input.period, today) : null;
-  parts.push(periodRead && !isInputError(periodRead) ? periodRead.label : "last month (no period given)");
-
   if (tool === "what_if") {
     Object.assign(input, changes);
-    const given = (["price", "volume", "cost", "fixed"] as const).filter((k) => input[k]);
-    if (given.length === 0) {
+    if (!changeKeys.some((k) => input[k])) {
       return { help: 'What should change? Say it with a percentage, for example "what if prices go up 5%" or "what if we had 10% fewer customers".' };
-    }
-    const names: Record<Change, string> = { price: "prices", volume: "customers", cost: "food costs", fixed: "fixed costs" };
-    for (const key of given) {
-      const bps = Math.round(Number(input[key]!.replace("%", "")) * 100);
-      parts.push(`${names[key]} ${bps > 0 ? "+" : ""}${formatBps(bps)}`);
     }
   }
 
-  return { tool, input, understood: (followUp ? "Follow-up: " : "") + parts.join(" · ") };
+  return { tool, input, understood: (followUp ? "Follow-up: " : "") + describeToolCall(tool, input, shops, today) };
+}
+
+const changeKeys = ["price", "volume", "cost", "fixed"] as const;
+
+/**
+ * Describes a tool call in a few words, e.g. "Cost ratios · Lakeside · July 2026" or
+ * "What if · All shops · last month (no period given) · prices +5.0%". Used for
+ * "Understood as" and for the tools an AI answer was based on.
+ */
+export function describeToolCall(tool: ToolName, input: ToolInput, shops: readonly ShopOption[], today: Date): string {
+  const parts: string[] = [toolTitles[tool]];
+  if (tool === "cash_runway" || tool === "sales_forecast") return parts[0];
+  if (tool !== "franchise_fees") {
+    const shop = input.shop ? parseShop(input.shop, shops) : null;
+    parts.push(shop && !isInputError(shop) ? shop.name : input.shop?.trim() ? `"${input.shop}"` : "All shops");
+  }
+  const periodRead = input.period?.trim() ? parsePeriod(input.period, today) : null;
+  parts.push(periodRead && !isInputError(periodRead) ? periodRead.label : input.period?.trim() ? `"${input.period}"` : "last month (no period given)");
+
+  if (tool === "what_if") {
+    const names: Record<Change, string> = { price: "prices", volume: "customers", cost: "food costs", fixed: "fixed costs" };
+    for (const key of changeKeys.filter((k) => input[k])) {
+      const bps = Math.round(Number(input[key]!.replace("%", "").trim()) * 100);
+      parts.push(Number.isFinite(bps) ? `${names[key]} ${bps > 0 ? "+" : ""}${formatBps(bps)}` : `${names[key]} "${input[key]}"`);
+    }
+  }
+  return parts.join(" · ");
 }
