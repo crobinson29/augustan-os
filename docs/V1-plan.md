@@ -57,8 +57,8 @@ Each milestone ends with something you can open and use.
 - [ ] Sign-in and user accounts
 - [ ] Organizations, entities, members and basic roles (owner, admin, member, viewer)
 - [ ] Audit log
-- [ ] App layout: sidebar navigation and page shell
-- [ ] Money helper with automated tests proving exact math
+- [x] App layout: sidebar navigation and page shell
+- [x] Money helper with automated tests proving exact math (`src/lib/money.ts`)
 
 ### M1: Chart of accounts
 - [ ] Accounts grouped into Assets, Liabilities, Equity, Income, Expenses

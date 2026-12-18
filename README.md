@@ -30,3 +30,4 @@ Then open http://localhost:3000 in your browser.
 - `npm run dev`: start the app while developing
 - `npm run build`: check that the app builds for production
 - `npm run lint`: check the code for common mistakes
+- `npm test`: run the automatic checks once (`npm run test:watch` re-runs them as you edit)
