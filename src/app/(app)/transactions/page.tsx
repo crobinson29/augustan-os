@@ -106,7 +106,12 @@ async function TransactionsView({
 
       {canRecord ? (
         <section className="rounded-lg border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-950">
-          <h2 className="mb-3 text-sm font-semibold">Record a transaction</h2>
+          <div className="mb-3 flex items-center justify-between gap-3">
+            <h2 className="text-sm font-semibold">Record a transaction</h2>
+            <Link href={`/transactions/import?entity=${entity.id}`} className="text-sm underline">
+              Import a bank or Toast file
+            </Link>
+          </div>
           <EntryForm
             entityId={entity.id}
             currency={entity.currency}

@@ -25,6 +25,8 @@ export type PostEntryInput = {
   lines: readonly LineDraft[];
   actorId: string | null;
   reversesId?: string;
+  /** Fingerprint of an imported row; an entry with the same one is never saved twice. */
+  externalRef?: string;
 };
 
 /** Checks every rule, numbers the entry, saves it with its lines, and audits it. */
@@ -81,6 +83,7 @@ export async function postEntry(tx: Prisma.TransactionClient, input: PostEntryIn
       source: input.source ?? "MANUAL",
       currency: entity.currency,
       reversesId: input.reversesId ?? null,
+      externalRef: input.externalRef ?? null,
       createdById: input.actorId,
       lines: {
         create: input.lines.map((l, position) => ({

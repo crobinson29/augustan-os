@@ -95,15 +95,20 @@ Each milestone ends with something you can open and use.
 - [x] Simple "money in / money out / transfer" form
 - [x] Balanced double-entry journal lines behind the scenes; unbalanced entries rejected
       (checked in code and again by the database)
-- [ ] Original currency plus exchange rate on each transaction
+- [ ] Original currency plus exchange rate on each transaction (later: not needed by the
+      pilot, who works only in USD)
 - [x] Searchable transaction list with location filter; mistakes fixed by reversing
       (entries are never edited or deleted, so the history can be trusted)
-- [ ] Bank statement import from CSV
-- [ ] Toast daily sales export import
+- [x] Bank statement import from CSV: columns found by name, categories suggested,
+      reviewed before recording; re-importing a file never doubles anything
+- [x] Toast daily sales import (card, cash, gift cards, sales, tax, tips per shop per day)
+- [ ] Adjust the Toast importer to a real export from one of the pilot shops
 - [x] Locations (e.g. each shop) on every transaction, for per-location reports
 - [x] A month of realistic demo transactions for the four demo shops
-- [ ] Franchise fees (royalty / marketing % of sales) calculated per location
-- [ ] Optional approvals (submitted → approved → recorded), off by default
+- [x] Franchise fees (royalty / marketing % of sales) checked per location against what
+      was recorded; missing fees recorded as owed to the brand
+- [ ] Optional approvals (submitted → approved → recorded), off by default (later: for
+      larger teams)
 
 ### M3: Reports and dashboard
 - [ ] Profit & Loss for any date range

@@ -13,6 +13,7 @@ import { recordAudit } from "../src/lib/audit";
 import { createDefaultChart } from "../src/modules/finance/default-chart";
 import { moneyInLines, moneyOutLines, transferLines, type LineDraft } from "../src/modules/finance/journal";
 import { postEntry } from "../src/modules/finance/post-entry";
+import { feeOn } from "../src/modules/finance/franchise-fees";
 
 const db = new PrismaClient({
   adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL! }),
@@ -50,6 +51,16 @@ async function main() {
   await ensureDemoLogin();
   await ensureDemoChart();
   await ensureDemoTransactions();
+  await ensureDemoFeeRates();
+}
+
+/** The demo brand charges a 6% royalty and a 2% brand marketing fund. */
+async function ensureDemoFeeRates() {
+  const result = await db.entity.updateMany({
+    where: { organization: { slug: DEMO_SLUG }, royaltyRateBps: null, brandFundRateBps: null },
+    data: { royaltyRateBps: 600, brandFundRateBps: 200 },
+  });
+  if (result.count > 0) console.log("Set demo franchise fees: 6% royalty, 2% brand fund.");
 }
 
 /** Gives demo companies that have no accounts yet the food franchise chart. */
@@ -139,8 +150,8 @@ async function ensureDemoTransactions() {
       { date: day(30), memo: "Shop manager salary, November", kind: "MONEY_OUT", lines: moneyOutLines({ ...at, amount: 425000n, paidFromAccountId: bank, categoryAccountId: managers }) },
       { date: day(30), memo: "Card processing fees, November", kind: "MONEY_OUT", lines: moneyOutLines({ ...at, amount: (monthSales * 26n) / 1000n, paidFromAccountId: bank, categoryAccountId: cardFees }) },
       // Franchise fees: 6% royalty and 2% brand fund on the month's sales.
-      { date: day(30), memo: "Franchise royalty (6% of November sales)", kind: "MONEY_OUT", lines: moneyOutLines({ ...at, amount: (monthSales * 6n) / 100n, paidFromAccountId: bank, categoryAccountId: royalties }) },
-      { date: day(30), memo: "Brand marketing fund (2% of November sales)", kind: "MONEY_OUT", lines: moneyOutLines({ ...at, amount: (monthSales * 2n) / 100n, paidFromAccountId: bank, categoryAccountId: brandFund }) },
+      { date: day(30), memo: "Franchise royalty (6% of November sales)", kind: "MONEY_OUT", lines: moneyOutLines({ ...at, amount: feeOn(monthSales, 600), paidFromAccountId: bank, categoryAccountId: royalties }) },
+      { date: day(30), memo: "Brand marketing fund (2% of November sales)", kind: "MONEY_OUT", lines: moneyOutLines({ ...at, amount: feeOn(monthSales, 200), paidFromAccountId: bank, categoryAccountId: brandFund }) },
     );
   }
   drafts.push(
