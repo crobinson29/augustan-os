@@ -3,7 +3,7 @@ import { Suspense } from "react";
 import { db } from "@/lib/db";
 import { PageHeader } from "@/components/page-header";
 import { requireMember } from "@/lib/session";
-import { toDateInput } from "@/modules/finance/journal";
+import { parseEntryDate, toDateInput } from "@/modules/finance/journal";
 import { accountTotals, loadScope, readPeriod } from "@/modules/finance/report-data";
 import { balanceSheet, quickPeriods, type ReportSection, type Subtotal } from "@/modules/finance/reports";
 import { Amount, ReportFilters, ReportTabs, ledgerHref } from "../report-parts";
@@ -33,10 +33,23 @@ async function BalanceSheetView({ searchParams }: { searchParams: PageProps<"/re
     { key: "today", from: to, to: today, label: "Today" },
     { key: "end-last", from: lastMonth.to, to: lastMonth.to, label: `End of ${lastMonth.label}` },
   ];
-  const [totals, openingCount] = await Promise.all([
+  const [totals, openingCount, closes] = await Promise.all([
     accountTotals({ scope, from: null, to, columns: "none" }),
     db.journalEntry.count({ where: { entityId: { in: scope.entityIds }, kind: "OPENING_BALANCE", reversedBy: null } }),
+    // The latest year-end close on or before this date, per company.
+    db.yearEndClose.groupBy({
+      by: ["entityId"],
+      where: { entityId: { in: scope.entityIds }, reopenedAt: null, closedThrough: { lt: parseEntryDate(to)! } },
+      _max: { closedThrough: true },
+    }),
   ]);
+  // "Profit not yet closed" counts from the day after the last close (the earliest one
+  // when several companies are combined), or from the beginning.
+  const lastClose =
+    closes.length === scope.entityIds.length && closes.length > 0
+      ? closes.map((c) => c._max.closedThrough!).reduce((a, b) => (a < b ? a : b))
+      : null;
+  const profitFrom = lastClose ? toDateInput(new Date(lastClose.getTime() + 86_400_000)) : "2000-01-01";
   const bs = balanceSheet(totals);
   const cur = scope.currency;
   const query = new URLSearchParams({ entity: scope.key, from: one(params.from) || lastMonth.from, to }).toString();
@@ -106,10 +119,14 @@ async function BalanceSheetView({ searchParams }: { searchParams: PageProps<"/re
               <tr className="border-t border-zinc-100 dark:border-zinc-900">
                 <td className="px-4 py-1.5">
                   Profit not yet closed
-                  <span className="block text-xs text-zinc-500">All profit to date; moved to retained earnings at year end.</span>
+                  <span className="block text-xs text-zinc-500">
+                    {lastClose
+                      ? `Profit since the year-end close on ${toDateInput(lastClose)}.`
+                      : "All profit to date; moved to retained earnings by a year-end close."}
+                  </span>
                 </td>
                 <td className="py-1.5 pr-4 text-right">
-                  <Amount value={bs.unclosedProfit} currency={cur} href={`/reports?entity=${scope.key}&from=2000-01-01&to=${to}`} />
+                  <Amount value={bs.unclosedProfit} currency={cur} href={`/reports?entity=${scope.key}&from=${profitFrom}&to=${to}`} />
                 </td>
               </tr>
               {totalRow(bs.totalEquity)}

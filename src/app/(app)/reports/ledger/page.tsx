@@ -7,6 +7,7 @@ import { formatMoney, money } from "@/lib/money";
 import { requireMember } from "@/lib/session";
 import { formatEntryNumber, parseEntryDate, signedAmount, toDateInput } from "@/modules/finance/journal";
 import { loadScope } from "@/modules/finance/report-data";
+import { notClosingEntry } from "@/modules/finance/year-end";
 
 const MAX_LINES = 500;
 
@@ -55,10 +56,12 @@ async function LedgerView({ searchParams }: { searchParams: PageProps<"/reports/
   const start = fromText ? parseEntryDate(fromText)! : null;
   // Balance-sheet accounts carry a balance from before the period; show it as the opening.
   const carriesBalance = type === "ASSET" || type === "LIABILITY" || type === "EQUITY";
+  // Income and expenses match the profit & loss, which leaves year-end closes out.
+  const entryFilter = carriesBalance ? {} : notClosingEntry;
 
   const [lines, before] = await Promise.all([
     db.journalLine.findMany({
-      where: { ...base, entry: { date: { ...(start ? { gte: start } : {}), lt: end } } },
+      where: { ...base, entry: { date: { ...(start ? { gte: start } : {}), lt: end }, ...entryFilter } },
       orderBy: [{ entry: { date: "asc" } }, { entry: { number: "asc" } }, { position: "asc" }],
       take: MAX_LINES + 1,
       include: {

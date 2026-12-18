@@ -1,0 +1,120 @@
+"use server";
+
+import { refresh } from "next/cache";
+import { redirect } from "next/navigation";
+import { Prisma } from "@/generated/prisma/client";
+import { recordAudit } from "@/lib/audit";
+import { db } from "@/lib/db";
+import { requireRole } from "@/lib/session";
+import { readContact, type ContactFormText } from "@/modules/operations/contacts";
+
+export type ContactFormState = { error?: string; saved?: boolean; values?: ContactFormText };
+
+function readForm(form: FormData): ContactFormText {
+  const text = (k: string) => String(form.get(k) ?? "");
+  return {
+    name: text("name"),
+    isCustomer: form.get("isCustomer") === "on",
+    isVendor: form.get("isVendor") === "on",
+    email: text("email"),
+    phone: text("phone"),
+    address: text("address"),
+    notes: text("notes"),
+    paymentTermsDays: text("paymentTermsDays"),
+  };
+}
+
+const isDuplicate = (e: unknown) => e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002";
+
+/** Adds a customer or vendor (members and up), then opens their page. */
+export async function createContact(_prev: ContactFormState, form: FormData): Promise<ContactFormState> {
+  const ctx = await requireRole("MEMBER");
+  const text = readForm(form);
+  const result = readContact(text);
+  if ("error" in result) return { error: result.error, values: text };
+  let id: string;
+  try {
+    id = await db.$transaction(async (tx) => {
+      const contact = await tx.contact.create({ data: { organizationId: ctx.organization.id, ...result.values } });
+      await recordAudit(tx, {
+        organizationId: ctx.organization.id,
+        actorId: ctx.user.id,
+        action: "create",
+        objectType: "Contact",
+        objectId: contact.id,
+        after: result.values,
+      });
+      return contact.id;
+    });
+  } catch (e) {
+    if (isDuplicate(e)) return { error: `There is already a contact called ${result.values.name}.`, values: text };
+    throw e;
+  }
+  redirect(`/customers/${id}`);
+}
+
+/** Saves changes to a customer or vendor. */
+export async function updateContact(_prev: ContactFormState, form: FormData): Promise<ContactFormState> {
+  const ctx = await requireRole("MEMBER");
+  const text = readForm(form);
+  const existing = await db.contact.findFirst({
+    where: { id: String(form.get("id") ?? ""), organizationId: ctx.organization.id },
+  });
+  if (!existing) return { error: "Contact not found." };
+  const result = readContact(text);
+  if ("error" in result) return { error: result.error, values: text };
+  // Someone with invoices can't stop being a customer (same for vendors and bills).
+  const used = await db.invoice.groupBy({ by: ["kind"], where: { contactId: existing.id }, _count: true });
+  if (!result.values.isCustomer && used.some((u) => u.kind === "INVOICE")) {
+    return { error: `${existing.name} has invoices, so they stay a customer.`, values: text };
+  }
+  if (!result.values.isVendor && used.some((u) => u.kind === "BILL")) {
+    return { error: `${existing.name} has bills, so they stay a vendor.`, values: text };
+  }
+  try {
+    await db.$transaction(async (tx) => {
+      await tx.contact.update({ where: { id: existing.id }, data: result.values });
+      await recordAudit(tx, {
+        organizationId: ctx.organization.id,
+        actorId: ctx.user.id,
+        action: "update",
+        objectType: "Contact",
+        objectId: existing.id,
+        before: {
+          name: existing.name,
+          email: existing.email,
+          isCustomer: existing.isCustomer,
+          isVendor: existing.isVendor,
+          paymentTermsDays: existing.paymentTermsDays,
+        },
+        after: result.values,
+      });
+    });
+  } catch (e) {
+    if (isDuplicate(e)) return { error: `There is already a contact called ${result.values.name}.`, values: text };
+    throw e;
+  }
+  refresh();
+  return { saved: true };
+}
+
+/** Hides a contact from lists and forms (their history is kept), or brings them back. */
+export async function setContactArchived(form: FormData): Promise<void> {
+  const ctx = await requireRole("MEMBER");
+  const archive = form.get("archive") === "yes";
+  const existing = await db.contact.findFirst({
+    where: { id: String(form.get("id") ?? ""), organizationId: ctx.organization.id },
+  });
+  if (!existing) return;
+  await db.$transaction(async (tx) => {
+    await tx.contact.update({ where: { id: existing.id }, data: { archivedAt: archive ? new Date() : null } });
+    await recordAudit(tx, {
+      organizationId: ctx.organization.id,
+      actorId: ctx.user.id,
+      action: archive ? "archive" : "restore",
+      objectType: "Contact",
+      objectId: existing.id,
+    });
+  });
+  refresh();
+}

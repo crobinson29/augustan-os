@@ -7,7 +7,11 @@ import { formatMoney, money } from "@/lib/money";
 import { hasRole } from "@/lib/roles";
 import { requireMember } from "@/lib/session";
 import { formatEntryNumber, toDateInput, totals } from "@/modules/finance/journal";
+import { formatInvoiceNumber, kindWords } from "@/modules/operations/invoices";
 import { reverseEntryAction } from "../actions";
+
+/** Entries changed from their own page (opening balances, year-end close, invoices), not reversed here. */
+const lockedKinds: string[] = ["REVERSAL", "OPENING_BALANCE", "YEAR_END_CLOSE", "INVOICE", "BILL", "PAYMENT"];
 
 const kindLabels = {
   MONEY_IN: "Money in",
@@ -16,6 +20,10 @@ const kindLabels = {
   JOURNAL: "Journal entry",
   REVERSAL: "Reversal",
   OPENING_BALANCE: "Opening balances",
+  YEAR_END_CLOSE: "Year-end close",
+  INVOICE: "Invoice",
+  BILL: "Bill",
+  PAYMENT: "Payment",
 } as const;
 
 const sourceLabels = {
@@ -56,13 +64,19 @@ async function EntryDetail({ params }: { params: PageProps<"/transactions/[id]">
       createdBy: { select: { name: true } },
       reverses: { select: { id: true, number: true } },
       reversedBy: { select: { id: true, number: true } },
+      invoice: { select: { id: true, kind: true, number: true } },
+      voidOf: { select: { id: true, kind: true, number: true } },
+      payment: { select: { invoice: { select: { id: true, kind: true, number: true } } } },
+      paymentUndo: { select: { invoice: { select: { id: true, kind: true, number: true } } } },
     },
   });
   if (!entry) notFound();
 
   const fmt = (amount: bigint) => formatMoney(money(amount, entry.currency));
   const t = totals(entry.lines);
-  const canReverse = hasRole(role, "MEMBER") && entry.kind !== "REVERSAL" && entry.kind !== "OPENING_BALANCE" && !entry.reversedBy;
+  // The invoice or bill this entry belongs to, if any.
+  const document = entry.invoice ?? entry.voidOf ?? entry.payment?.invoice ?? entry.paymentUndo?.invoice ?? null;
+  const canReverse = hasRole(role, "MEMBER") && entry.kind !== "REVERSAL" && !lockedKinds.includes(entry.kind) && !entry.reversedBy;
 
   return (
     <div className="mt-6 flex max-w-4xl flex-col gap-4">
@@ -89,6 +103,17 @@ async function EntryDetail({ params }: { params: PageProps<"/transactions/[id]">
                 <Link href={`/transactions/${entry.reverses.id}`} className="underline">
                   {formatEntryNumber(entry.reverses.number)}
                 </Link>
+              </dd>
+            </>
+          ) : null}
+          {document ? (
+            <>
+              <dt className="text-zinc-500">From</dt>
+              <dd>
+                <Link href={`${kindWords[document.kind].path}/${document.id}`} className="underline">
+                  {kindWords[document.kind].title} {formatInvoiceNumber(document.kind, document.number)}
+                </Link>{" "}
+                <span className="text-zinc-500">(change it there)</span>
               </dd>
             </>
           ) : null}

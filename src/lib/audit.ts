@@ -7,7 +7,7 @@ export type AuditEntry = {
   organizationId: string;
   /** The user who made the change, or null for changes made by the system. */
   actorId: string | null;
-  action: "create" | "update" | "archive" | "restore" | "delete";
+  action: "create" | "update" | "archive" | "restore" | "delete" | "close" | "reopen" | "void";
   objectType: string;
   objectId: string;
   before?: Prisma.InputJsonValue;

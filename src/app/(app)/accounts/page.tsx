@@ -89,6 +89,11 @@ async function AccountsView({
               Opening balances
             </Link>
           ) : null}
+          {canEdit ? (
+            <Link href={`/accounts/year-end?entity=${entity.id}`} className="text-zinc-600 underline dark:text-zinc-400">
+              Year-end close
+            </Link>
+          ) : null}
           <Link href={query({ archived: !showArchived })} className="text-zinc-600 underline dark:text-zinc-400">
             {showArchived ? "Hide archived accounts" : "Show archived accounts"}
           </Link>

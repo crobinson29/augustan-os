@@ -32,6 +32,7 @@ model User {
   accounts     Account[]
   entries      JournalEntry[]
   chatMessages ChatMessage[]
+  contacts     Contact[]
 
   @@map("users")
 }
@@ -106,6 +107,7 @@ model Organization {
   entities     Entity[]
   auditLogs    AuditLog[]
   chatMessages ChatMessage[]
+  contacts     Contact[]
 
   @@map("organizations")
 }
@@ -142,23 +144,27 @@ model Membership {
 /// A legal company that keeps its own books (e.g. an LLC). A small business has one;
 /// a group with subsidiaries has several, which can be combined in reports.
 model Entity {
-  id               String    @id @default(uuid(7)) @db.Uuid
-  organizationId   String    @map("organization_id") @db.Uuid
-  name             String
-  legalName        String?   @map("legal_name")
+  id                 String    @id @default(uuid(7)) @db.Uuid
+  organizationId     String    @map("organization_id") @db.Uuid
+  name               String
+  legalName          String?   @map("legal_name")
   /// The currency this company's books are kept in.
-  currency         String    @default("USD") @db.Char(3)
+  currency           String    @default("USD") @db.Char(3)
   /// Franchise fees as a share of net sales, in basis points (600 = 6%). Empty = not a franchise.
-  royaltyRateBps   Int?      @map("royalty_rate_bps")
-  brandFundRateBps Int?      @map("brand_fund_rate_bps")
-  archivedAt       DateTime? @map("archived_at")
-  createdAt        DateTime  @default(now()) @map("created_at")
-  updatedAt        DateTime  @updatedAt @map("updated_at")
+  royaltyRateBps     Int?      @map("royalty_rate_bps")
+  brandFundRateBps   Int?      @map("brand_fund_rate_bps")
+  /// Set by a year-end close: nothing dated on or before this day can be recorded.
+  booksClosedThrough DateTime? @map("books_closed_through") @db.Date
+  archivedAt         DateTime? @map("archived_at")
+  createdAt          DateTime  @default(now()) @map("created_at")
+  updatedAt          DateTime  @updatedAt @map("updated_at")
 
-  organization Organization    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  locations    Location[]
-  accounts     LedgerAccount[]
-  entries      JournalEntry[]
+  organization  Organization    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  locations     Location[]
+  accounts      LedgerAccount[]
+  entries       JournalEntry[]
+  yearEndCloses YearEndClose[]
+  invoices      Invoice[]
 
   @@unique([organizationId, name])
   @@map("entities")
@@ -176,8 +182,9 @@ model Location {
   createdAt  DateTime  @default(now()) @map("created_at")
   updatedAt  DateTime  @updatedAt @map("updated_at")
 
-  entity Entity        @relation(fields: [entityId], references: [id], onDelete: Cascade)
-  lines  JournalLine[]
+  entity   Entity        @relation(fields: [entityId], references: [id], onDelete: Cascade)
+  lines    JournalLine[]
+  invoices Invoice[]
 
   @@unique([entityId, name])
   @@map("locations")
@@ -230,8 +237,10 @@ model LedgerAccount {
   createdAt   DateTime     @default(now()) @map("created_at")
   updatedAt   DateTime     @updatedAt @map("updated_at")
 
-  entity Entity        @relation(fields: [entityId], references: [id], onDelete: Cascade)
-  lines  JournalLine[]
+  entity          Entity           @relation(fields: [entityId], references: [id], onDelete: Cascade)
+  lines           JournalLine[]
+  invoiceLines    InvoiceLine[]
+  invoicePayments InvoicePayment[]
 
   @@unique([entityId, code])
   @@index([entityId, type])
@@ -254,6 +263,15 @@ enum EntryKind {
   REVERSAL
   /// Starting balances carried over from the old books (e.g. QuickBooks).
   OPENING_BALANCE
+  /// Moves a finished year's profit into retained earnings (income and expenses back to zero).
+  /// Left out of profit & loss reports, which show the year as it happened.
+  YEAR_END_CLOSE
+  /// An invoice sent to a customer: accounts receivable up, income up.
+  INVOICE
+  /// A bill from a vendor: costs up, accounts payable up.
+  BILL
+  /// Money received against an invoice, or paid against a bill.
+  PAYMENT
 }
 
 /// Where an entry came from.
@@ -287,11 +305,15 @@ model JournalEntry {
   createdById String?     @map("created_by_id") @db.Uuid
   createdAt   DateTime    @default(now()) @map("created_at")
 
-  entity     Entity        @relation(fields: [entityId], references: [id], onDelete: Cascade)
-  lines      JournalLine[]
-  reverses   JournalEntry? @relation("Reversal", fields: [reversesId], references: [id], onDelete: NoAction)
-  reversedBy JournalEntry? @relation("Reversal")
-  createdBy  User?         @relation(fields: [createdById], references: [id], onDelete: SetNull)
+  entity      Entity          @relation(fields: [entityId], references: [id], onDelete: Cascade)
+  lines       JournalLine[]
+  reverses    JournalEntry?   @relation("Reversal", fields: [reversesId], references: [id], onDelete: NoAction)
+  reversedBy  JournalEntry?   @relation("Reversal")
+  createdBy   User?           @relation(fields: [createdById], references: [id], onDelete: SetNull)
+  invoice     Invoice?        @relation("InvoiceEntry")
+  voidOf      Invoice?        @relation("InvoiceVoidEntry")
+  payment     InvoicePayment? @relation("PaymentEntry")
+  paymentUndo InvoicePayment? @relation("PaymentUndoEntry")
 
   @@unique([entityId, number])
   @@unique([entityId, externalRef])
@@ -321,6 +343,162 @@ model JournalLine {
   @@index([accountId])
   @@index([locationId])
   @@map("journal_lines")
+}
+
+/// One year-end close of a company's books, kept even after it is reopened.
+model YearEndClose {
+  id            String    @id @default(uuid(7)) @db.Uuid
+  entityId      String    @map("entity_id") @db.Uuid
+  /// The last day closed, e.g. 2025-12-31.
+  closedThrough DateTime  @map("closed_through") @db.Date
+  /// The closing entry; empty when there was no profit or loss to move.
+  entryId       String?   @unique @map("entry_id") @db.Uuid
+  /// Net profit moved into retained earnings (negative for a loss), in cents.
+  profit        BigInt    @default(0)
+  closedById    String?   @map("closed_by_id") @db.Uuid
+  createdAt     DateTime  @default(now()) @map("created_at")
+  reopenedAt    DateTime? @map("reopened_at")
+  reopenedById  String?   @map("reopened_by_id") @db.Uuid
+
+  entity Entity @relation(fields: [entityId], references: [id], onDelete: Cascade)
+
+  @@index([entityId, closedThrough])
+  @@map("year_end_closes")
+}
+
+// ─── Customers, vendors, invoices and bills ───────────────────────────────
+
+/// Someone the business sells to (customer), buys from (vendor), or both.
+/// Shared by all the organization's companies.
+model Contact {
+  id               String    @id @default(uuid(7)) @db.Uuid
+  organizationId   String    @map("organization_id") @db.Uuid
+  name             String
+  isCustomer       Boolean   @default(false) @map("is_customer")
+  isVendor         Boolean   @default(false) @map("is_vendor")
+  email            String?
+  phone            String?
+  /// Postal address, printed on invoices. Several lines.
+  address          String?
+  notes            String?
+  /// Days until payment is due, e.g. 30 ("net 30"). Used to suggest due dates.
+  paymentTermsDays Int       @default(30) @map("payment_terms_days")
+  archivedAt       DateTime? @map("archived_at")
+  createdAt        DateTime  @default(now()) @map("created_at")
+  updatedAt        DateTime  @updatedAt @map("updated_at")
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  invoices     Invoice[]
+  user         User?        @relation(fields: [userId], references: [id])
+  userId       String?      @db.Uuid
+
+  @@unique([organizationId, name])
+  @@map("contacts")
+}
+
+/// Invoices you send and bills you receive share one table: a bill is an invoice
+/// from a vendor.
+enum InvoiceKind {
+  INVOICE
+  BILL
+}
+
+enum InvoiceStatus {
+  /// Saved but not in the books yet; can still be changed or deleted.
+  DRAFT
+  /// Recorded in the books and waiting to be paid (fully or partly).
+  OPEN
+  /// Paid in full.
+  PAID
+  /// Cancelled: its entry was reversed.
+  VOID
+}
+
+/// An invoice to a customer or a bill from a vendor. Once recorded (OPEN), it is never
+/// edited: mistakes are fixed by voiding it, which reverses its entry.
+model Invoice {
+  id          String        @id @default(uuid(7)) @db.Uuid
+  entityId    String        @map("entity_id") @db.Uuid
+  kind        InvoiceKind
+  /// Running number per company and kind: INV-0001, BILL-0001. Given when recorded (drafts have none).
+  number      Int?
+  contactId   String        @map("contact_id") @db.Uuid
+  /// For bills: the vendor's own invoice number.
+  reference   String?
+  issueDate   DateTime      @map("issue_date") @db.Date
+  dueDate     DateTime      @map("due_date") @db.Date
+  status      InvoiceStatus @default(DRAFT)
+  /// The shop it belongs to, if any (used on every journal line).
+  locationId  String?       @map("location_id") @db.Uuid
+  /// Note printed on the invoice, e.g. "Thank you for your business".
+  memo        String?
+  /// In cents: the sum of the lines, and how much has been paid so far.
+  total       BigInt        @default(0)
+  amountPaid  BigInt        @default(0) @map("amount_paid")
+  /// The entry that recorded it, and the reversal if it was voided.
+  entryId     String?       @unique @map("entry_id") @db.Uuid
+  voidEntryId String?       @unique @map("void_entry_id") @db.Uuid
+  createdById String?       @map("created_by_id") @db.Uuid
+  createdAt   DateTime      @default(now()) @map("created_at")
+  updatedAt   DateTime      @updatedAt @map("updated_at")
+
+  entity    Entity           @relation(fields: [entityId], references: [id], onDelete: Cascade)
+  contact   Contact          @relation(fields: [contactId], references: [id], onDelete: Restrict)
+  location  Location?        @relation(fields: [locationId], references: [id], onDelete: Restrict)
+  entry     JournalEntry?    @relation("InvoiceEntry", fields: [entryId], references: [id], onDelete: Restrict)
+  voidEntry JournalEntry?    @relation("InvoiceVoidEntry", fields: [voidEntryId], references: [id], onDelete: Restrict)
+  lines     InvoiceLine[]
+  payments  InvoicePayment[]
+
+  @@unique([entityId, kind, number])
+  @@index([entityId, kind, status])
+  @@index([contactId])
+  @@map("invoices")
+}
+
+/// One line of an invoice or bill, e.g. "Sundae bar for 40 guests, 1 × $480.00".
+model InvoiceLine {
+  id            String @id @default(uuid(7)) @db.Uuid
+  invoiceId     String @map("invoice_id") @db.Uuid
+  position      Int
+  description   String
+  /// Quantity in thousandths, so 1.5 is 1500 (no decimal numbers).
+  quantityMilli Int    @map("quantity_milli")
+  /// Price of one, in cents.
+  unitPrice     BigInt @map("unit_price")
+  /// quantity × unit price, rounded to the cent.
+  amount        BigInt
+  /// Where it goes in the books: an income account for invoices, a cost account for bills.
+  accountId     String @map("account_id") @db.Uuid
+
+  invoice Invoice       @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  account LedgerAccount @relation(fields: [accountId], references: [id], onDelete: Restrict)
+
+  @@index([invoiceId])
+  @@map("invoice_lines")
+}
+
+/// Money received for an invoice, or paid for a bill. An undone payment keeps its row,
+/// with the reversal of its entry.
+model InvoicePayment {
+  id          String   @id @default(uuid(7)) @db.Uuid
+  invoiceId   String   @map("invoice_id") @db.Uuid
+  date        DateTime @db.Date
+  amount      BigInt
+  /// The bank or cash account the money went into or out of.
+  accountId   String   @map("account_id") @db.Uuid
+  entryId     String   @unique @map("entry_id") @db.Uuid
+  undoEntryId String?  @unique @map("undo_entry_id") @db.Uuid
+  createdById String?  @map("created_by_id") @db.Uuid
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  invoice   Invoice       @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  account   LedgerAccount @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  entry     JournalEntry  @relation("PaymentEntry", fields: [entryId], references: [id], onDelete: Restrict)
+  undoEntry JournalEntry? @relation("PaymentUndoEntry", fields: [undoEntryId], references: [id], onDelete: Restrict)
+
+  @@index([invoiceId])
+  @@map("invoice_payments")
 }
 
 // ─── Audit trail ────────────────────────────────────────────────────────────

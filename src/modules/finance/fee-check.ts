@@ -4,6 +4,7 @@
  */
 import type { Prisma } from "@/generated/prisma/client";
 import { feeAccounts, feeOn } from "./franchise-fees";
+import { notClosingEntry } from "./year-end";
 
 export type FeeCheckRow = {
   locationId: string;
@@ -35,7 +36,7 @@ export async function checkFees(
   const sums = await db.journalLine.groupBy({
     by: ["locationId", "accountId"],
     where: {
-      entry: { entityId: input.entityId, date: { gte: input.start, lt: input.end } },
+      entry: { entityId: input.entityId, date: { gte: input.start, lt: input.end }, ...notClosingEntry },
       locationId: { not: null },
     },
     _sum: { debit: true, credit: true },

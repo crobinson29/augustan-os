@@ -67,7 +67,7 @@ Next.js 16 patterns this code already uses: `src/proxy.ts` (not `middleware.ts`)
 | `src/app/(app)/` | Signed-in pages: dashboard (`page.tsx`), accounts, transactions, imports, franchise fees, reports, settings |
 | `src/app/(auth)/` | Sign-in, sign-up, onboarding |
 | `src/modules/finance/` | Accounting logic: journal, posting, reports, imports, franchise fees, opening balances |
-| `src/modules/operations/` | Customers, vendors, invoices (empty: M4) |
+| `src/modules/operations/` | Customers and vendors, invoices and bills: calculations (`invoices.ts`), posting (`invoice-posting.ts`), PDF (`invoice-pdf.ts`) |
 | `src/lib/` | Shared helpers: money, database, session/roles, audit, CSV |
 | `src/components/` | Reusable screen pieces: sidebar, charts, forms, page header |
 | `prisma/` | `schema.prisma` (tables), `migrations/`, `seed.ts` (sample data) |
@@ -97,7 +97,7 @@ made every test file fail with "reading 'config'". Keep it off.)
 
 ## Status: what's built and what's missing
 
-_Checked 2026-12-18: 163 tests passing._
+_Checked 2026-12-18: 188 tests passing._
 
 ### 1. Dashboard: mostly built
 
@@ -192,9 +192,17 @@ Missing:
 
 ### Other open items from the plan
 
-Team invites by email and password reset (need an email service), year-end close,
-customers/vendors/invoices (M4), budgets and forecasts (M5), testing imports against the
-pilot's real Toast and QuickBooks files.
+Team invites by email and password reset (need an email service), budgets and forecasts
+(M5), testing imports against the pilot's real Toast and QuickBooks files.
+
+Built since: **year-end close** ([year-end.ts](src/modules/finance/year-end.ts), page
+`/accounts/year-end`): closing entries (kind `YEAR_END_CLOSE`) and their reversals are left
+out of every profit & loss figure through `notClosingEntry` (and the same rule in raw SQL);
+`postEntry` refuses dates on or before `Entity.booksClosedThrough`. **M4**: customers and
+vendors (`/customers`), invoices (`/invoices`) and bills (`/bills`) share one `Invoice`
+table and one set of screens ([src/components/invoices/](src/components/invoices/)). Their
+entries (kinds `INVOICE`, `BILL`, `PAYMENT`) can only be undone from the invoice or bill.
+PDFs come from our own small writer ([src/lib/pdf.ts](src/lib/pdf.ts)), no package.
 
 ## Suggested build order
 

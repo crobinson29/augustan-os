@@ -13,6 +13,7 @@ import { PrismaClient } from "../src/generated/prisma/client";
 import { recordAudit } from "../src/lib/audit";
 import { createDefaultChart } from "../src/modules/finance/default-chart";
 import { postEntry, saveOpeningBalances } from "../src/modules/finance/post-entry";
+import { recordInvoice, recordPayment, saveDraft } from "../src/modules/operations/invoice-posting";
 import { buildDemoYear, DEMO_FIRST_DAY, DEMO_OPENING_DATE } from "./demo-data";
 
 const db = new PrismaClient({
@@ -62,6 +63,7 @@ async function main() {
   await ensureDemoFeeRates();
   await ensureDemoOpeningBalances();
   await ensureDemoTransactions();
+  await ensureDemoInvoices();
 }
 
 /** True if the demo company has activity but none from the year that starts in December 2025. */
@@ -90,6 +92,8 @@ async function deleteDemoOrganization() {
   // Entries first: the database refuses to delete shops and accounts that journal lines
   // still point to. Both steps happen together, or not at all.
   await db.$transaction([
+    // Invoices and bills point at their entries, so they go first.
+    db.invoice.deleteMany({ where: { entity: { organizationId: org.id } } }),
     db.journalEntry.deleteMany({ where: { entity: { organizationId: org.id } } }),
     db.organization.delete({ where: { id: org.id } }),
   ]);
@@ -269,3 +273,101 @@ main()
     process.exitCode = 1;
   })
   .finally(() => db.$disconnect());
+
+/**
+ * A few customers and vendors with invoices and bills in November and December 2026:
+ * paid, partly paid, overdue, due soon and one draft, so every screen has something to
+ * show. Runs only once (when the demo has no contacts yet).
+ */
+async function ensureDemoInvoices() {
+  const org = await db.organization.findUnique({
+    where: { slug: DEMO_SLUG },
+    include: { entities: { include: { locations: true, accounts: true } } },
+  });
+  const entity = org?.entities[0];
+  if (!org || !entity) return;
+  if ((await db.contact.count({ where: { organizationId: org.id } })) > 0) return;
+
+  const account = (code: string) => {
+    const found = entity.accounts.find((a) => a.code === code);
+    if (!found) throw new Error(`Demo invoices need account ${code}.`);
+    return found.id;
+  };
+  const shop = (code: string) => entity.locations.find((l) => l.code === code)?.id ?? null;
+  const day = (s: string) => new Date(`${s}T00:00:00Z`);
+  const ids = { organizationId: org.id, actorId: null };
+
+  await db.$transaction(
+    async (tx) => {
+      type ContactData = { name: string; isCustomer?: boolean; isVendor?: boolean; email?: string; phone?: string; address?: string; paymentTermsDays?: number; notes?: string };
+      const contact = (data: ContactData) => tx.contact.create({ data: { organizationId: org.id, ...data } });
+      const riverside = await contact({ name: "Riverside Events Co.", isCustomer: true, email: "bookings@riverside-events.example", address: "12 River Road\nSpringfield, IL 62701", paymentTermsDays: 30 });
+      const pta = await contact({ name: "Lakeside Elementary PTA", isCustomer: true, email: "pta@lakeside-elementary.example", address: "400 Shore Drive\nSpringfield, IL 62704", paymentTermsDays: 30 });
+      const mall = await contact({ name: "Springfield Mall Management", isCustomer: true, email: "office@springfield-mall.example", paymentTermsDays: 14 });
+      const coldChain = await contact({ name: "Cold Chain Repair Services", isVendor: true, phone: "(555) 010-4477", paymentTermsDays: 10, notes: "24/7 freezer repair line." });
+      const uniforms = await contact({ name: "Uniform Works", isVendor: true, email: "orders@uniformworks.example", paymentTermsDays: 30 });
+      const cleanline = await contact({ name: "Cleanline Supplies", isVendor: true, paymentTermsDays: 15 });
+
+      type Line = { description: string; quantityMilli: number; unitPrice: bigint; accountId: string };
+      const doc = async (
+        kind: "INVOICE" | "BILL",
+        c: { id: string },
+        issue: string,
+        due: string,
+        location: string | null,
+        lines: Line[],
+        extra: { reference?: string; memo?: string; record?: boolean; payments?: [string, bigint][] } = {},
+      ) => {
+        const saved = await saveDraft(tx, {
+          ...ids,
+          draft: {
+            kind,
+            entityId: entity.id,
+            contactId: c.id,
+            reference: extra.reference ?? null,
+            issueDate: day(issue),
+            dueDate: day(due),
+            locationId: location ? shop(location) : null,
+            memo: extra.memo ?? null,
+            lines,
+          },
+        });
+        if (extra.record === false) return;
+        await recordInvoice(tx, { ...ids, invoiceId: saved.id, source: "SEED" });
+        for (const [date, amount] of extra.payments ?? []) {
+          await recordPayment(tx, { ...ids, invoiceId: saved.id, date: day(date), amount, accountId: account("1010"), source: "SEED" });
+        }
+      };
+      const thanks = "Please pay by check or bank transfer. Thank you for choosing Demo Creamery!";
+
+      // Invoices (catering and events).
+      await doc("INVOICE", mall, "2026-11-28", "2026-12-12", "S3", [
+        { description: "Holiday party pints, assorted flavors", quantityMilli: 40_000, unitPrice: 899n, accountId: account("4100") },
+      ], { memo: thanks, payments: [["2026-12-08", 35_960n]] });
+      await doc("INVOICE", riverside, "2026-11-14", "2026-12-14", "S2", [
+        { description: "Wedding sundae bar, 120 guests", quantityMilli: 1_000, unitPrice: 145_000n, accountId: account("4100") },
+        { description: "Event staff (hours)", quantityMilli: 8_000, unitPrice: 2_200n, accountId: account("4100") },
+      ], { memo: thanks, payments: [["2026-12-01", 50_000n]] });
+      await doc("INVOICE", pta, "2026-12-03", "2027-01-02", "S4", [
+        { description: "Ice cream social, single-scoop cups", quantityMilli: 200_000, unitPrice: 350n, accountId: account("4100") },
+      ], { memo: thanks });
+      await doc("INVOICE", riverside, "2026-12-16", "2027-01-15", "S2", [
+        { description: "New Year's Eve dessert bar, 80 guests", quantityMilli: 1_000, unitPrice: 90_000n, accountId: account("4100") },
+      ], { memo: thanks, record: false });
+
+      // Bills from vendors.
+      await doc("BILL", cleanline, "2026-11-25", "2026-12-10", null, [
+        { description: "Sanitizer, gloves and paper towels", quantityMilli: 1_000, unitPrice: 21_435n, accountId: account("6410") },
+      ], { reference: "CL-20931", payments: [["2026-12-09", 21_435n]] });
+      await doc("BILL", coldChain, "2026-12-04", "2026-12-14", "S1", [
+        { description: "Walk-in freezer compressor repair", quantityMilli: 1_000, unitPrice: 128_000n, accountId: account("6400") },
+      ], { reference: "CC-5521" });
+      await doc("BILL", uniforms, "2026-12-10", "2027-01-09", null, [
+        { description: "Staff aprons", quantityMilli: 24_000, unitPrice: 1_450n, accountId: account("6410") },
+        { description: "Embroidered caps", quantityMilli: 24_000, unitPrice: 975n, accountId: account("6410") },
+      ], { reference: "UW-118" });
+    },
+    { timeout: 60_000 },
+  );
+  console.log("Added demo customers, vendors, invoices and bills.");
+}

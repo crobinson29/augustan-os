@@ -8,6 +8,7 @@ import type { EntryKind, EntrySource } from "@/generated/prisma/enums";
 import { recordAudit } from "@/lib/audit";
 import { checkBalanced, formatEntryNumber, reverseLines, type LineDraft } from "./journal";
 import { openingLines, RETAINED_EARNINGS_CODE, type OpeningBalance } from "./opening-balances";
+import { closingLines, isInClosedPeriod, yearEndDate } from "./year-end";
 
 export class PostingError extends Error {
   constructor(message: string) {
@@ -41,9 +42,15 @@ export async function postEntry(tx: Prisma.TransactionClient, input: PostEntryIn
 
   const entity = await tx.entity.findFirst({
     where: { id: input.entityId, organizationId: input.organizationId },
-    select: { id: true, currency: true },
+    select: { id: true, currency: true, booksClosedThrough: true },
   });
   if (!entity) throw new PostingError("Company not found.");
+  if (isInClosedPeriod(input.date, entity.booksClosedThrough)) {
+    const through = entity.booksClosedThrough!.toISOString().slice(0, 10);
+    throw new PostingError(
+      `The books are closed through ${through}. Use a later date, or reopen that year first (Chart of accounts → Year-end close).`,
+    );
+  }
 
   // Every account and location must belong to this company and be in use.
   const accountIds = [...new Set(input.lines.map((l) => l.accountId))];
@@ -135,6 +142,10 @@ export async function reverseEntry(
     actorId: string | null;
     /** Opening balances are only replaced from their own page, never reversed alone. */
     allowOpening?: boolean;
+    /** Year-end closes are only undone by reopening the year. */
+    allowClose?: boolean;
+    /** Invoice, bill and payment entries are only undone from the invoice or bill. */
+    allowDocument?: boolean;
   },
 ) {
   const original = await tx.journalEntry.findFirst({
@@ -145,6 +156,12 @@ export async function reverseEntry(
   if (original.kind === "REVERSAL") throw new PostingError("A reversal can't be reversed.");
   if (original.kind === "OPENING_BALANCE" && !input.allowOpening) {
     throw new PostingError("Change opening balances on the Opening balances page.");
+  }
+  if (original.kind === "YEAR_END_CLOSE" && !input.allowClose) {
+    throw new PostingError("Undo a year-end close by reopening the year (Chart of accounts → Year-end close).");
+  }
+  if ((original.kind === "INVOICE" || original.kind === "BILL" || original.kind === "PAYMENT") && !input.allowDocument) {
+    throw new PostingError("Change this from its invoice or bill (void it, or undo the payment).");
   }
   if (original.reversedBy) throw new PostingError("This entry has already been reversed.");
   // A reversal can't be dated before the entry it cancels.
@@ -210,4 +227,114 @@ export async function saveOpeningBalances(
     lines,
     actorId: input.actorId,
   });
+}
+
+/**
+ * Closes a calendar year: posts the closing entry (dated December 31) and locks the books
+ * through that day. Everything not closed before is included, so balances are cumulative.
+ */
+export async function closeYear(
+  tx: Prisma.TransactionClient,
+  input: { organizationId: string; entityId: string; year: number; actorId: string | null },
+) {
+  const entity = await tx.entity.findFirst({
+    where: { id: input.entityId, organizationId: input.organizationId },
+    select: { id: true, booksClosedThrough: true },
+  });
+  if (!entity) throw new PostingError("Company not found.");
+  const through = yearEndDate(input.year);
+  if (entity.booksClosedThrough && entity.booksClosedThrough >= through) {
+    throw new PostingError(`${input.year} is already closed.`);
+  }
+  const retained = await tx.ledgerAccount.findFirst({
+    where: { entityId: entity.id, code: RETAINED_EARNINGS_CODE },
+    select: { id: true },
+  });
+  if (!retained) throw new PostingError(`This company needs account ${RETAINED_EARNINGS_CODE} Retained earnings.`);
+
+  const sums = await tx.journalLine.groupBy({
+    by: ["accountId"],
+    where: {
+      entry: { entityId: entity.id, date: { lte: through } },
+      account: { type: { in: ["INCOME", "EXPENSE"] } },
+    },
+    _sum: { debit: true, credit: true },
+  });
+  const accounts = await tx.ledgerAccount.findMany({
+    where: { id: { in: sums.map((s) => s.accountId) } },
+    select: { id: true, type: true, code: true },
+  });
+  const byId = new Map(accounts.map((a) => [a.id, a]));
+  const balances = sums
+    .map((s) => ({ s, a: byId.get(s.accountId)! }))
+    .sort((x, y) => x.a.code.localeCompare(y.a.code))
+    .map(({ s, a }) => ({ accountId: a.id, type: a.type, debit: s._sum.debit ?? 0n, credit: s._sum.credit ?? 0n }));
+  const { lines, profit } = closingLines(balances, retained.id);
+
+  const entry =
+    lines.length > 0
+      ? await postEntry(tx, {
+          organizationId: input.organizationId,
+          entityId: entity.id,
+          date: through,
+          memo: `Year-end close for ${input.year}`,
+          kind: "YEAR_END_CLOSE",
+          lines,
+          actorId: input.actorId,
+        })
+      : null;
+  const close = await tx.yearEndClose.create({
+    data: { entityId: entity.id, closedThrough: through, entryId: entry?.id ?? null, profit, closedById: input.actorId },
+  });
+  await tx.entity.update({ where: { id: entity.id }, data: { booksClosedThrough: through } });
+  await recordAudit(tx, {
+    organizationId: input.organizationId,
+    actorId: input.actorId,
+    action: "close",
+    objectType: "YearEndClose",
+    objectId: close.id,
+    after: { year: input.year, closedThrough: through.toISOString().slice(0, 10), profit: profit.toString() },
+  });
+  return { close, entry, profit };
+}
+
+/** Reopens the most recent year-end close: reverses its entry and unlocks that year. */
+export async function reopenLatestClose(
+  tx: Prisma.TransactionClient,
+  input: { organizationId: string; entityId: string; actorId: string | null },
+) {
+  const closes = await tx.yearEndClose.findMany({
+    where: { entityId: input.entityId, reopenedAt: null, entity: { organizationId: input.organizationId } },
+    orderBy: { closedThrough: "desc" },
+    take: 2,
+  });
+  const latest = closes[0];
+  if (!latest) throw new PostingError("There is no year-end close to reopen.");
+  // Unlock first, so the reversal (dated on the closing day) is allowed.
+  await tx.entity.update({
+    where: { id: input.entityId },
+    data: { booksClosedThrough: closes[1]?.closedThrough ?? null },
+  });
+  if (latest.entryId) {
+    await reverseEntry(tx, {
+      organizationId: input.organizationId,
+      entryId: latest.entryId,
+      date: latest.closedThrough,
+      actorId: input.actorId,
+      allowClose: true,
+    });
+  }
+  await tx.yearEndClose.update({
+    where: { id: latest.id },
+    data: { reopenedAt: new Date(), reopenedById: input.actorId },
+  });
+  await recordAudit(tx, {
+    organizationId: input.organizationId,
+    actorId: input.actorId,
+    action: "reopen",
+    objectType: "YearEndClose",
+    objectId: latest.id,
+    before: { closedThrough: latest.closedThrough.toISOString().slice(0, 10) },
+  });
+  return latest;
 }

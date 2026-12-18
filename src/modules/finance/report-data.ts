@@ -6,6 +6,7 @@ import "server-only";
 import type { Prisma } from "@/generated/prisma/client";
 import { db } from "@/lib/db";
 import { parseEntryDate } from "./journal";
+import { notClosingEntry } from "./year-end";
 import type { AccountTotal, CashLine } from "./reports";
 import type { AccountGroup } from "@/generated/prisma/enums";
 
@@ -96,6 +97,8 @@ export async function accountTotals(input: {
     entry: {
       entityId: { in: input.scope.entityIds },
       date: { ...(input.from ? { gte: parseEntryDate(input.from)! } : {}), lt: nextDay(input.to) },
+      // Profit & loss figures leave year-end closes out; the balance sheet keeps them.
+      ...(input.incomeAndExpenseOnly ? notClosingEntry : {}),
     },
     ...(input.incomeAndExpenseOnly ? { account: { type: { in: ["INCOME", "EXPENSE"] } } } : {}),
     ...(input.locationId !== undefined ? { locationId: input.locationId } : {}),
@@ -175,7 +178,9 @@ export async function monthlyTotals(scope: ReportScope, to: string, months: numb
     FROM journal_lines l
     JOIN journal_entries e ON e.id = l.entry_id
     JOIN ledger_accounts a ON a.id = l.account_id
-    WHERE e.entity_id = ANY(${scope.entityIds}::uuid[])
+    LEFT JOIN journal_entries r ON r.id = e.reverses_id
+    WHERE e.kind <> 'YEAR_END_CLOSE' AND (r.kind IS NULL OR r.kind <> 'YEAR_END_CLOSE')
+      AND e.entity_id = ANY(${scope.entityIds}::uuid[])
       AND a.type IN ('INCOME', 'EXPENSE')
       AND e.date >= ${start} AND e.date < ${nextDay(to)}
     GROUP BY 1, 2, 3`;

@@ -55,7 +55,7 @@ async function OpeningView({ searchParams }: { searchParams: PageProps<"/account
       include: { lines: { include: { account: { select: { type: true } } } } },
     }),
     db.journalEntry.findFirst({
-      where: { entityId: entity.id, kind: { notIn: ["OPENING_BALANCE", "REVERSAL"] } },
+      where: { entityId: entity.id, kind: { notIn: ["OPENING_BALANCE", "REVERSAL", "YEAR_END_CLOSE"] } },
       orderBy: { date: "asc" },
       select: { date: true },
     }),

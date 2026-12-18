@@ -89,7 +89,7 @@ Each milestone ends with something you can open and use.
       "Food & beverage franchise" (royalties, brand fund, gift cards, card deposits)
 - [x] Add, edit, archive and restore accounts (admins and owners), all audited;
       codes follow one numbering scheme across entities (1 assets … 5–7 expenses)
-- [ ] Refuse changing an account's type once it has transactions (with M2)
+- [x] Refuse changing an account's type once it has transactions (with M2)
 
 ### M2: Transactions
 - [x] Simple "money in / money out / transfer" form
@@ -120,12 +120,18 @@ Each milestone ends with something you can open and use.
 - [x] Dashboard: cash, sales, costs, profit, sales vs costs by month, profit by shop
 - [x] Opening balances: typed in, or filled from a QuickBooks trial balance export;
       the balancing figure goes to retained earnings
-- [ ] Year-end close (move the year's profit into retained earnings)
+- [x] Year-end close (Chart of accounts → Year-end close): the year's profit moves into
+      retained earnings and the year is locked; owners can reopen the latest close. Profit &
+      loss reports leave closing entries out, so a closed year still shows what happened
 - [ ] Try the trial balance import with the pilot's real QuickBooks export
 
 ### M4: Business management
-- [ ] Customers and vendors
-- [ ] Invoices (create, PDF, mark paid) and bills, posted to the books automatically
+- [x] Customers and vendors (shared by all companies), with what each owes you or you owe them
+- [x] Invoices: drafts, recording (receivable and income), PDF download, full or partial
+      payments, undoing a payment, voiding; overdue and due-soon totals
+- [x] Bills: the same flow for what vendors charge you (costs and accounts payable)
+- [ ] Later: emailing invoices from ATLAS (needs an email service), repeating invoices,
+      credit notes and discounts
 
 ### M5: Financial modeling
 - [ ] Budgets and budget-vs-actual
