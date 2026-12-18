@@ -111,12 +111,14 @@ Each milestone ends with something you can open and use.
       larger teams)
 
 ### M3: Reports and dashboard
-- [ ] Profit & Loss for any date range
-- [ ] Balance Sheet on any date
-- [ ] Cash flow summary
-- [ ] Per-entity and combined (consolidated) views
-- [ ] Every report number clicks through to its transactions
-- [ ] Dashboard: cash, revenue, expenses, profit, with charts
+- [x] Profit & Loss for any date range, with a column per shop and profit margins
+- [x] Balance Sheet on any date, with a balance check
+- [x] Cash flow summary (where cash came from and went)
+- [x] Per-entity and combined (consolidated) views (combined needs one shared currency;
+      not yet tried with real multi-company data)
+- [x] Every report number clicks through to its transactions (account detail page)
+- [x] Dashboard: cash, sales, costs, profit, sales vs costs by month, profit by shop
+- [ ] Year-end close (move profit into retained earnings) and opening balances
 
 ### M4: Business management
 - [ ] Customers and vendors
