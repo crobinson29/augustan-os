@@ -128,49 +128,72 @@ export function interpretCommand<T extends ShopOption>(
   question: string,
   shops: readonly T[],
   today: Date,
+  /** The previous question's tool and inputs, so "and in August?" can follow it up. */
+  previous?: Pick<Command, "tool" | "input">,
 ): Command | NotUnderstood {
   const text = question.toLowerCase().replace(/[’']/g, "'").replace(/[?!]/g, " ").replace(/\s+/g, " ").trim();
   if (text === "") return { help: "Ask a question about the business, for example:" };
 
-  const tool = toolRules.find(([, rule]) => rule.test(text))?.[0];
+  // What the question itself says.
+  const ownTool = toolRules.find(([, rule]) => rule.test(text))?.[0];
+  const period = findPeriod(text, today);
+  if (isInputError(period)) return { help: period.error };
+  const named = findShops(text, shops);
+  if (named.length > 1) {
+    return { help: `That names ${named.map((s) => s.name).join(" and ")}. I can look at one shop at a time, or all shops together: try asking about each one.` };
+  }
+  const allShops = /\ball (?:the )?shops\b|\boverall\b|\bwhole business\b|\beverywhere\b/.test(text);
+  const changes = findChanges(text);
+  const saysSomething = Boolean(period) || named.length > 0 || allShops || Object.keys(changes).length > 0;
+
+  // A follow-up ("and in August?", "what about the Mall?", "and labor?") reuses whatever
+  // it leaves out from the previous question.
+  const followUpWords = /^(?:and|what about|how about|same(?: for)?|also|now|ok|okay|then)\b/.test(text);
+  const followUp = previous && (followUpWords || (!ownTool && saysSomething)) ? previous : undefined;
+  const tool = ownTool ?? followUp?.tool;
   if (!tool) return { help: `I didn't recognise "${question.trim()}". I can answer questions like these:` };
 
   const input: ToolInput = {};
-  const parts: string[] = [toolTitles[tool]];
+  if (followUp) {
+    if (followUp.input.period) input.period = followUp.input.period;
+    if (followUp.input.shop) input.shop = followUp.input.shop;
+    // What-if changes carry over only to another what-if question.
+    if (tool === "what_if" && followUp.tool === "what_if") {
+      for (const key of ["price", "volume", "cost", "fixed"] as const) if (followUp.input[key]) input[key] = followUp.input[key];
+    }
+  }
 
   // Cash runway and the forecast always look at the latest months; no period or shop.
-  if (tool !== "cash_runway" && tool !== "sales_forecast") {
-    const period = findPeriod(text, today);
-    if (isInputError(period)) return { help: period.error };
-    if (period) input.period = `${period.from} to ${period.to}`;
-
-    if (tool !== "franchise_fees") {
-      const named = findShops(text, shops);
-      if (named.length > 1) {
-        return { help: `That names ${named.map((s) => s.name).join(" and ")}. I can look at one shop at a time, or all shops together: try asking about each one.` };
-      }
-      if (named.length === 1) {
-        input.shop = named[0].code ?? named[0].name;
-        parts.push(named[0].name);
-      } else {
-        parts.push("All shops");
-      }
-    }
-    parts.push(period ? period.label : "last month (no period given)");
+  if (tool === "cash_runway" || tool === "sales_forecast") {
+    if (!ownTool && saysSomething) return { help: `${toolTitles[tool]} always looks at the latest months, for the whole business. Try another question.` };
+    return { tool, input: {}, understood: toolTitles[tool] };
   }
+
+  if (period) input.period = `${period.from} to ${period.to}`;
+  if (tool === "franchise_fees") delete input.shop;
+  else if (named.length === 1) input.shop = named[0].code ?? named[0].name;
+  else if (allShops) delete input.shop;
+
+  const parts: string[] = [toolTitles[tool]];
+  if (tool !== "franchise_fees") {
+    const shop = input.shop ? shops.find((s) => (s.code ?? s.name) === input.shop) : undefined;
+    parts.push(shop ? shop.name : "All shops");
+  }
+  const periodRead = input.period ? parsePeriod(input.period, today) : null;
+  parts.push(periodRead && !isInputError(periodRead) ? periodRead.label : "last month (no period given)");
 
   if (tool === "what_if") {
-    const changes = findChanges(text);
-    if (Object.keys(changes).length === 0) {
+    Object.assign(input, changes);
+    const given = (["price", "volume", "cost", "fixed"] as const).filter((k) => input[k]);
+    if (given.length === 0) {
       return { help: 'What should change? Say it with a percentage, for example "what if prices go up 5%" or "what if we had 10% fewer customers".' };
     }
-    Object.assign(input, changes);
-    const named: Record<Change, string> = { price: "prices", volume: "customers", cost: "food costs", fixed: "fixed costs" };
-    for (const [key, value] of Object.entries(changes) as [Change, string][]) {
-      const bps = Math.round(Number(value.replace("%", "")) * 100);
-      parts.push(`${named[key]} ${bps > 0 ? "+" : ""}${formatBps(bps)}`);
+    const names: Record<Change, string> = { price: "prices", volume: "customers", cost: "food costs", fixed: "fixed costs" };
+    for (const key of given) {
+      const bps = Math.round(Number(input[key]!.replace("%", "")) * 100);
+      parts.push(`${names[key]} ${bps > 0 ? "+" : ""}${formatBps(bps)}`);
     }
   }
 
-  return { tool, input, understood: parts.join(" · ") };
+  return { tool, input, understood: (followUp ? "Follow-up: " : "") + parts.join(" · ") };
 }

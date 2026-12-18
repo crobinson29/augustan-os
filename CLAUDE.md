@@ -97,7 +97,7 @@ investigating.)
 
 ## Status: what's built and what's missing
 
-_Checked 2026-12-18: 139 tests passing._
+_Checked 2026-12-18: 146 tests passing._
 
 ### 1. Dashboard: mostly built
 
@@ -123,7 +123,8 @@ Missing:
       code) and, for what-ifs, the changes ("prices up 5%", "10% fewer customers"). Shows
       "Understood as: …", the answer card, and a "Change the details" link to the
       calculator. Unknown questions get example questions, never a guess. Costs $0.
-- [ ] One question at a time for now: no follow-ups ("and in August?") and no comparing
+- [x] Follow-ups: "and in August?", "what about the Mall?", "all shops" reuse the last
+      question's tool, period and shop (shown as "Follow-up: …"). Still missing: comparing
       two shops in one question.
 - [ ] **AI mode, optional, paid.** Uses the Claude API (`@anthropic-ai/sdk`) with tool use,
       calling the *same* tools. Off unless `ANTHROPIC_API_KEY` is set. The Claude API has
@@ -132,7 +133,10 @@ Missing:
       `claude-haiku-5-5` at $0.10 / $0.50). Read the `claude-api` skill before writing it.
       AI tools are read-only; answers must cite which tool results they used.
 - [ ] Only demo data goes to an AI service until the owner of a real company agrees.
-- [ ] Chat history kept per user (a new table), so answers can be reviewed later.
+- [x] Chat history per user and organization in the `chat_messages` table (`ChatMessage`
+      in the schema). Questions post to the `ask` server action
+      ([command/actions.ts](src/app/(app)/command/actions.ts)); the page shows the last 20,
+      re-runs the newest answer live, and "Clear my history" deletes only your own.
 
 ### 3. Financial calculation tools: partly built
 
@@ -192,7 +196,7 @@ pilot's real Toast and QuickBooks files.
 2. ~~12 months of sample data (part 4).~~ Done.
 3. ~~Dashboard ratio tiles and date range (part 1).~~ Done.
 4. ~~Tools list, Calculators page and the free command-mode chat.~~ Done.
-5. ~~Seasonal sales forecast.~~ Done. Next: chat history and follow-up questions.
+5. ~~Seasonal sales forecast.~~ ~~Chat history and follow-up questions.~~ Done.
 6. Optional AI mode, only after the user approves the cost.
 
 ## Known out-of-date docs (fix when touching them)

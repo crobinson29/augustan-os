@@ -85,6 +85,57 @@ describe("what-if questions", () => {
   });
 });
 
+describe("follow-up questions", () => {
+  const labor = { tool: "cost_ratios" as const, input: { shop: "S4", period: "2026-07-01 to 2026-07-31" } };
+  const follow = (q: string, previous: Parameters<typeof interpretCommand>[3] = labor) => interpretCommand(q, shops, today, previous);
+
+  test("a new period keeps the tool and shop", () => {
+    expect(follow("and in August?")).toEqual({
+      tool: "cost_ratios",
+      input: { shop: "S4", period: "2026-08-01 to 2026-08-31" },
+      understood: "Follow-up: Cost ratios · Lakeside · August 2026",
+    });
+  });
+
+  test("a new shop keeps the tool and period", () => {
+    expect(follow("what about the Mall?")).toMatchObject({ input: { shop: "S3", period: "2026-07-01 to 2026-07-31" } });
+    expect(follow("Riverside")).toMatchObject({ tool: "cost_ratios", input: { shop: "S2" } }); // just a name
+  });
+
+  test("'all shops' drops the shop", () => {
+    expect(follow("and for all shops")).toEqual({
+      tool: "cost_ratios",
+      input: { period: "2026-07-01 to 2026-07-31" },
+      understood: "Follow-up: Cost ratios · All shops · July 2026",
+    });
+  });
+
+  test("a new topic keeps the period and shop when it starts like a follow-up", () => {
+    expect(follow("and break-even?")).toMatchObject({ tool: "break_even", input: { shop: "S4", period: "2026-07-01 to 2026-07-31" } });
+    expect(follow("how about profit")).toMatchObject({ tool: "profit_and_loss", input: { shop: "S4" } });
+  });
+
+  test("a complete new question starts fresh", () => {
+    expect(follow("How did we do last month?")).toEqual({
+      tool: "profit_and_loss",
+      input: { period: "2026-11-01 to 2026-11-30" },
+      understood: "Profit & loss · All shops · November 2026",
+    });
+  });
+
+  test("what-if changes carry over to the next what-if, and can be added to", () => {
+    const whatIf = { tool: "what_if" as const, input: { price: "+5%" } };
+    expect(follow("and if we also had 10% fewer customers", whatIf)).toMatchObject({ tool: "what_if", input: { price: "+5%", volume: "-10%" } });
+    expect(follow("what about in July", whatIf)).toMatchObject({ input: { price: "+5%", period: "2026-07-01 to 2026-07-31" } });
+  });
+
+  test("nothing to follow up, or a follow-up that makes no sense, gets help", () => {
+    expect(interpretCommand("and in August?", shops, today)).toMatchObject({ help: expect.stringContaining("didn't recognise") });
+    expect(follow("and in August?", { tool: "cash_runway", input: {} })).toMatchObject({ help: expect.stringContaining("latest months") });
+    expect(follow("tell me a joke")).toMatchObject({ help: expect.any(String) });
+  });
+});
+
 describe("questions it can't answer", () => {
   test("unrecognised questions get help instead of a guess", () => {
     expect(ask("what's the weather like")).toMatchObject({ help: expect.stringContaining("didn't recognise") });

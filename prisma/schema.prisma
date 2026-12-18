@@ -26,11 +26,12 @@ model User {
   createdAt     DateTime @default(now()) @map("created_at")
   updatedAt     DateTime @updatedAt @map("updated_at")
 
-  memberships Membership[]
-  auditLogs   AuditLog[]
-  sessions    Session[]
-  accounts    Account[]
-  entries     JournalEntry[]
+  memberships  Membership[]
+  auditLogs    AuditLog[]
+  sessions     Session[]
+  accounts     Account[]
+  entries      JournalEntry[]
+  chatMessages ChatMessage[]
 
   @@map("users")
 }
@@ -101,9 +102,10 @@ model Organization {
   createdAt    DateTime @default(now()) @map("created_at")
   updatedAt    DateTime @updatedAt @map("updated_at")
 
-  memberships Membership[]
-  entities    Entity[]
-  auditLogs   AuditLog[]
+  memberships  Membership[]
+  entities     Entity[]
+  auditLogs    AuditLog[]
+  chatMessages ChatMessage[]
 
   @@map("organizations")
 }
@@ -346,4 +348,31 @@ model AuditLog {
   @@index([organizationId, createdAt])
   @@index([objectType, objectId])
   @@map("audit_logs")
+}
+
+// ─── Ask ATLAS ──────────────────────────────────────────────────────────────
+
+/// One question asked in Ask ATLAS and the answer given, so answers can be looked back on
+/// and follow-up questions ("and in August?") know what came before. Each person sees only
+/// their own, per organization.
+model ChatMessage {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  userId         String   @map("user_id") @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  question       String
+  /// The tool that answered, e.g. "cost_ratios". Empty when the question wasn't understood.
+  tool           String?
+  /// The tool's inputs (period, shop, what-if changes), reused by follow-up questions.
+  input          Json?
+  /// What was understood, e.g. "Cost ratios · Lakeside · July 2026".
+  understood     String?
+  /// The answer as it was given; later changes to the books don't rewrite it.
+  answer         String
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([userId, organizationId, createdAt])
+  @@map("chat_messages")
 }

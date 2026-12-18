@@ -18,6 +18,7 @@ import {
 import { toDateInput } from "@/modules/finance/journal";
 import { accountTotals, cashOnDate, loadScope, monthlyTotals, readPeriod } from "@/modules/finance/report-data";
 import { profitAndLoss, quickPeriods } from "@/modules/finance/reports";
+import { ask } from "./command/actions";
 import { ReportFilters } from "./reports/report-parts";
 
 export default function DashboardPage({ searchParams }: PageProps<"/">) {
@@ -159,7 +160,7 @@ async function DashboardView({ searchParams }: { searchParams: PageProps<"/">["s
 
   return (
     <div className="mt-6 flex flex-col gap-6">
-      <form action="/command" className="flex max-w-xl gap-2">
+      <form action={ask} className="flex max-w-xl gap-2">
         <input
           name="q"
           aria-label="Ask ATLAS a question"
