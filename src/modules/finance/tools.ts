@@ -1,0 +1,425 @@
+/**
+ * The financial tools: one list of named calculations that the calculators page, the
+ * chat command center and later the AI assistant all use, so they always agree.
+ *
+ * Every tool:
+ * - says what it does, which inputs it takes and example questions it answers;
+ * - reads only the signed-in user's organization (runTool checks access first);
+ * - returns an answer in plain English, the key figures, how it was worked out, and
+ *   links to the reports and transactions behind it, so nothing is a black box.
+ *
+ * The math lives in ./calculators.ts and the input reading in ./tool-inputs.ts; this
+ * file loads the numbers from the database and puts the pieces together.
+ */
+import "server-only";
+import { db } from "@/lib/db";
+import { formatMoney, money } from "@/lib/money";
+import { requireMember } from "@/lib/session";
+import { ledgerHref } from "@/app/(app)/reports/report-parts";
+import {
+  breakEvenSales,
+  cashRunway,
+  costBreakdown,
+  formatBps,
+  ratioBps,
+  shopRatios,
+  trailingAverageForecast,
+  whatIf,
+  type CostBreakdown,
+} from "./calculators";
+import { checkFees } from "./fee-check";
+import { formatRate, monthRange } from "./franchise-fees";
+import { accountTotals, cashOnDate, loadScope, monthlyTotals, type ReportScope } from "./report-data";
+import { isInputError, parsePercentChange, parsePeriod, parseShop, type Period, type ShopOption } from "./tool-inputs";
+
+// ─── Shapes ─────────────────────────────────────────────────────────────────
+
+export type ToolFigure = { label: string; value: string; href?: string; tone?: "good" | "bad" };
+export type ToolLink = { label: string; href: string };
+
+export type ToolResult = {
+  title: string;
+  /** One or two sentences that answer the question. */
+  answer: string;
+  figures: ToolFigure[];
+  /** How the numbers were worked out, in plain words. */
+  method: string;
+  /** Where to see the numbers behind the answer. */
+  sources: ToolLink[];
+  /** Things to keep in mind (e.g. a forecast that ignores seasons). */
+  notes?: string[];
+};
+
+export type ToolParamName = "period" | "shop" | "price" | "volume" | "cost" | "fixed";
+export type ToolParam = { name: ToolParamName; label: string; placeholder: string };
+export type ToolInfo = { name: ToolName; title: string; description: string; examples: string[]; params: ToolParam[] };
+export type ToolInput = Partial<Record<ToolParamName, string>> & { entity?: string };
+
+type Context = { scope: ReportScope; today: Date };
+type Tool = ToolInfo & { run(ctx: Context, input: ToolInput): Promise<ToolResult | { error: string }> };
+
+const param = {
+  period: { name: "period", label: "Period", placeholder: "last month, July 2026, Q3, last 3 months…" },
+  shop: { name: "shop", label: "Shop", placeholder: "all shops, or e.g. Lakeside / S4" },
+  price: { name: "price", label: "Price change", placeholder: "e.g. +5%" },
+  volume: { name: "volume", label: "Customers / volume change", placeholder: "e.g. -10%" },
+  cost: { name: "cost", label: "Food & packaging cost change", placeholder: "e.g. +8%" },
+  fixed: { name: "fixed", label: "Fixed cost change", placeholder: "e.g. +3% (rent, salaries…)" },
+} satisfies Record<ToolParamName, ToolParam>;
+
+// ─── Shared steps ───────────────────────────────────────────────────────────
+
+const lastMonth = (today: Date): Period => parsePeriod("last month", today) as Period;
+
+function readPeriod(input: ToolInput, today: Date): Period | { error: string } {
+  return parsePeriod(input.period ?? "", today) ?? lastMonth(today);
+}
+
+function readShop(input: ToolInput, scope: ReportScope): ShopOption | null | { error: string } {
+  if (!input.shop?.trim()) return null;
+  if (!scope.locations) return { error: "Choose one company first: shops can only be picked within one company." };
+  return parseShop(input.shop, scope.locations);
+}
+
+/** A period's income and expense totals, for one shop or all of them (one column per shop). */
+async function periodTotals(scope: ReportScope, period: Period, shop: ShopOption | null) {
+  const totals = await accountTotals({ scope, from: period.from, to: period.to, columns: "location", incomeAndExpenseOnly: true });
+  return shop ? totals.filter((t) => t.column === shop.id) : totals;
+}
+
+const money$ = (scope: ReportScope) => (n: bigint) => formatMoney(money(n, scope.currency));
+const pct = (bps: number | null) => (bps === null ? "–" : formatBps(bps));
+const where = (shop: ShopOption | null) => (shop ? shop.name : "All shops");
+const plLink = (scope: ReportScope, p: Period): ToolLink => ({
+  label: `Profit & loss, ${p.label}`,
+  href: `/reports?entity=${scope.key}&from=${p.from}&to=${p.to}`,
+});
+const shopNote = (shop: ShopOption | null) =>
+  shop
+    ? `Only costs recorded against ${shop.name} are included; whole-company costs such as insurance, software and loan interest are not.`
+    : undefined;
+const noSales = (shop: ShopOption | null, p: Period) => `${where(shop)} had no sales recorded in ${p.label}.`;
+
+// ─── The tools ──────────────────────────────────────────────────────────────
+
+const profitAndLoss: Tool = {
+  name: "profit_and_loss",
+  title: "Profit & loss",
+  description: "Sales, costs, net profit and margin for a period, for all shops or one.",
+  examples: ["profit last month", "how did Lakeside do in July", "sales and profit this year"],
+  params: [param.period, param.shop],
+  async run({ scope, today }, input) {
+    const period = readPeriod(input, today);
+    if (isInputError(period)) return period;
+    const shop = readShop(input, scope);
+    if (isInputError(shop)) return shop;
+    const fmt = money$(scope);
+    const totals = await periodTotals(scope, period, shop);
+    const c = costBreakdown(totals);
+    const costs = c.variableCosts + c.fixedCosts;
+    const marginBps = ratioBps(c.netProfit, c.netSales);
+    const figures: ToolFigure[] = [
+      { label: "Net sales", value: fmt(c.netSales) },
+      { label: "Costs", value: fmt(costs) },
+      { label: "Net profit", value: fmt(c.netProfit), tone: c.netProfit < 0n ? "bad" : "good" },
+      { label: "Margin", value: pct(marginBps) },
+    ];
+    // Without a shop: each shop's profit too, best first.
+    if (!shop && scope.locations && scope.locations.length > 1) {
+      const rows = scope.locations
+        .map((l) => ({ l, c: costBreakdown(totals.filter((t) => t.column === l.id)) }))
+        .sort((a, b) => Number(b.c.netProfit - a.c.netProfit));
+      for (const { l, c: sc } of rows) {
+        figures.push({ label: `${l.name} profit`, value: `${fmt(sc.netProfit)} (${pct(ratioBps(sc.netProfit, sc.netSales))})`, tone: sc.netProfit < 0n ? "bad" : undefined });
+      }
+    }
+    const made = c.netProfit >= 0n ? `made a net profit of ${fmt(c.netProfit)}` : `lost ${fmt(-c.netProfit)}`;
+    return {
+      title: `Profit & loss: ${where(shop)}, ${period.label}`,
+      answer:
+        c.netSales === 0n && costs === 0n
+          ? `Nothing was recorded for ${where(shop)} in ${period.label}.`
+          : `${where(shop)} ${made} on ${fmt(c.netSales)} of sales in ${period.label}${marginBps === null ? "" : ` (a ${formatBps(marginBps)} margin)`}.`,
+      figures,
+      method: "Net sales minus all costs (food, labor, rent, fees and everything else) recorded in the period. Margin is net profit as a share of net sales.",
+      sources: [plLink(scope, period)],
+      notes: [shopNote(shop)].filter((n): n is string => Boolean(n)),
+    };
+  },
+};
+
+const costRatios: Tool = {
+  name: "cost_ratios",
+  title: "Cost ratios",
+  description: "Food cost, labor, prime cost and franchise fees as a share of sales, with the shop that stands out.",
+  examples: ["food cost % last month", "labor at Lakeside in July", "prime cost this year"],
+  params: [param.period, param.shop],
+  async run({ scope, today }, input) {
+    const period = readPeriod(input, today);
+    if (isInputError(period)) return period;
+    const shop = readShop(input, scope);
+    if (isInputError(shop)) return shop;
+    const totals = await periodTotals(scope, period, shop);
+    const r = shopRatios(costBreakdown(totals));
+    if (r.foodCostBps === null) return { title: `Cost ratios: ${where(shop)}, ${period.label}`, answer: noSales(shop, period), figures: [], method: "", sources: [plLink(scope, period)] };
+
+    const figures: ToolFigure[] = [
+      { label: "Food cost", value: pct(r.foodCostBps), href: ledgerHref({ scope: scope.key, code: "5000", from: period.from, to: period.to, location: shop?.id }) },
+      { label: "Labor", value: pct(r.laborBps), href: ledgerHref({ scope: scope.key, code: "6000", from: period.from, to: period.to, location: shop?.id }) },
+      { label: "Prime cost (food + labor)", value: pct(r.primeCostBps) },
+      { label: "Franchise fees", value: pct(r.franchiseFeesBps), href: ledgerHref({ scope: scope.key, code: "6100", from: period.from, to: period.to, location: shop?.id }) },
+    ];
+    // Without a shop: point at the shop with the highest prime cost.
+    let standout = "";
+    if (!shop && scope.locations && scope.locations.length > 1) {
+      const perShop = scope.locations
+        .map((l) => ({ l, r: shopRatios(costBreakdown(totals.filter((t) => t.column === l.id))) }))
+        .filter((x) => x.r.primeCostBps !== null);
+      for (const x of perShop) figures.push({ label: `${x.l.name}: food / labor`, value: `${pct(x.r.foodCostBps)} / ${pct(x.r.laborBps)}` });
+      const worst = [...perShop].sort((a, b) => b.r.laborBps! - a.r.laborBps!)[0];
+      const best = [...perShop].sort((a, b) => a.r.laborBps! - b.r.laborBps!)[0];
+      if (worst && best && worst.r.laborBps! - best.r.laborBps! >= 100) {
+        standout = ` Labor is highest at ${worst.l.name} (${pct(worst.r.laborBps)}, against ${pct(best.r.laborBps)} at ${best.l.name}).`;
+      }
+    }
+    return {
+      title: `Cost ratios: ${where(shop)}, ${period.label}`,
+      answer: `In ${period.label}, ${where(shop).toLowerCase() === "all shops" ? "the shops" : where(shop)} spent ${pct(r.foodCostBps)} of sales on food and packaging and ${pct(r.laborBps)} on labor, a prime cost of ${pct(r.primeCostBps)}.${standout}`,
+      figures,
+      method: "Each cost divided by net sales for the same period. Food = the cost of sales accounts (food, packaging, drinks). Labor = accounts 6000–6099 (wages, payroll taxes, benefits). Franchise fees = royalty + brand fund.",
+      sources: [plLink(scope, period)],
+      notes: [shopNote(shop)].filter((n): n is string => Boolean(n)),
+    };
+  },
+};
+
+const breakEven: Tool = {
+  name: "break_even",
+  title: "Break-even sales",
+  description: "How much a shop (or the business) must sell to cover all its costs, compared with what it sold.",
+  examples: ["break-even for the Mall last month", "what sales do we need to break even in January"],
+  params: [param.period, param.shop],
+  async run({ scope, today }, input) {
+    const period = readPeriod(input, today);
+    if (isInputError(period)) return period;
+    const shop = readShop(input, scope);
+    if (isInputError(shop)) return shop;
+    const fmt = money$(scope);
+    const c = costBreakdown(await periodTotals(scope, period, shop));
+    const target = breakEvenSales(c);
+    const title = `Break-even: ${where(shop)}, ${period.label}`;
+    if (target === null) {
+      return {
+        title,
+        answer: c.netSales <= 0n ? noSales(shop, period) : `Costs that rise with sales take up all of the sales, so no amount of selling would break even. Check prices and food costs.`,
+        figures: [{ label: "Net sales", value: fmt(c.netSales) }, { label: "Variable costs", value: fmt(c.variableCosts) }],
+        method: "",
+        sources: [plLink(scope, period)],
+      };
+    }
+    const gap = c.netSales - target;
+    return {
+      title,
+      answer:
+        gap >= 0n
+          ? `${where(shop)} needed ${fmt(target)} of sales to cover its costs in ${period.label}, and sold ${fmt(c.netSales)}: ${fmt(gap)} above break-even.`
+          : `${where(shop)} needed ${fmt(target)} of sales to cover its costs in ${period.label}, but sold ${fmt(c.netSales)}: ${fmt(-gap)} short.`,
+      figures: [
+        { label: "Break-even sales", value: fmt(target) },
+        { label: "Actual net sales", value: fmt(c.netSales) },
+        { label: gap >= 0n ? "Above break-even" : "Short of break-even", value: fmt(gap >= 0n ? gap : -gap), tone: gap >= 0n ? "good" : "bad" },
+        { label: "Fixed costs", value: fmt(c.fixedCosts) },
+        { label: "Variable costs as share of sales", value: pct(ratioBps(c.variableCosts, c.netSales)) },
+      ],
+      method:
+        "Variable costs rise and fall with sales (food, packaging, card fees, franchise fees); the rest are fixed (rent, wages, insurance…). Each dollar of sales keeps (1 − variable share) to pay fixed costs, so break-even = fixed costs ÷ (1 − variable share). Wages are treated as fixed here, which is cautious: in practice hours are cut when it's quiet.",
+      sources: [plLink(scope, period)],
+      notes: [shopNote(shop)].filter((n): n is string => Boolean(n)),
+    };
+  },
+};
+
+const whatIfTool: Tool = {
+  name: "what_if",
+  title: "What if…",
+  description: "Replays a period with different prices, customer numbers or costs, and shows the effect on profit.",
+  examples: ["what if prices go up 5%", "what if we had 10% fewer customers in July", "what if food costs rise 8% at Lakeside"],
+  params: [param.period, param.shop, param.price, param.volume, param.cost, param.fixed],
+  async run({ scope, today }, input) {
+    const period = readPeriod(input, today);
+    if (isInputError(period)) return period;
+    const shop = readShop(input, scope);
+    if (isInputError(shop)) return shop;
+    const changes = {
+      priceBps: parsePercentChange(input.price ?? ""),
+      volumeBps: parsePercentChange(input.volume ?? ""),
+      variableCostBps: parsePercentChange(input.cost ?? ""),
+      fixedCostBps: parsePercentChange(input.fixed ?? ""),
+    };
+    for (const v of Object.values(changes)) if (isInputError(v)) return v;
+    const ch = changes as Record<keyof typeof changes, number>;
+    const fmt = money$(scope);
+    const c: CostBreakdown = costBreakdown(await periodTotals(scope, period, shop));
+    if (c.netSales <= 0n) return { title: "What if…", answer: noSales(shop, period), figures: [], method: "", sources: [plLink(scope, period)] };
+
+    const r = whatIf(c, ch);
+    const before = c.netSales - c.variableCosts - c.fixedCosts;
+    const sign = (bps: number) => `${bps > 0 ? "+" : ""}${formatBps(bps)}`;
+    const described = [
+      ch.priceBps && `prices ${sign(ch.priceBps)}`,
+      ch.volumeBps && `customers ${sign(ch.volumeBps)}`,
+      ch.variableCostBps && `food & packaging costs ${sign(ch.variableCostBps)}`,
+      ch.fixedCostBps && `fixed costs ${sign(ch.fixedCostBps)}`,
+    ].filter(Boolean);
+    if (described.length === 0) {
+      return { title: "What if…", answer: "Tell me what to change: prices, customers, food costs or fixed costs (for example, prices +5%).", figures: [], method: "", sources: [] };
+    }
+    return {
+      title: `What if: ${described.join(", ")} (${where(shop)}, ${period.label})`,
+      answer: `With ${described.join(", ")}, ${where(shop)}'s profit for ${period.label} would have been ${fmt(r.profit)} instead of ${fmt(before)}: ${r.profitChange >= 0n ? `${fmt(r.profitChange)} more` : `${fmt(-r.profitChange)} less`}.`,
+      figures: [
+        { label: "Net sales", value: `${fmt(r.netSales)} (was ${fmt(c.netSales)})` },
+        { label: "Variable costs", value: `${fmt(r.variableCosts)} (was ${fmt(c.variableCosts)})` },
+        { label: "Fixed costs", value: `${fmt(r.fixedCosts)} (was ${fmt(c.fixedCosts)})` },
+        { label: "Profit", value: `${fmt(r.profit)} (was ${fmt(before)})`, tone: r.profitChange >= 0n ? "good" : "bad" },
+        { label: "Change in profit", value: `${r.profitChange >= 0n ? "+" : "−"}${fmt(r.profitChange >= 0n ? r.profitChange : -r.profitChange)}`, tone: r.profitChange >= 0n ? "good" : "bad" },
+      ],
+      method:
+        "Starts from what was actually recorded. Price changes affect sales only. Customer changes affect sales and food & packaging. Card and franchise fees stay the same share of sales. Fixed cost changes affect everything else.",
+      sources: [plLink(scope, period)],
+      notes: ["A simple model: in reality, raising prices can also change how many customers come in. Combine a price and a customer change to test that."],
+    };
+  },
+};
+
+const runway: Tool = {
+  name: "cash_runway",
+  title: "Cash runway",
+  description: "Cash in the bank and registers today, and how long it lasts if the last three months repeat.",
+  examples: ["how long will our cash last", "cash runway"],
+  params: [],
+  async run({ scope, today }) {
+    const fmt = money$(scope);
+    const todayText = today.toISOString().slice(0, 10);
+    // Cash at the end of each of the last four whole months gives three months of change.
+    const monthEnds = [4, 3, 2, 1].map((back) => new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth() - back + 1, 0)).toISOString().slice(0, 10));
+    const [cash, ...ends] = await Promise.all([cashOnDate(scope, todayText), ...monthEnds.map((d) => cashOnDate(scope, d))]);
+    const changes = ends.slice(1).map((e, i) => e - ends[i]);
+    const r = cashRunway(cash, changes);
+    const label = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString("en-US", { month: "short", year: "numeric", timeZone: "UTC" });
+    return {
+      title: "Cash runway",
+      answer:
+        r.months === null
+          ? `You have ${fmt(cash)} in cash, and cash grew on average over the last three months, so it isn't running down.`
+          : `You have ${fmt(cash)} in cash. Over the last three months cash went down by ${fmt(r.burnPerMonth)} a month on average; at that pace it lasts about ${r.months} months.`,
+      figures: [
+        { label: "Cash today", value: fmt(cash) },
+        ...changes.map((c, i) => ({ label: `Change in ${label(monthEnds[i + 1])}`, value: `${c >= 0n ? "+" : "−"}${fmt(c >= 0n ? c : -c)}`, tone: c >= 0n ? ("good" as const) : ("bad" as const) })),
+        { label: "Months of cash at that pace", value: r.months === null ? "Not running down" : String(r.months) },
+      ],
+      method: "Cash = registers, safe and bank accounts (1000–1099). The runway divides today's cash by the average monthly drop over the last three whole months.",
+      sources: [{ label: "Cash flow report", href: `/reports/cash-flow?entity=${scope.key}` }],
+      notes: ["Seasonal businesses: a quiet winter burns cash faster than the average suggests, and summer refills it."],
+    };
+  },
+};
+
+const forecast: Tool = {
+  name: "sales_forecast",
+  title: "Sales forecast",
+  description: "A simple forecast of the next three months' sales, next to the same months last year.",
+  examples: ["forecast sales", "what will sales be next month"],
+  params: [],
+  async run({ scope, today }) {
+    const fmt = money$(scope);
+    // The last whole month and the twelve before it, so last year's months are there too.
+    const end = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), 0)).toISOString().slice(0, 10);
+    const months = await monthlyTotals(scope, end, 15);
+    const recent = months.slice(-3).map((m) => m.netSales);
+    if (recent.every((s) => s === 0n)) return { title: "Sales forecast", answer: "There are no sales in the last three months to forecast from.", figures: [], method: "", sources: [] };
+    const ahead = trailingAverageForecast(recent, 3, 3);
+    const label = (m: string) => new Date(`${m}-01T00:00:00Z`).toLocaleDateString("en-US", { month: "long", year: "numeric", timeZone: "UTC" });
+    const next = [1, 2, 3].map((k) => new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth() + k - 1, 1)).toISOString().slice(0, 7));
+    const lastYear = (m: string) => months.find((x) => x.month === `${Number(m.slice(0, 4)) - 1}${m.slice(4)}`)?.netSales;
+    const notes = ["This simple average ignores seasons. Where last year's figure is shown, it is usually the better guide for a seasonal business."];
+    return {
+      title: "Sales forecast, next three months",
+      answer: `Based on the average of the last three months, sales would be about ${fmt(ahead[0])} a month.${lastYear(next[0]) ? ` For comparison, ${label(next[0]).split(" ")[0]} last year had ${fmt(lastYear(next[0])!)}.` : ""}`,
+      figures: next.map((m, i) => ({ label: label(m), value: `${fmt(ahead[i])}${lastYear(m) ? `  (last year: ${fmt(lastYear(m)!)})` : ""}` })),
+      method: "Each coming month = the average net sales of the last three whole months.",
+      sources: months.slice(-3).map((m) => ({ label: `Profit & loss, ${label(m.month)}`, href: `/reports?entity=${scope.key}&from=${m.month}-01&to=${monthRange(m.month)!.lastDay.toISOString().slice(0, 10)}` })),
+      notes,
+    };
+  },
+};
+
+const franchiseFees: Tool = {
+  name: "franchise_fees",
+  title: "Franchise fee check",
+  description: "Checks each shop's recorded royalty and brand fund against the agreed % of its sales for a month.",
+  examples: ["check franchise fees for July", "did we pay all royalties last month"],
+  params: [param.period],
+  async run({ scope, today }, input) {
+    const period = readPeriod(input, today);
+    if (isInputError(period)) return period;
+    if (scope.entityIds.length !== 1) return { error: "Choose one company first: franchise fees are checked per company." };
+    // The fee check works on whole months: use the month the period ends in.
+    const month = period.to.slice(0, 7);
+    const range = monthRange(month)!;
+    const entity = await db.entity.findUnique({ where: { id: scope.entityIds[0] }, select: { royaltyRateBps: true, brandFundRateBps: true } });
+    const royalty = entity?.royaltyRateBps ?? 0;
+    const fund = entity?.brandFundRateBps ?? 0;
+    const label = range.start.toLocaleDateString("en-US", { month: "long", year: "numeric", timeZone: "UTC" });
+    const source = { label: `Franchise fees, ${label}`, href: `/franchise-fees?entity=${scope.key}&month=${month}` };
+    if (!royalty && !fund) return { title: "Franchise fee check", answer: "No franchise fee rates are set for this company. Set them on the Franchise fees page.", figures: [], method: "", sources: [source] };
+
+    const fmt = money$(scope);
+    const rows = await checkFees(db, { entityId: scope.entityIds[0], start: range.start, end: range.end, royaltyBps: royalty, brandFundBps: fund });
+    const problems: string[] = [];
+    const figures: ToolFigure[] = rows.map((r) => {
+      const short = r.royaltyExpected - r.royaltyRecorded + (r.brandFundExpected - r.brandFundRecorded);
+      if (r.royaltyExpected > r.royaltyRecorded) problems.push(`${r.locationName} is ${fmt(r.royaltyExpected - r.royaltyRecorded)} short on the royalty`);
+      if (r.brandFundExpected > r.brandFundRecorded) problems.push(`${r.locationName} is ${fmt(r.brandFundExpected - r.brandFundRecorded)} short on the brand fund`);
+      return {
+        label: r.locationName,
+        value: short === 0n ? `All recorded (${fmt(r.royaltyRecorded + r.brandFundRecorded)})` : short > 0n ? `${fmt(short)} short` : `${fmt(-short)} more than expected`,
+        tone: short === 0n ? "good" : "bad",
+      };
+    });
+    return {
+      title: `Franchise fee check, ${label}`,
+      answer: problems.length === 0 ? `All franchise fees for ${label} are recorded in full.` : `For ${label}: ${problems.join("; ")}.`,
+      figures,
+      method: `Expected = net sales × ${formatRate(royalty)} royalty and ${formatRate(fund)} brand fund, rounded to the cent, per shop. Recorded = what is in the royalty (6100) and brand fund (6110) accounts for that shop and month.`,
+      sources: [source],
+      notes: period.from.slice(0, 7) !== month ? [`Franchise fees are checked by month, so this shows ${label} (the month your period ends in).`] : undefined,
+    };
+  },
+};
+
+// ─── The list ───────────────────────────────────────────────────────────────
+
+const tools = [profitAndLoss, costRatios, breakEven, whatIfTool, runway, forecast, franchiseFees];
+export type ToolName = "profit_and_loss" | "cost_ratios" | "break_even" | "what_if" | "cash_runway" | "sales_forecast" | "franchise_fees";
+
+/** What each tool does and takes, without the code: safe to show on any page. */
+export const toolList: ToolInfo[] = tools.map(({ name, title, description, examples, params }) => ({ name, title, description, examples, params }));
+
+export function isToolName(name: string): name is ToolName {
+  return tools.some((t) => t.name === name);
+}
+
+/**
+ * Runs a tool for the signed-in user. Checks access first: only members of an
+ * organization can run tools, and only on that organization's data.
+ */
+export async function runTool(name: string, input: ToolInput): Promise<ToolResult | { error: string }> {
+  const { organization } = await requireMember();
+  const tool = tools.find((t) => t.name === name);
+  if (!tool) return { error: `There's no tool called "${name}".` };
+  const scope = await loadScope(organization.id, input.entity || "all");
+  if (!scope) return { error: "There are no companies set up yet." };
+  if (scope.problem) return { error: scope.problem };
+  return tool.run({ scope, today: new Date() }, input);
+}

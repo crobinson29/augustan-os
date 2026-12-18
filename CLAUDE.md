@@ -97,7 +97,7 @@ investigating.)
 
 ## Status: what's built and what's missing
 
-_Checked 2026-12-18: 109 tests passing._
+_Checked 2026-12-18: 122 tests passing._
 
 ### 1. Dashboard: mostly built
 
@@ -145,9 +145,17 @@ Missing:
       labor %, prime cost %, franchise fees %, net margin, break-even sales, average per
       day, percent change, cash runway, trailing-average forecast, what-if. Percentages
       are basis points (show with `formatRate`); "can't work it out" is `null`.
-- [ ] `src/modules/finance/tools.ts`: one list of named tools, each with a description,
-      typed inputs, an access check, and a result that carries its numbers plus source
-      links. The dashboard, a Calculators page and the chat all use this list.
+- [x] [tools.ts](src/modules/finance/tools.ts): seven named tools (profit_and_loss,
+      cost_ratios, break_even, what_if, cash_runway, sales_forecast, franchise_fees).
+      `runTool(name, input)` checks access (`requireMember`) first; each result has an
+      answer, figures, method, source links and notes. Inputs are typed text read by
+      [tool-inputs.ts](src/modules/finance/tool-inputs.ts) (periods like "last month",
+      "July", "Q3"; shops by name or code; "+5%"), tested in `tests/tool-inputs.test.ts`.
+      Try them on the **Calculators** page (`/tools`); results show with
+      `ToolResultCard` ([src/components/tool-result.tsx](src/components/tool-result.tsx)),
+      which the chat should reuse.
+- [ ] Seasonal sales forecast (same month last year × recent trend): the trailing average
+      overstates winter sales; the tool shows last year's figure and says so for now.
 - [ ] Budgets and budget vs actual (M5 in the plan)
 
 ### 4. Sample company data: a full year built
@@ -176,10 +184,11 @@ pilot's real Toast and QuickBooks files.
 
 ## Suggested build order
 
-1. Calculation functions + tests (part 3), since everything else uses them.
-2. 12 months of sample data (part 4).
-3. Dashboard ratio tiles and date range (part 1).
-4. Tools list, then the free command-mode chat (part 2).
+1. ~~Calculation functions + tests (part 3).~~ Done.
+2. ~~12 months of sample data (part 4).~~ Done.
+3. ~~Dashboard ratio tiles and date range (part 1).~~ Done.
+4. ~~Tools list and Calculators page.~~ Done. Next: the free command-mode chat (part 2),
+   which reads a typed question, picks a tool and its inputs, and shows `ToolResultCard`.
 5. Optional AI mode, only after the user approves the cost.
 
 ## Known out-of-date docs (fix when touching them)
