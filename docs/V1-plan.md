@@ -1,0 +1,98 @@
+# ATLAS V1 Plan
+
+_Last updated: 2026-12-18_
+
+## Goal
+
+ATLAS V1 is a **financial intelligence and business management** application: the
+foundation the rest of ATLAS OS (AI research, company knowledge, agents, workflows,
+enterprise integrations) will be built on.
+
+## Who it is for
+
+- **Usable by companies of any size.** A small business can sign up and use it the same day.
+- **Built for large enterprises eventually.** Subsidiaries, multiple currencies, approvals,
+  detailed permissions, and company sign-in (SSO) switch on as a customer needs them.
+
+**Design rule: simple by default, powerful when switched on.** Behind the scenes there is
+one system: a small company is just an organization with one entity, one currency and
+basic roles.
+
+## How ATLAS is different
+
+ATLAS takes inspiration from data platforms like Palantir (a connected model of the
+whole business, strong security, AI on top of real company data) but stands apart on:
+
+1. **Finance-native, with nothing hidden.** Built around the company's books. Every number
+   in every report can be clicked through to the transactions and documents behind it.
+2. **AI that explains itself.** Every AI answer or suggestion shows its sources and
+   reasoning. AI can draft actions, but a person approves them.
+3. **Fast, self-serve setup.** Useful in days, not months, without consultants.
+4. Secondary: easy to get data in and out (no lock-in), and clear published pricing.
+
+## Core concept: double-entry accounting
+
+Every money movement is recorded in at least two accounts that balance.
+Paying $100 for software means: Bank goes down $100, Software Expense goes up $100.
+The system refuses any entry that doesn't balance, so the books can always be checked.
+Users don't need to think in debits and credits; the screens ask simple questions.
+
+## Foundations that apply to everything
+
+- **Money is never stored as a decimal number** like 10.10, which computers round slightly
+  wrong. We use whole cents or an exact decimal type.
+- **Audit trail:** every change records who, what and when.
+- **Linked records:** an invoice links to its customer, payments and journal entries,
+  the early form of the ATLAS "object model" that later AI features will use.
+- **Organizations → entities:** each organization has one or more legal entities, and
+  every record belongs to one. Customers' data is strictly separated.
+- **Multi-currency ready:** every amount stores its currency.
+
+## Milestones
+
+Each milestone ends with something you can open and use.
+
+### M0: Foundation
+- [ ] PostgreSQL database (hosted, free tier) connected through Prisma
+- [ ] Sign-in and user accounts
+- [ ] Organizations, entities, members and basic roles (owner, admin, member, viewer)
+- [ ] Audit log
+- [ ] App layout: sidebar navigation and page shell
+- [ ] Money helper with automated tests proving exact math
+
+### M1: Chart of accounts
+- [ ] Accounts grouped into Assets, Liabilities, Equity, Income, Expenses
+- [ ] Sensible default list created for each new entity
+- [ ] Add, rename and archive accounts; account codes shared across entities
+
+### M2: Transactions
+- [ ] Simple "money in / money out / transfer" form
+- [ ] Balanced double-entry journal lines behind the scenes; unbalanced entries rejected
+- [ ] Original currency plus exchange rate on each transaction
+- [ ] Searchable transaction list; edit and reverse
+- [ ] Bank statement import from CSV
+- [ ] Optional approvals (submitted → approved → recorded), off by default
+
+### M3: Reports and dashboard
+- [ ] Profit & Loss for any date range
+- [ ] Balance Sheet on any date
+- [ ] Cash flow summary
+- [ ] Per-entity and combined (consolidated) views
+- [ ] Every report number clicks through to its transactions
+- [ ] Dashboard: cash, revenue, expenses, profit, with charts
+
+### M4: Business management
+- [ ] Customers and vendors
+- [ ] Invoices (create, PDF, mark paid) and bills, posted to the books automatically
+
+### M5: Financial modeling
+- [ ] Budgets and budget-vs-actual
+- [ ] Forecasts and "what if" scenarios
+
+## After V1
+
+- AI assistant that answers questions about the business in plain English, with sources
+- Automatic bank connections
+- Company sign-in (SSO) and security certifications (e.g. SOC 2)
+- Automated workflows and AI agents (with human approval)
+- Enterprise integrations

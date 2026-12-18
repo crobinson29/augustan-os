@@ -2,6 +2,8 @@
 
 Notes and decisions about ATLAS OS: architecture, the technology stack and why we chose it, and the roadmap.
 
+- [V1 plan](V1-plan.md): goals, audience, positioning and milestones for ATLAS V1
+
 ## Roadmap
 
 1. **V1 — Financial intelligence & business management** (current)
