@@ -14,6 +14,8 @@ import {
   previousPeriod,
   ratioBps,
   scaleBy,
+  seasonalForecast,
+  shiftMonth,
   shopRatios,
   trailingAverageForecast,
   whatIf,
@@ -232,6 +234,53 @@ describe("forecast", () => {
   test("gives nothing without history", () => {
     expect(trailingAverageForecast([], 3, 2)).toEqual([]);
     expect(trailingAverageForecast([100n], 3, 0)).toEqual([]);
+  });
+});
+
+describe("seasonal forecast", () => {
+  const months = (start: string, values: number[]) =>
+    values.map((v, i) => ({ month: shiftMonth(start, i), value: BigInt(v) }));
+
+  test("shiftMonth moves across years", () => {
+    expect(shiftMonth("2026-12", -12)).toBe("2025-12");
+    expect(shiftMonth("2026-01", -1)).toBe("2025-12");
+    expect(shiftMonth("2026-11", 2)).toBe("2027-01");
+  });
+
+  test("last year's month scaled by how the business is running against last year", () => {
+    // Sep–Nov 2025: 100, 80, 60 (sum 240). Sep–Nov 2026: 110, 88, 66 (sum 264) → 10% ahead.
+    const history = [
+      ...months("2025-09", [100, 80, 60, 50, 40, 45, 70, 90, 120, 160, 170, 150]),
+      ...months("2026-09", [110, 88, 66]),
+    ];
+    const f = seasonalForecast(history, ["2026-12", "2027-01"]);
+    expect(f.trendBps).toBe(11000);
+    expect(f.months).toEqual([
+      { month: "2026-12", value: 55n, lastYear: 50n, basis: "trend" }, // 50 × 1.10
+      { month: "2027-01", value: 44n, lastYear: 40n, basis: "trend" }, // 40 × 1.10
+    ]);
+  });
+
+  test("with only one year of history, uses last year's month as it was", () => {
+    const history = months("2025-12", [79, 65, 71, 105, 130, 176, 223, 252, 231, 155, 121, 89]);
+    const f = seasonalForecast(history, ["2026-12", "2027-01", "2027-02"]);
+    expect(f.trendBps).toBeNull();
+    expect(f.months.map((m) => [m.value, m.basis])).toEqual([
+      [79n, "last_year"],
+      [65n, "last_year"],
+      [71n, "last_year"],
+    ]);
+  });
+
+  test("falls back to the recent average without last year's month", () => {
+    const f = seasonalForecast(months("2026-09", [90, 120, 150]), ["2026-12"]);
+    expect(f.months).toEqual([{ month: "2026-12", value: 120n, lastYear: null, basis: "average" }]);
+  });
+
+  test("months with nothing recorded count as no data", () => {
+    const history = [...months("2025-12", [0]), ...months("2026-09", [90, 120, 150])];
+    expect(seasonalForecast(history, ["2026-12"]).months[0].basis).toBe("average");
+    expect(seasonalForecast([], ["2026-12"])).toEqual({ months: [], trendBps: null });
   });
 });
 

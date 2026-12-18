@@ -241,6 +241,61 @@ export function trailingAverageForecast(history: readonly bigint[], window: numb
   return Array.from({ length: Math.floor(periods) }, () => average);
 }
 
+/** "2026-12" moved by a number of months: shiftMonth("2026-12", -12) = "2025-12". */
+export function shiftMonth(month: string, by: number): string {
+  const [y, m] = month.split("-").map(Number);
+  return new Date(Date.UTC(y, m - 1 + by, 1)).toISOString().slice(0, 7);
+}
+
+export type MonthValue = { month: string; value: bigint };
+
+export type SeasonalForecast = {
+  months: {
+    month: string;
+    value: bigint;
+    /** The same month a year before, when there is one. */
+    lastYear: bigint | null;
+    /** trend: last year × trend; last_year: last year as it was; average: recent average. */
+    basis: "trend" | "last_year" | "average";
+  }[];
+  /**
+   * The last three months compared with the same three months a year earlier, in basis
+   * points (10500 = running 5% ahead of last year). Null when there's no year-earlier data.
+   */
+  trendBps: number | null;
+};
+
+/**
+ * A forecast that respects the seasons: each month = the same month last year, scaled by
+ * how the last three months compare with the same months a year earlier. Without that
+ * comparison it uses last year's month as it was; without last year's month, the average
+ * of the last three months. Months with nothing recorded (zero) count as no data.
+ * `history` is monthly values, oldest first; `targets` are the months to forecast.
+ */
+export function seasonalForecast(history: readonly MonthValue[], targets: readonly string[]): SeasonalForecast {
+  const byMonth = new Map(history.filter((h) => h.value !== 0n).map((h) => [h.month, h.value]));
+  const recent = history.filter((h) => h.value !== 0n).slice(-3);
+  if (recent.length === 0) return { months: [], trendBps: null };
+
+  const yearAgo = recent.map((r) => byMonth.get(shiftMonth(r.month, -12)));
+  const recentSum = recent.reduce((s, r) => s + r.value, 0n);
+  const yearAgoSum = yearAgo.reduce<bigint>((s, v) => s + (v ?? 0n), 0n);
+  const trendBps = recent.length === 3 && yearAgo.every((v) => v !== undefined) && yearAgoSum > 0n
+    ? Number(divRound(recentSum * 10_000n, yearAgoSum))
+    : null;
+  const average = divRound(recentSum, BigInt(recent.length));
+
+  return {
+    trendBps,
+    months: targets.map((month) => {
+      const lastYear = byMonth.get(shiftMonth(month, -12)) ?? null;
+      if (lastYear === null) return { month, value: average, lastYear, basis: "average" as const };
+      if (trendBps === null) return { month, value: lastYear, lastYear, basis: "last_year" as const };
+      return { month, value: divRound(lastYear * BigInt(trendBps), 10_000n), lastYear, basis: "trend" as const };
+    }),
+  };
+}
+
 // ─── What if ─────────────────────────────────────────────────────────────────
 
 export type WhatIfChanges = {

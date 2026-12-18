@@ -22,8 +22,9 @@ import {
   costBreakdown,
   formatBps,
   ratioBps,
+  seasonalForecast,
+  shiftMonth,
   shopRatios,
-  trailingAverageForecast,
   whatIf,
   type CostBreakdown,
 } from "./calculators";
@@ -339,27 +340,45 @@ const runway: Tool = {
 const forecast: Tool = {
   name: "sales_forecast",
   title: "Sales forecast",
-  description: "A simple forecast of the next three months' sales, next to the same months last year.",
+  description: "Forecasts the next three months' sales from the same months last year, adjusted for how this year is going.",
   examples: ["forecast sales", "what will sales be next month"],
   params: [],
   async run({ scope, today }) {
     const fmt = money$(scope);
-    // The last whole month and the twelve before it, so last year's months are there too.
+    // The last whole month and the 14 before it: enough to compare the last three months
+    // with the same months a year earlier.
     const end = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), 0)).toISOString().slice(0, 10);
-    const months = await monthlyTotals(scope, end, 15);
-    const recent = months.slice(-3).map((m) => m.netSales);
-    if (recent.every((s) => s === 0n)) return { title: "Sales forecast", answer: "There are no sales in the last three months to forecast from.", figures: [], method: "", sources: [] };
-    const ahead = trailingAverageForecast(recent, 3, 3);
+    const history = (await monthlyTotals(scope, end, 15)).map((m) => ({ month: m.month, value: m.netSales }));
+    const next = [0, 1, 2].map((k) => shiftMonth(end.slice(0, 7), k + 1));
+    const f = seasonalForecast(history, next);
+    if (f.months.length === 0) return { title: "Sales forecast", answer: "There are no sales recorded yet to forecast from.", figures: [], method: "", sources: [] };
+
     const label = (m: string) => new Date(`${m}-01T00:00:00Z`).toLocaleDateString("en-US", { month: "long", year: "numeric", timeZone: "UTC" });
-    const next = [1, 2, 3].map((k) => new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth() + k - 1, 1)).toISOString().slice(0, 7));
-    const lastYear = (m: string) => months.find((x) => x.month === `${Number(m.slice(0, 4)) - 1}${m.slice(4)}`)?.netSales;
-    const notes = ["This simple average ignores seasons. Where last year's figure is shown, it is usually the better guide for a seasonal business."];
+    const plFor = (m: string) => ({ label: `Profit & loss, ${label(m)}`, href: `/reports?entity=${scope.key}&from=${m}-01&to=${monthRange(m)!.lastDay.toISOString().slice(0, 10)}` });
+    const trend = f.trendBps === null ? null : f.trendBps - 10_000;
+    const basisText = { trend: "last year, adjusted", last_year: "same as last year", average: "recent average" } as const;
+    const first = f.months[0];
+    const answer =
+      first.basis === "average"
+        ? `There's no ${label(first.month).split(" ")[0]} from last year to go by, so this uses the average of the last three months: about ${fmt(first.value)} a month.`
+        : `${label(first.month)} should bring in about ${fmt(first.value)}` +
+          (trend === null
+            ? `, the same as last year (there isn't a year-earlier period yet to tell whether sales are up or down).`
+            : `: last year's ${fmt(first.lastYear!)}, ${trend >= 0 ? "up" : "down"} ${formatBps(Math.abs(trend))} because the last three months ran ${trend >= 0 ? "ahead of" : "behind"} the same months a year earlier.`);
+    const notes: string[] = [];
+    if (f.months.some((m) => m.basis === "average")) notes.push("Where last year's month is missing, the average of the last three months is used; for a seasonal business that can be far off.");
+    if (trend === null && f.months.some((m) => m.basis !== "average")) notes.push("Once there are 15 months of history, the forecast will also adjust for whether this year is running ahead of or behind last year.");
+
     return {
       title: "Sales forecast, next three months",
-      answer: `Based on the average of the last three months, sales would be about ${fmt(ahead[0])} a month.${lastYear(next[0]) ? ` For comparison, ${label(next[0]).split(" ")[0]} last year had ${fmt(lastYear(next[0])!)}.` : ""}`,
-      figures: next.map((m, i) => ({ label: label(m), value: `${fmt(ahead[i])}${lastYear(m) ? `  (last year: ${fmt(lastYear(m)!)})` : ""}` })),
-      method: "Each coming month = the average net sales of the last three whole months.",
-      sources: months.slice(-3).map((m) => ({ label: `Profit & loss, ${label(m.month)}`, href: `/reports?entity=${scope.key}&from=${m.month}-01&to=${monthRange(m.month)!.lastDay.toISOString().slice(0, 10)}` })),
+      answer,
+      figures: [
+        ...f.months.map((m) => ({ label: label(m.month), value: `${fmt(m.value)} (${basisText[m.basis]})` })),
+        ...(trend === null ? [] : [{ label: "Last 3 months vs a year earlier", value: `${trend >= 0 ? "+" : ""}${formatBps(trend)}`, tone: trend >= 0 ? ("good" as const) : ("bad" as const) }]),
+      ],
+      method:
+        "Each coming month = the same month last year × (the last three months' sales ÷ the same three months a year earlier). Without that comparison, last year's month is used as it was; without last year's month, the average of the last three months.",
+      sources: f.months.filter((m) => m.lastYear !== null).map((m) => plFor(shiftMonth(m.month, -12))),
       notes,
     };
   },

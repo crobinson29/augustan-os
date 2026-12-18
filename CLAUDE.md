@@ -97,7 +97,7 @@ investigating.)
 
 ## Status: what's built and what's missing
 
-_Checked 2026-12-18: 134 tests passing._
+_Checked 2026-12-18: 139 tests passing._
 
 ### 1. Dashboard: mostly built
 
@@ -157,8 +157,9 @@ Missing:
       Try them on the **Calculators** page (`/tools`); results show with
       `ToolResultCard` ([src/components/tool-result.tsx](src/components/tool-result.tsx)),
       which the chat should reuse.
-- [ ] Seasonal sales forecast (same month last year × recent trend): the trailing average
-      overstates winter sales; the tool shows last year's figure and says so for now.
+- [x] Seasonal sales forecast (`seasonalForecast`): same month last year × the last three
+      months vs a year earlier; last year as it was when there's no year-earlier data (the
+      demo's case); the recent average only when last year's month is missing.
 - [ ] Budgets and budget vs actual (M5 in the plan)
 
 ### 4. Sample company data: a full year built
@@ -191,7 +192,7 @@ pilot's real Toast and QuickBooks files.
 2. ~~12 months of sample data (part 4).~~ Done.
 3. ~~Dashboard ratio tiles and date range (part 1).~~ Done.
 4. ~~Tools list, Calculators page and the free command-mode chat.~~ Done.
-5. Next candidates: seasonal sales forecast; chat history and follow-up questions.
+5. ~~Seasonal sales forecast.~~ Done. Next: chat history and follow-up questions.
 6. Optional AI mode, only after the user approves the cost.
 
 ## Known out-of-date docs (fix when touching them)
