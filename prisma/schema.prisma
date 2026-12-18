@@ -151,6 +151,7 @@ model Entity {
 
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   locations    Location[]
+  accounts     LedgerAccount[]
 
   @@unique([organizationId, name])
   @@map("entities")
@@ -172,6 +173,60 @@ model Location {
 
   @@unique([entityId, name])
   @@map("locations")
+}
+
+// ─── Chart of accounts ──────────────────────────────────────────────────────
+
+/// The five kinds of account in double-entry bookkeeping.
+enum AccountType {
+  ASSET
+  LIABILITY
+  EQUITY
+  INCOME
+  EXPENSE
+}
+
+/// Finer grouping inside a type, used to lay out reports (e.g. gross profit =
+/// REVENUE - CONTRA_REVENUE - COST_OF_SALES). Each group belongs to exactly one type;
+/// see src/modules/finance/accounts.ts.
+enum AccountGroup {
+  CURRENT_ASSET
+  FIXED_ASSET
+  OTHER_ASSET
+  CURRENT_LIABILITY
+  LONG_TERM_LIABILITY
+  EQUITY
+  REVENUE
+  CONTRA_REVENUE
+  OTHER_INCOME
+  COST_OF_SALES
+  OPERATING_EXPENSE
+  OTHER_EXPENSE
+}
+
+/// One "bucket" in a company's books, e.g. "1010 Operating bank account" or "6200 Rent".
+/// (Called LedgerAccount because "Account" is the sign-in table above.)
+model LedgerAccount {
+  id          String       @id @default(uuid(7)) @db.Uuid
+  entityId    String       @map("entity_id") @db.Uuid
+  /// Number used to sort and match accounts across companies, e.g. "1010".
+  code        String
+  name        String
+  type        AccountType
+  group       AccountGroup
+  description String?
+  /// Needed by ATLAS itself (e.g. retained earnings); cannot be archived.
+  isSystem    Boolean      @default(false) @map("is_system")
+  /// Archived accounts are hidden from forms but kept, with their history.
+  archivedAt  DateTime?    @map("archived_at")
+  createdAt   DateTime     @default(now()) @map("created_at")
+  updatedAt   DateTime     @updatedAt @map("updated_at")
+
+  entity Entity @relation(fields: [entityId], references: [id], onDelete: Cascade)
+
+  @@unique([entityId, code])
+  @@index([entityId, type])
+  @@map("ledger_accounts")
 }
 
 // ─── Audit trail ────────────────────────────────────────────────────────────

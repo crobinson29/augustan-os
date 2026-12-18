@@ -83,9 +83,13 @@ Each milestone ends with something you can open and use.
 - [x] Money helper with automated tests proving exact math (`src/lib/money.ts`)
 
 ### M1: Chart of accounts
-- [ ] Accounts grouped into Assets, Liabilities, Equity, Income, Expenses
-- [ ] Sensible default list created for each new entity
-- [ ] Add, rename and archive accounts; account codes shared across entities
+- [x] Accounts grouped into Assets, Liabilities, Equity, Income, Expenses, plus report
+      groups (current assets, cost of goods sold, operating expenses…)
+- [x] Default list created for each new entity: "General business" or
+      "Food & beverage franchise" (royalties, brand fund, gift cards, card deposits)
+- [x] Add, edit, archive and restore accounts (admins and owners), all audited;
+      codes follow one numbering scheme across entities (1 assets … 5–7 expenses)
+- [ ] Refuse changing an account's type once it has transactions (with M2)
 
 ### M2: Transactions
 - [ ] Simple "money in / money out / transfer" form

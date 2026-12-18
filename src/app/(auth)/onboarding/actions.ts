@@ -5,6 +5,8 @@ import { redirect } from "next/navigation";
 import { recordAudit } from "@/lib/audit";
 import { db } from "@/lib/db";
 import { minorDigits } from "@/lib/money";
+import { isChartTemplateId } from "@/modules/finance/chart-templates";
+import { createDefaultChart } from "@/modules/finance/default-chart";
 import { requireUser } from "@/lib/session";
 
 export type OnboardingState = { error?: string };
@@ -23,6 +25,7 @@ export async function createOrganization(
   const organizationName = String(form.get("organizationName") ?? "").trim();
   const companyName = String(form.get("companyName") ?? "").trim() || organizationName;
   const currency = String(form.get("currency") ?? "USD").trim().toUpperCase();
+  const chartTemplate = String(form.get("chartTemplate") ?? "general");
   const locations = [
     ...new Set(
       String(form.get("locations") ?? "")
@@ -42,6 +45,9 @@ export async function createOrganization(
     minorDigits(currency);
   } catch {
     return { error: "Choose a valid currency." };
+  }
+  if (!isChartTemplateId(chartTemplate)) {
+    return { error: "Choose a type of business." };
   }
   if (locations.length > MAX_LOCATIONS || locations.some((l) => l.length > 100)) {
     return { error: `Add up to ${MAX_LOCATIONS} locations, each 100 characters or fewer.` };
@@ -74,9 +80,15 @@ export async function createOrganization(
       const location = await tx.location.create({ data: { entityId: entity.id, name } });
       await audit("Location", location.id, location);
     }
+    await createDefaultChart(tx, {
+      organizationId: org.id,
+      entityId: entity.id,
+      templateId: chartTemplate,
+      actorId: user.id,
+    });
   });
 
-  redirect("/settings");
+  redirect("/accounts");
 }
 
 /** "Sunny Scoops Group" → "sunny-scoops-group-x7k2qa" (unique, URL-friendly). */

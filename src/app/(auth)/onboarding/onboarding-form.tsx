@@ -2,6 +2,7 @@
 
 import { useActionState } from "react";
 import { Field, FormError, SubmitButton, inputClass } from "@/components/form";
+import { chartTemplates } from "@/modules/finance/chart-templates";
 import { createOrganization, type OnboardingState } from "./actions";
 
 const currencies = ["USD", "CAD", "EUR", "GBP", "AUD", "MXN", "JPY"];
@@ -20,6 +21,18 @@ export function OnboardingForm() {
       </Field>
       <Field label="Company (legal entity) name" hint="Leave empty to use the organization name.">
         <input name="companyName" maxLength={100} className={inputClass} />
+      </Field>
+      <Field
+        label="Type of business"
+        hint="Picks a starting list of accounts. You can change any of them later."
+      >
+        <select name="chartTemplate" defaultValue="general" className={inputClass}>
+          {Object.values(chartTemplates).map((t) => (
+            <option key={t.id} value={t.id}>
+              {t.name}
+            </option>
+          ))}
+        </select>
       </Field>
       <Field label="Currency">
         <select name="currency" defaultValue="USD" className={inputClass}>

@@ -10,6 +10,7 @@ import { PrismaPg } from "@prisma/adapter-pg";
 import { hashPassword } from "better-auth/crypto";
 import { PrismaClient } from "../src/generated/prisma/client";
 import { recordAudit } from "../src/lib/audit";
+import { createDefaultChart } from "../src/modules/finance/default-chart";
 
 const db = new PrismaClient({
   adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL! }),
@@ -45,6 +46,28 @@ async function ensureDemoLogin() {
 async function main() {
   await createDemoOrganization();
   await ensureDemoLogin();
+  await ensureDemoChart();
+}
+
+/** Gives demo companies that have no accounts yet the food franchise chart. */
+async function ensureDemoChart() {
+  const org = await db.organization.findUnique({
+    where: { slug: DEMO_SLUG },
+    include: { entities: { include: { _count: { select: { accounts: true } } } } },
+  });
+  if (!org) return;
+  for (const entity of org.entities) {
+    if (entity._count.accounts > 0) continue;
+    const count = await db.$transaction((tx) =>
+      createDefaultChart(tx, {
+        organizationId: org.id,
+        entityId: entity.id,
+        templateId: "food-franchise",
+        actorId: null,
+      }),
+    );
+    console.log(`Added ${count} accounts to ${entity.name}.`);
+  }
 }
 
 async function createDemoOrganization() {
