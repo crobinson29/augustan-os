@@ -142,8 +142,9 @@ describe("questions it can't answer", () => {
     expect(ask("   ")).toMatchObject({ help: expect.any(String) });
   });
 
-  test("two shops at once is refused politely", () => {
-    expect(ask("compare labor at Lakeside and Mall")).toMatchObject({ help: expect.stringContaining("one shop at a time") });
+  test("tools that need one shop say so when two are named", () => {
+    expect(ask("break-even for Lakeside and the Mall")).toMatchObject({ help: expect.stringContaining("one shop at a time") });
+    expect(ask("what if prices go up 5% at Downtown and Riverside")).toMatchObject({ help: expect.stringContaining("one shop at a time") });
   });
 
   test("a period that isn't real is explained", () => {
@@ -198,5 +199,56 @@ describe("budget questions", () => {
 
   test("an example budget question is offered", () => {
     expect(exampleQuestions.some((q) => /budget/i.test(q))).toBe(true);
+  });
+});
+
+describe("comparing shops", () => {
+  test("two or more shops named means a comparison", () => {
+    expect(ask("compare labor at Lakeside and Mall")).toEqual({
+      tool: "compare_shops",
+      input: { shops: "S4, S3" },
+      understood: "Compare shops · Lakeside, Mall · last month (no period given)",
+    });
+    expect(ask("Lakeside vs Downtown in July")).toMatchObject({ tool: "compare_shops", input: { shops: "S4, S1", period: "2026-07-01 to 2026-07-31" } });
+    expect(ask("how did S1, S2 and S3 do this year")).toMatchObject({ tool: "compare_shops", input: { shops: "S1, S2, S3" } });
+    expect(ask("Lakeside and the Mall against budget in August")).toMatchObject({ tool: "compare_shops", input: { shops: "S4, S3" } });
+  });
+
+  test('"compare" without names, or with one, compares every shop', () => {
+    expect(ask("compare all shops this year")).toEqual({
+      tool: "compare_shops",
+      input: { period: "2026-01-01 to 2026-12-18" },
+      understood: "Compare shops · All shops · 2026-01-01 to 2026-12-18",
+    });
+    expect(ask("shop by shop profit in Q3")).toMatchObject({ tool: "compare_shops", input: { period: "2026-07-01 to 2026-09-30" } });
+    expect(ask("compare Lakeside")).toMatchObject({ tool: "compare_shops", input: {} });
+  });
+
+  test("follow-ups keep the same shops, or switch to one shop", () => {
+    const first = ask("compare Lakeside and the Mall in July");
+    if (!("tool" in first)) throw new Error("not understood");
+    expect(interpretCommand("and in August?", shops, today, first)).toEqual({
+      tool: "compare_shops",
+      input: { period: "2026-08-01 to 2026-08-31", shops: "S4, S3" },
+      understood: "Follow-up: Compare shops · Lakeside, Mall · August 2026",
+    });
+    expect(interpretCommand("what about Riverside?", shops, today, first)).toEqual({
+      tool: "profit_and_loss",
+      input: { period: "2026-07-01 to 2026-07-31", shop: "S2" },
+      understood: "Follow-up: Profit & loss · Riverside · July 2026",
+    });
+    expect(interpretCommand("and Downtown and Riverside?", shops, today, first)).toMatchObject({ tool: "compare_shops", input: { shops: "S1, S2" } });
+    // "Compare …" is a new question, not a follow-up, even right after a comparison.
+    expect(interpretCommand("compare all shops in July", shops, today, first)).toEqual({
+      tool: "compare_shops",
+      input: { period: "2026-07-01 to 2026-07-31" },
+      understood: "Compare shops · All shops · July 2026",
+    });
+  });
+
+  test("describeToolCall names the shops being compared", () => {
+    expect(describeToolCall("compare_shops", { shops: "lakeside, mall", period: "July 2026" }, shops, today)).toBe("Compare shops · Lakeside, Mall · July 2026");
+    expect(describeToolCall("compare_shops", {}, shops, today)).toBe("Compare shops · All shops · last month (no period given)");
+    expect(describeToolCall("compare_shops", { shops: "Nowhere, Mall" }, shops, today)).toContain('"Nowhere, Mall"');
   });
 });

@@ -44,7 +44,8 @@ import {
 import { checkFees } from "./fee-check";
 import { formatRate, monthRange } from "./franchise-fees";
 import { accountTotals, cashOnDate, loadScope, monthlyTotals, type ReportScope } from "./report-data";
-import { isInputError, parsePercentChange, parsePeriod, parseShop, type Period, type ShopOption } from "./tool-inputs";
+import { compareShops, type CompareRowKey } from "./shop-compare";
+import { isInputError, parsePercentChange, parsePeriod, parseShop, parseShops, type Period, type ShopOption } from "./tool-inputs";
 
 // ─── Shapes ─────────────────────────────────────────────────────────────────
 
@@ -62,9 +63,16 @@ export type ToolResult = {
   sources: ToolLink[];
   /** Things to keep in mind (e.g. a forecast that ignores seasons). */
   notes?: string[];
+  /** A side-by-side table, e.g. one column per shop when comparing shops. */
+  table?: ToolTable;
 };
 
-export type ToolParamName = "period" | "shop" | "price" | "volume" | "cost" | "fixed";
+export type ToolTable = {
+  columns: string[];
+  rows: { label: string; cells: { value: string; href?: string; tone?: "good" | "bad" }[] }[];
+};
+
+export type ToolParamName = "period" | "shop" | "shops" | "price" | "volume" | "cost" | "fixed";
 export type ToolParam = { name: ToolParamName; label: string; placeholder: string };
 export type ToolInfo = { name: ToolName; title: string; description: string; examples: string[]; params: ToolParam[] };
 export type ToolInput = Partial<Record<ToolParamName, string>> & { entity?: string };
@@ -75,6 +83,7 @@ type Tool = ToolInfo & { run(ctx: Context, input: ToolInput): Promise<ToolResult
 const param = {
   period: { name: "period", label: "Period", placeholder: "last month, July 2026, Q3, last 3 months…" },
   shop: { name: "shop", label: "Shop", placeholder: "all shops, or e.g. Lakeside / S4" },
+  shops: { name: "shops", label: "Shops to compare", placeholder: "all shops, or e.g. Lakeside, Mall" },
   price: { name: "price", label: "Price change", placeholder: "e.g. +5%" },
   volume: { name: "volume", label: "Customers / volume change", placeholder: "e.g. -10%" },
   cost: { name: "cost", label: "Food & packaging cost change", placeholder: "e.g. +8%" },
@@ -520,9 +529,78 @@ const budgetTool: Tool = {
   },
 };
 
+const compareTool: Tool = {
+  name: "compare_shops",
+  title: "Compare shops",
+  description: "Two or more shops side by side for a period: sales, profit, margin, food cost, labor, franchise fees and profit against budget.",
+  examples: ["compare Lakeside and the Mall in July", "Downtown vs Riverside labor last month", "compare all shops this year"],
+  params: [param.period, param.shops],
+  async run({ scope, today }, input) {
+    const period = readPeriod(input, today);
+    if (isInputError(period)) return period;
+    if (!scope.locations || scope.locations.length < 2) {
+      return { error: "Comparing shops needs one company with at least two shops: choose a company first." };
+    }
+    const chosen = parseShops(input.shops ?? "", scope.locations);
+    if (isInputError(chosen)) return chosen;
+    const fmt = money$(scope);
+
+    // Budget: the same period, stopping at the end of last month if it runs into the
+    // unfinished current month (as the budget tool does).
+    const bp = completedPeriod(period.from, period.to, today.toISOString().slice(0, 10));
+    const [totals, budgetLines, budgetActual] = await Promise.all([
+      periodTotals(scope, period, null),
+      budgetAmountsFor({ entityIds: scope.entityIds, from: bp.from, to: bp.to }),
+      bp.cut
+        ? accountTotals({ scope, from: bp.from, to: bp.to, columns: "location", incomeAndExpenseOnly: true })
+        : Promise.resolve(null),
+    ]);
+    const shops = chosen.map((shop) => {
+      const own = totals.filter((t) => t.column === shop.id);
+      const lines = budgetLines.filter((b) => b.locationId === shop.id);
+      const report = budgetVsActual(budgetForPeriod(lines, bp.from, bp.to), (budgetActual ?? totals).filter((t) => t.column === shop.id));
+      return { name: shop.name, costs: costBreakdown(own), budget: report.hasBudget ? report.netProfit : null };
+    });
+    const { answer, table } = compareShops(shops, period.label, fmt);
+
+    // Links: profit to the P&L, food and labor to each shop's transactions.
+    const ledgerCode: Partial<Record<CompareRowKey, string>> = { food: "5000", labor: "6000", fees: "6100" };
+    const budgetHref = (shop: ShopOption) => `/reports/budget?${new URLSearchParams({ entity: scope.key, from: bp.from, to: bp.to, shop: shop.id })}`;
+    const linked = {
+      columns: table.columns,
+      rows: table.rows.map((row) => ({
+        label: row.key === "budget" && bp.cut ? `${row.label} (to ${bp.to})` : row.label,
+        cells: row.cells.map((cell, i) => {
+          const shop = chosen[i];
+          const href =
+            row.key === "budget"
+              ? budgetHref(shop)
+              : ledgerCode[row.key]
+                ? ledgerHref({ scope: scope.key, code: ledgerCode[row.key]!, from: period.from, to: period.to, location: shop.id })
+                : undefined;
+          return { ...cell, ...(href && cell.value !== "–" ? { href } : {}) };
+        }),
+      })),
+    };
+    return {
+      title: `Compare shops: ${chosen.map((c) => c.name).join(", ")}, ${period.label}`,
+      answer,
+      figures: [],
+      table: linked,
+      method:
+        "Each shop's own income and costs for the period, as in the profit & loss by shop. Ratios are each cost divided by that shop's net sales. Whole-company costs (insurance, software, loan interest) belong to no shop, so they are left out of every column. Red marks the shop that stands out: the highest cost ratio when it is at least a point above the lowest, or franchise fees 0.1 points below the others (a fee may be missing).",
+      sources: [plLink(scope, period)],
+      notes: [
+        "Whole-company costs are not in any shop's column, so the shops' profits add up to more than the company's.",
+        bp.cut && table.rows.some((r) => r.key === "budget") ? `The budget row stops at ${bp.to}, because the current month isn't finished yet.` : undefined,
+      ].filter((n): n is string => Boolean(n)),
+    };
+  },
+};
+
 // ─── The list ───────────────────────────────────────────────────────────────
 
-const tools = [profitAndLoss, costRatios, breakEven, whatIfTool, runway, forecast, franchiseFees, budgetTool];
+const tools = [profitAndLoss, costRatios, breakEven, whatIfTool, runway, forecast, franchiseFees, budgetTool, compareTool];
 export type ToolName =
   | "profit_and_loss"
   | "cost_ratios"
@@ -531,7 +609,8 @@ export type ToolName =
   | "cash_runway"
   | "sales_forecast"
   | "franchise_fees"
-  | "budget_vs_actual";
+  | "budget_vs_actual"
+  | "compare_shops";
 
 /** What each tool does and takes, without the code: safe to show on any page. */
 export const toolList: ToolInfo[] = tools.map(({ name, title, description, examples, params }) => ({ name, title, description, examples, params }));

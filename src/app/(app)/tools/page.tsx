@@ -19,7 +19,7 @@ export default function ToolsPage({ searchParams }: PageProps<"/tools">) {
   );
 }
 
-const paramNames: ToolParamName[] = ["period", "shop", "price", "volume", "cost", "fixed"];
+const paramNames: ToolParamName[] = ["period", "shop", "shops", "price", "volume", "cost", "fixed"];
 
 async function ToolsView({ searchParams }: { searchParams: PageProps<"/tools">["searchParams"] }) {
   const params = await searchParams;

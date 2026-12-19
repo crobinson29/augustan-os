@@ -61,6 +61,7 @@ const paramHelp: Record<ToolParamName, string> = {
   period:
     'The time period in plain words, e.g. "last month", "July 2026", "Q3 2026", "last 3 months", "this year" or "2026-07-01 to 2026-07-31". Leave out for last month.',
   shop: 'One shop by name or code, e.g. "Lakeside" or "S4". Leave out for all shops together.',
+  shops: 'Two or more shops to compare, by name or code, separated by commas, e.g. "Lakeside, Mall". Leave out to compare every shop.',
   price: 'Change in prices as a percentage, e.g. "+5%".',
   volume: 'Change in the number of customers (sales volume) as a percentage, e.g. "-10%".',
   cost: 'Change in food and packaging costs as a percentage, e.g. "+8%".',
@@ -86,10 +87,10 @@ export function aiSystemPrompt(orgName: string, shops: readonly ShopOption[]): s
     `You are ATLAS, the financial assistant in ATLAS OS for ${orgName}. Its shops: ${shopList}.`,
     "Answer questions about this business's books by calling the tools. Rules:",
     "- Every number in your answer must come from a tool result in this conversation. Don't estimate, guess or work out new figures yourself.",
-    "- Call as many tools as you need, for example once per shop to compare two shops.",
+    "- Call as many tools as you need. To compare shops, use compare_shops.",
     "- Say which period and shop each number is for.",
     "- You can only read. You can't record, change or delete anything; if asked to, say a person has to do that in the app.",
-    "- If no tool fits, say briefly what you can answer instead (profit, cost ratios, break-even, what-ifs, cash runway, sales forecast, franchise fees, budget vs actual).",
+    "- If no tool fits, say briefly what you can answer instead (profit, cost ratios, break-even, what-ifs, cash runway, sales forecast, franchise fees, budget vs actual, comparing shops).",
     "- Write for a small business owner: plain English, one to four sentences, no tables or headings.",
   ].join("\n");
 }
@@ -125,6 +126,9 @@ export function toolResultText(result: ToolResult | { error: string }): string {
     figures: result.figures.map((f) => `${f.label}: ${f.value}`),
     method: result.method,
     notes: result.notes ?? [],
+    ...(result.table
+      ? { table: result.table.rows.map((r) => `${r.label}: ${r.cells.map((c, i) => `${result.table!.columns[i]} ${c.value}`).join(", ")}`) }
+      : {}),
   });
 }
 

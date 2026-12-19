@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { isInputError, parsePercentChange, parsePeriod, parseShop } from "@/modules/finance/tool-inputs";
+import { isInputError, parsePercentChange, parsePeriod, parseShop, parseShops } from "@/modules/finance/tool-inputs";
 
 const today = new Date(Date.UTC(2026, 11, 18)); // Friday, Dec 18, 2026
 const period = (text: string, on = today) => parsePeriod(text, on);
@@ -103,5 +103,37 @@ describe("reading percentage changes", () => {
     expect(isInputError(parsePercentChange("5.555%"))).toBe(true);
     expect(isInputError(parsePercentChange("-150%"))).toBe(true);
     expect(isInputError(parsePercentChange("2000%"))).toBe(true);
+  });
+});
+
+describe("finding shops to compare", () => {
+  const shops = [
+    { id: "1", name: "Downtown", code: "S1" },
+    { id: "2", name: "Riverside", code: "S2" },
+    { id: "3", name: "Mall", code: "S3" },
+    { id: "4", name: "Lakeside", code: "S4" },
+  ];
+  const codes = (text: string) => {
+    const found = parseShops(text, shops);
+    return isInputError(found) ? found : found.map((s) => s.code);
+  };
+
+  test("empty or 'all' means every shop", () => {
+    expect(codes("")).toEqual(["S1", "S2", "S3", "S4"]);
+    expect(codes("all shops")).toEqual(["S1", "S2", "S3", "S4"]);
+  });
+
+  test("names and codes, split by commas, 'and', 'vs' or 'with'", () => {
+    expect(codes("Lakeside, Mall")).toEqual(["S4", "S3"]);
+    expect(codes("lakeside and the mall")).toEqual(["S4", "S3"]);
+    expect(codes("S1 vs. S2")).toEqual(["S1", "S2"]);
+    expect(codes("Downtown with Riverside & Lakeside")).toEqual(["S1", "S2", "S4"]);
+    expect(codes("Mall; mall, S3, Lakeside")).toEqual(["S3", "S4"]);
+  });
+
+  test("needs two different shops, and refuses unknown names", () => {
+    expect(codes("Lakeside")).toMatchObject({ error: expect.stringContaining("at least two shops") });
+    expect(codes("Mall, S3")).toMatchObject({ error: expect.stringContaining("at least two shops") });
+    expect(isInputError(parseShops("Lakeside, Nowhere", shops))).toBe(true);
   });
 });

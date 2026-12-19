@@ -32,6 +32,51 @@ export function ToolResultCard({ result }: { result: ToolResult }) {
         </dl>
       ) : null}
 
+      {result.table ? (
+        <div className="mt-4 overflow-x-auto">
+          <table className="w-full min-w-max text-sm tabular-nums">
+            <thead className="text-xs text-zinc-500">
+              <tr>
+                <th className="py-1 pr-4 text-left font-medium">
+                  <span className="sr-only">Figure</span>
+                </th>
+                {result.table.columns.map((c) => (
+                  <th key={c} scope="col" className="py-1 pl-4 text-right font-medium">
+                    {c}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {result.table.rows.map((row) => (
+                <tr key={row.label} className="border-t border-zinc-100 dark:border-zinc-900">
+                  <th scope="row" className="py-1 pr-4 text-left font-normal text-zinc-500">
+                    {row.label}
+                  </th>
+                  {row.cells.map((cell, i) => (
+                    <td
+                      key={i}
+                      className={`py-1 pl-4 text-right ${
+                        cell.tone === "bad" ? "text-red-700 dark:text-red-400" : cell.tone === "good" ? "text-green-700 dark:text-green-400" : ""
+                      }`}
+                    >
+                      {cell.href ? (
+                        <Link href={cell.href} className="underline-offset-2 hover:underline" title="See the transactions behind this">
+                          {cell.value}
+                        </Link>
+                      ) : (
+                        cell.value
+                      )}
+                      {cell.tone ? <span className="sr-only">{cell.tone === "bad" ? " (stands out: worse)" : " (better)"}</span> : null}
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : null}
+
       {result.notes && result.notes.length > 0 ? (
         <ul className="mt-4 list-disc pl-5 text-xs text-amber-800 dark:text-amber-300">
           {result.notes.map((n) => (

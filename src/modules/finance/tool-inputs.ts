@@ -150,6 +150,26 @@ export function parseShop<T extends ShopOption>(input: string, shops: readonly T
 }
 
 /**
+ * Reads a list of shops: "Lakeside, Mall", "S1 and S4", "Downtown vs Riverside". Empty,
+ * "all" or "all shops" means every shop. Each name is read like parseShop; the same shop
+ * twice counts once. At least two shops are needed to compare.
+ */
+export function parseShops<T extends ShopOption>(input: string, shops: readonly T[]): T[] | InputError {
+  const text = input.trim();
+  if (text === "" || /^(?:all|all shops|every shop|each shop)$/i.test(text)) return [...shops];
+  const parts = text.split(/\s*(?:,|;|&|\band\b|\bvs\.?|\bversus\b|\bwith\b)\s*/i).filter((p) => p.trim() !== "");
+  const found: T[] = [];
+  for (const part of parts) {
+    const shop = parseShop(part, shops);
+    if (shop === null) return [...shops];
+    if (isInputError(shop)) return shop;
+    if (!found.includes(shop)) found.push(shop);
+  }
+  if (found.length < 2) return { error: "Name at least two shops to compare, e.g. \"Lakeside, Mall\", or leave it empty for all shops." };
+  return found;
+}
+
+/**
  * Reads a percentage change into basis points: "+5%" → 500, "-10" → -1000, "2.5%" → 250.
  * Empty means no change (0). Changes below -100% or above +1000% are refused.
  */

@@ -9,7 +9,7 @@
  * Pure functions (no database), tested in tests/command.test.ts.
  */
 import { formatBps } from "./calculators";
-import { isInputError, parsePeriod, parseShop, type ShopOption } from "./tool-inputs";
+import { isInputError, parsePeriod, parseShop, parseShops, type ShopOption } from "./tool-inputs";
 import type { ToolInput, ToolName } from "./tools";
 
 export type Command = {
@@ -29,7 +29,12 @@ const toolTitles: Record<ToolName, string> = {
   sales_forecast: "Sales forecast",
   franchise_fees: "Franchise fee check",
   budget_vs_actual: "Budget vs actual",
+  compare_shops: "Compare shops",
 };
+
+/** Tools that look at one shop or all shops together, so they can't compare named shops. */
+const oneShopTools: ToolName[] = ["what_if", "break_even", "cash_runway", "sales_forecast", "franchise_fees"];
+const compareWords = /\bcompar(?:e|ed|ing|ison)\b|\bside by side\b|\bshop by shop\b|\beach shop\b|\bevery shop\b/;
 
 /** Example questions, one or two per tool, shown when a question isn't understood. */
 export const exampleQuestions = [
@@ -43,6 +48,7 @@ export const exampleQuestions = [
   "How long will our cash last?",
   "Forecast sales",
   "Are we over budget on labor this year?",
+  "Compare Lakeside and the Mall in July",
 ];
 
 // Which tool a question is about, checked in this order (the first match wins), so that
@@ -89,12 +95,21 @@ function findPeriod(text: string, today: Date) {
 
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-/** Finds the shops named in the question, by full name or code ("Lakeside", "S4"). */
+/**
+ * Finds the shops named in the question, by full name or code ("Lakeside", "S4"), in the
+ * order the question names them.
+ */
 function findShops<T extends ShopOption>(text: string, shops: readonly T[]): T[] {
-  return shops.filter((s) => {
+  const firstMention = (s: T) => {
     const names = [s.name, s.code].filter((n): n is string => Boolean(n));
-    return names.some((n) => new RegExp(`\\b${escape(n.toLowerCase())}\\b`).test(text));
-  });
+    const spots = names.map((n) => text.search(new RegExp(`\\b${escape(n.toLowerCase())}\\b`))).filter((i) => i >= 0);
+    return spots.length > 0 ? Math.min(...spots) : -1;
+  };
+  return shops
+    .map((s) => ({ s, at: firstMention(s) }))
+    .filter((x) => x.at >= 0)
+    .sort((a, b) => a.at - b.at)
+    .map((x) => x.s);
 }
 
 type Change = "price" | "volume" | "cost" | "fixed";
@@ -143,24 +158,32 @@ export function interpretCommand<T extends ShopOption>(
   const period = findPeriod(text, today);
   if (isInputError(period)) return { help: period.error };
   const named = findShops(text, shops);
-  if (named.length > 1) {
-    return { help: `That names ${named.map((s) => s.name).join(" and ")}. I can look at one shop at a time, or all shops together: try asking about each one.` };
+  // Two or more shops named, or "compare", means a side-by-side comparison.
+  const comparing = named.length > 1 || compareWords.test(text);
+  if (comparing && ownTool && oneShopTools.includes(ownTool)) {
+    return { help: `${toolTitles[ownTool]} looks at one shop at a time, or all shops together: try asking about each shop on its own.` };
   }
   const allShops = /\ball (?:the )?shops\b|\boverall\b|\bwhole business\b|\beverywhere\b/.test(text);
   const changes = findChanges(text);
-  const saysSomething = Boolean(period) || named.length > 0 || allShops || Object.keys(changes).length > 0;
+  const saysSomething = Boolean(period) || named.length > 0 || allShops || comparing || Object.keys(changes).length > 0;
 
   // A follow-up ("and in August?", "what about the Mall?", "and labor?") reuses whatever
   // it leaves out from the previous question.
   const followUpWords = /^(?:and|what about|how about|same(?: for)?|also|now|ok|okay|then)\b/.test(text);
-  const followUp = previous && (followUpWords || (!ownTool && saysSomething)) ? previous : undefined;
-  const tool = ownTool ?? followUp?.tool;
+  // "Compare …" asks for a tool of its own, so it starts a new question.
+  const asksForTool = Boolean(ownTool) || compareWords.test(text);
+  const followUp = previous && (followUpWords || (!asksForTool && saysSomething)) ? previous : undefined;
+  let tool = ownTool ?? followUp?.tool;
+  if (comparing) tool = "compare_shops";
+  // After a comparison, naming one shop ("what about Riverside?") looks at that shop alone.
+  else if (tool === "compare_shops" && named.length === 1) tool = "profit_and_loss";
   if (!tool) return { help: `I didn't recognise "${question.trim()}". I can answer questions like these:` };
 
   const input: ToolInput = {};
   if (followUp) {
     if (followUp.input.period) input.period = followUp.input.period;
     if (followUp.input.shop) input.shop = followUp.input.shop;
+    if (tool === "compare_shops" && followUp.tool === "compare_shops" && followUp.input.shops) input.shops = followUp.input.shops;
     // What-if changes carry over only to another what-if question.
     if (tool === "what_if" && followUp.tool === "what_if") {
       for (const key of ["price", "volume", "cost", "fixed"] as const) if (followUp.input[key]) input[key] = followUp.input[key];
@@ -174,7 +197,11 @@ export function interpretCommand<T extends ShopOption>(
   }
 
   if (period) input.period = `${period.from} to ${period.to}`;
-  if (tool === "franchise_fees") delete input.shop;
+  if (tool === "compare_shops") {
+    delete input.shop;
+    if (named.length > 1) input.shops = named.map((s) => s.code ?? s.name).join(", ");
+    else if (allShops || compareWords.test(text)) delete input.shops; // every shop
+  } else if (tool === "franchise_fees") delete input.shop;
   else if (named.length === 1) input.shop = named[0].code ?? named[0].name;
   else if (allShops) delete input.shop;
 
@@ -198,7 +225,10 @@ const changeKeys = ["price", "volume", "cost", "fixed"] as const;
 export function describeToolCall(tool: ToolName, input: ToolInput, shops: readonly ShopOption[], today: Date): string {
   const parts: string[] = [toolTitles[tool]];
   if (tool === "cash_runway" || tool === "sales_forecast") return parts[0];
-  if (tool !== "franchise_fees") {
+  if (tool === "compare_shops") {
+    const list = parseShops(input.shops ?? "", shops);
+    parts.push(isInputError(list) ? `"${input.shops}"` : list.length === shops.length ? "All shops" : list.map((s) => s.name).join(", "));
+  } else if (tool !== "franchise_fees") {
     const shop = input.shop ? parseShop(input.shop, shops) : null;
     parts.push(shop && !isInputError(shop) ? shop.name : input.shop?.trim() ? `"${input.shop}"` : "All shops");
   }

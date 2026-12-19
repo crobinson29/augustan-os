@@ -97,7 +97,7 @@ made every test file fail with "reading 'config'". Keep it off.)
 
 ## Status: what's built and what's missing
 
-_Checked 2026-12-18: 268 tests passing._
+_Checked 2026-12-18: 282 tests passing._
 
 ### 1. Dashboard: mostly built
 
@@ -129,8 +129,12 @@ Missing:
       "Understood as: …", the answer card, and a "Change the details" link to the
       calculator. Unknown questions get example questions, never a guess. Costs $0.
 - [x] Follow-ups: "and in August?", "what about the Mall?", "all shops" reuse the last
-      question's tool, period and shop (shown as "Follow-up: …"). Still missing: comparing
-      two shops in one question.
+      question's tool, period and shop (shown as "Follow-up: …").
+- [x] Comparing shops: two or more shops named ("Lakeside vs the Mall in July"), or words
+      like "compare", "side by side", "each shop", pick `compare_shops` (shops kept in the
+      order asked; none named means all). "and in August?" keeps the shops; "what about
+      Riverside?" goes back to that one shop. Tools that need one shop (break-even, what-if,
+      runway, forecast, franchise fees) say so instead of guessing.
 - [x] **AI mode, optional, paid** (approved by the user 2026-12-18, with Haiku). The Claude
       API has **no free tier**. [ai-chat.ts](src/modules/finance/ai-chat.ts) is the pure
       part (settings, tool definitions, the tool-use loop; tests in `tests/ai-chat.test.ts`
@@ -163,9 +167,12 @@ Missing:
       labor %, prime cost %, franchise fees %, net margin, break-even sales, average per
       day, percent change, cash runway, trailing-average forecast, what-if. Percentages
       are basis points (show with `formatRate`); "can't work it out" is `null`.
-- [x] [tools.ts](src/modules/finance/tools.ts): eight named tools (profit_and_loss,
+- [x] [tools.ts](src/modules/finance/tools.ts): nine named tools (profit_and_loss,
       cost_ratios, break_even, what_if, cash_runway, sales_forecast, franchise_fees,
-      budget_vs_actual).
+      budget_vs_actual, compare_shops). `compare_shops` returns a table (`ToolResult.table`,
+      one column per shop, the shop that stands out in red) built by `compareShops` in
+      [shop-compare.ts](src/modules/finance/shop-compare.ts) (tests in
+      `tests/shop-compare.test.ts`); its "shops" input is read by `parseShops`.
       `runTool(name, input)` checks access (`requireMember`) first; each result has an
       answer, figures, method, source links and notes. Inputs are typed text read by
       [tool-inputs.ts](src/modules/finance/tool-inputs.ts) (periods like "last month",
@@ -242,7 +249,8 @@ PDFs come from our own small writer ([src/lib/pdf.ts](src/lib/pdf.ts)), no packa
    current month stops at the end of last month (`completedPeriod`), and costs of at least
    1% of budgeted sales with nothing recorded are pointed out (`nothingRecorded`).
 9. ~~Dashboard budget tiles.~~ Done.
-10. Next free work: comparing shops in command mode. Known quirk: the dashboard's "vs the
+10. ~~Comparing shops in command mode.~~ Done (`compare_shops`).
+11. Next free work: to be chosen with the user. Known quirk: the dashboard's "vs the
     days before" compares a long period (e.g. "2026 so far") with the same number of days
     before it, which can be mostly empty in the demo (e.g. ▲ 1953%).
 
