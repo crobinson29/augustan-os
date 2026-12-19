@@ -2,6 +2,9 @@ import { describe, expect, test } from "vitest";
 import type { AccountGroup, AccountType } from "@/generated/prisma/enums";
 import {
   budgetForPeriod,
+  budgetText,
+  roundToDollar,
+  spreadTotal,
   budgetVsActual,
   daysInMonth,
   monthsInPeriod,
@@ -279,5 +282,56 @@ describe("parseBudgetInput", () => {
 
   test.each(["abc", "1.234", "12-5", "1.2.3", "5%"])("%j is refused", (input) => {
     expect(parseBudgetInput(input)).toEqual({ error: expect.stringContaining("is not an amount") });
+  });
+});
+
+describe("grid helpers", () => {
+  test("budgetText shows whole dollars without cents", () => {
+    expect(budgetText(1200_00n)).toBe("1200");
+    expect(budgetText(1200_50n)).toBe("1200.50");
+    expect(budgetText(5n)).toBe("0.05");
+    expect(budgetText(-50_00n)).toBe("-50");
+    expect(budgetText(0n)).toBe("");
+  });
+
+  test("budgetText and parseBudgetInput agree", () => {
+    for (const cents of [1n, 99n, 100n, 123_456_78n, -7_05n]) {
+      expect(parseBudgetInput(budgetText(cents))).toBe(cents);
+    }
+  });
+
+  test("roundToDollar", () => {
+    expect(roundToDollar(1249_49n)).toBe(1249_00n);
+    expect(roundToDollar(1249_50n)).toBe(1250_00n);
+    expect(roundToDollar(-1249_50n)).toBe(-1250_00n);
+  });
+
+  const zeros = Array.from({ length: 12 }, () => 0n);
+  const sum = (xs: bigint[]) => xs.reduce((s, x) => s + x, 0n);
+
+  test("spreadTotal follows what is already typed", () => {
+    const typed = [...zeros];
+    typed[6] = 300_00n;
+    typed[7] = 100_00n;
+    const months = spreadTotal(800_00n, typed, Array.from({ length: 12 }, () => 1n));
+    expect(months[6]).toBe(600_00n);
+    expect(months[7]).toBe(200_00n);
+    expect(sum(months)).toBe(800_00n);
+  });
+
+  test("spreadTotal falls back to last year, then equal months", () => {
+    const lastYear = [...zeros];
+    lastYear[0] = 1n;
+    lastYear[6] = 4n;
+    expect(spreadTotal(500_00n, zeros, lastYear)[6]).toBe(400_00n);
+    expect(spreadTotal(1200_00n, zeros)).toEqual(Array.from({ length: 12 }, () => 100_00n));
+  });
+
+  test("whole-dollar totals stay in whole dollars; totals with cents spread by cents", () => {
+    const dollars = spreadTotal(1000_00n, zeros);
+    expect(dollars.every((m) => m % 100n === 0n)).toBe(true);
+    expect(sum(dollars)).toBe(1000_00n);
+    const cents = spreadTotal(1000_01n, zeros);
+    expect(sum(cents)).toBe(1000_01n);
   });
 });

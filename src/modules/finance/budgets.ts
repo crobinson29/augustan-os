@@ -233,3 +233,29 @@ export function parseBudgetInput(input: string): bigint | { error: string } {
   const cents = BigInt(match[1]) * 100n + BigInt((match[2] ?? "").padEnd(2, "0") || "0");
   return negative ? -cents : cents;
 }
+
+/** Cents as text for a budget cell: 120000n → "1200", 120050n → "1200.50", 0n → "". */
+export function budgetText(cents: bigint): string {
+  if (cents === 0n) return "";
+  const sign = cents < 0n ? "-" : "";
+  const size = cents < 0n ? -cents : cents;
+  const dollars = size / 100n;
+  const rest = size % 100n;
+  return rest === 0n ? `${sign}${dollars}` : `${sign}${dollars}.${String(rest).padStart(2, "0")}`;
+}
+
+/** Rounded to the nearest whole dollar (halves away from zero): 1249_50n → 1250_00n. */
+export function roundToDollar(cents: bigint): bigint {
+  return divRound(cents, 100n) * 100n;
+}
+
+/**
+ * A yearly total typed for one account, spread over its months. Follows the shape of
+ * what is already typed in the months; if they are empty, last year's months; if those
+ * are empty too, equal months. A total in whole dollars is spread in whole dollars.
+ */
+export function spreadTotal(total: bigint, typed: readonly bigint[], lastYear?: readonly bigint[]): bigint[] {
+  const weights = typed.some((v) => v !== 0n) ? typed : lastYear && lastYear.some((v) => v !== 0n) ? lastYear : undefined;
+  if (total % 100n === 0n) return spreadYearly(total / 100n, weights).map((d) => d * 100n);
+  return spreadYearly(total, weights);
+}

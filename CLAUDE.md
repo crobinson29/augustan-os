@@ -97,7 +97,7 @@ made every test file fail with "reading 'config'". Keep it off.)
 
 ## Status: what's built and what's missing
 
-_Checked 2026-12-18: 232 tests passing._
+_Checked 2026-12-18: 238 tests passing._
 
 ### 1. Dashboard: mostly built
 
@@ -174,7 +174,13 @@ Missing:
       `budget_lines` (one budget per company per calendar year; amounts per account, shop
       and month, in P&L direction) and pure calculations in
       [budgets.ts](src/modules/finance/budgets.ts) (tests in `tests/budgets.test.ts`).
-      Still to build: budget entry screen, budget vs actual report tab, demo 2026 budget.
+      Budget entry screen `/reports/budget/edit` (admins and owners): company, year and
+      shop (or "Whole company"); a grid of accounts × months; "Fill from last year ±%"
+      (whole dollars), a yearly total typed in the Year column is spread over the months,
+      paste from a spreadsheet. Saving goes through `saveBudget`
+      ([budget-data.ts](src/modules/finance/budget-data.ts)), audited per changed account.
+      Still to build: budget vs actual report tab (and a link to the edit screen), demo
+      2026 budget.
 
 ### 4. Sample company data: a full year built
 
