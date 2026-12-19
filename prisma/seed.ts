@@ -18,6 +18,7 @@ import { buildDemoBudget, buildDemoYear, DEMO_BUDGET_YEAR, DEMO_FIRST_DAY, DEMO_
 import { buildDemoStaff, DEMO_EMPLOYER_ADDRESS, DEMO_WORK_STATE, demoPayRuns, demoTimesheet } from "./demo-staff";
 import { defaultPayrollSettings } from "../src/modules/payroll/employees";
 import { createPayRun, recalculatePayRun, runSettings } from "../src/modules/payroll/pay-run-data";
+import { approvePayRunInBooks } from "../src/modules/payroll/payroll-posting";
 import { periodEndFor } from "../src/modules/payroll/pay-runs";
 
 const db = new PrismaClient({
@@ -464,7 +465,7 @@ async function ensureDemoPayroll() {
   console.log(`Added ${staff.length} demo employees.`);
 }
 
-/** Two November pay runs: the first approved, the second a draft with hours and tips typed in. */
+/** Two December pay runs: the first approved (and in the books), the second a draft with hours and tips typed in. */
 async function ensureDemoPayRuns() {
   const entity = await db.entity.findFirst({ where: { organization: { slug: DEMO_SLUG } } });
   if (!entity) return;
@@ -493,7 +494,10 @@ async function ensureDemoPayRuns() {
       );
       const done = await recalculatePayRun(tx, id, settings, inputs);
       if ("error" in done) throw new Error(done.error);
-      if (r.approve) await tx.payRun.update({ where: { id }, data: { status: "APPROVED", approvedAt: new Date(`${r.payDate}T12:00:00Z`) } });
+      if (r.approve) {
+        const approved = await approvePayRunInBooks(tx, { organizationId: entity.organizationId, runId: id, actorId: null, source: "SEED" });
+        if ("error" in approved) throw new Error(approved.error);
+      }
       await recordAudit(tx, {
         organizationId: entity.organizationId,
         actorId: null,
@@ -504,5 +508,5 @@ async function ensureDemoPayRuns() {
       });
     });
   }
-  console.log(`Added ${demoPayRuns.length} demo pay runs (November 2026).`);
+  console.log(`Added ${demoPayRuns.length} demo pay runs (December 2026; the first is in the books).`);
 }

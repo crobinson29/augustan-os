@@ -148,7 +148,7 @@ export async function reverseEntry(
     allowOpening?: boolean;
     /** Year-end closes are only undone by reopening the year. */
     allowClose?: boolean;
-    /** Invoice, bill and payment entries are only undone from the invoice or bill. */
+    /** Invoice, bill and payment entries are only undone from the invoice or bill; payroll entries by voiding the pay run. */
     allowDocument?: boolean;
     /** The reversal is part of an edit (see correctEntry): said in its description. */
     forCorrection?: boolean;
@@ -168,6 +168,9 @@ export async function reverseEntry(
   }
   if ((original.kind === "INVOICE" || original.kind === "BILL" || original.kind === "PAYMENT") && !input.allowDocument) {
     throw new PostingError("Change this from its invoice or bill (void it, or undo the payment).");
+  }
+  if (original.kind === "PAYROLL" && !input.allowDocument) {
+    throw new PostingError("This records a pay run. To undo it, void the pay run (Payroll → Pay runs).");
   }
   if (original.reversedBy) throw new PostingError("This entry has already been reversed.");
   // A reversal can't be dated before the entry it cancels.

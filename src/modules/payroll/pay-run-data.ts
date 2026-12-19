@@ -144,6 +144,8 @@ export async function recalculatePayRun(
         employerMedicare: check.employer.medicare,
         employerFuta: check.employer.futa,
         employerStateUnemployment: check.employer.stateUnemployment,
+        uncollectedSocialSecurity: check.uncollectedSocialSecurity,
+        uncollectedMedicare: check.uncollectedMedicare,
         // A line with nothing to pay has nothing to warn about.
         warnings: current.regularHours + current.overtimeHours === 0 && current.cardTips + current.cashTips === 0n ? [] : check.warnings,
       },

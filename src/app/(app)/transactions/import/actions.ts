@@ -17,7 +17,7 @@ import {
 } from "@/modules/finance/toast-summary";
 import type { Prisma } from "@/generated/prisma/client";
 import { parseCsv } from "@/lib/csv";
-import { matchLocation, parseBankFile, type BankRow } from "@/modules/finance/imports";
+import { matchLocation, parseBankFile, suggestWithPayroll, type BankRow } from "@/modules/finance/imports";
 import {
   detectPos,
   posAccounts,
@@ -173,6 +173,8 @@ export async function previewBankImport(_prev: ImportState, form: FormData): Pro
 
   const done = await existingRefs(entity.id, parsed.rows.map((r) => bankRef(bankAccount.id, r)));
   const byCode = new Map(entity.accounts.map((a) => [a.code, a.id]));
+  // Once pay runs are recorded, a payroll service's withdrawal pays 2300 Payroll liabilities.
+  const payRunsRecorded = (await db.payRun.count({ where: { entityId: entity.id, journalEntryId: { not: null } } })) > 0;
   let balanceCheck: ImportState["balanceCheck"];
   if (parsed.balance) {
     const end = new Date(parseEntryDate(parsed.balance.date)!.getTime() + 86_400_000);
@@ -193,7 +195,7 @@ export async function previewBankImport(_prev: ImportState, form: FormData): Pro
       date: r.date,
       description: r.description,
       amount: r.amount.toString(),
-      suggestedAccountId: (r.suggestedCode && byCode.get(r.suggestedCode)) || "",
+      suggestedAccountId: ((code) => (code && byCode.get(code)) || "")(payRunsRecorded ? suggestWithPayroll(r.description, r.amount, true) : r.suggestedCode),
       alreadyImported: done.has(bankRef(bankAccount.id, r)),
     })),
   };

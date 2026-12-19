@@ -231,7 +231,7 @@ export function DraftActions({ runId, blocked }: { runId: string; blocked: strin
         )}
       </div>
       <p className="text-xs text-muted">
-        {blocked ?? "Approving saves the last calculation and fixes every amount. Save your latest changes first."}
+        {blocked ?? "Approving saves the last calculation, fixes every amount and records the run in the books. Save your latest changes first."}
       </p>
       <Status state={state} />
       <FormError message={delState.error} />

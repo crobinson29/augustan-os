@@ -12,7 +12,7 @@ import { formatInvoiceNumber, kindWords } from "@/modules/operations/invoices";
 import { reverseEntryAction } from "../actions";
 
 /** Entries changed from their own page (opening balances, year-end close, invoices), not reversed here. */
-const lockedKinds: string[] = ["REVERSAL", "OPENING_BALANCE", "YEAR_END_CLOSE", "INVOICE", "BILL", "PAYMENT"];
+const lockedKinds: string[] = ["REVERSAL", "OPENING_BALANCE", "YEAR_END_CLOSE", "INVOICE", "BILL", "PAYMENT", "PAYROLL"];
 
 const kindLabels = {
   MONEY_IN: "Money in",
@@ -25,6 +25,7 @@ const kindLabels = {
   INVOICE: "Invoice",
   BILL: "Bill",
   PAYMENT: "Payment",
+  PAYROLL: "Payroll",
 } as const;
 
 const sourceLabels = {
@@ -79,6 +80,8 @@ async function EntryDetail({
       voidOf: { select: { id: true, kind: true, number: true } },
       payment: { select: { invoice: { select: { id: true, kind: true, number: true } } } },
       paymentUndo: { select: { invoice: { select: { id: true, kind: true, number: true } } } },
+      payRun: { select: { id: true, periodStart: true, periodEnd: true } },
+      payRunVoid: { select: { id: true, periodStart: true, periodEnd: true } },
     },
   });
   if (!entry) notFound();
@@ -186,6 +189,17 @@ async function EntryDetail({
                   {kindWords[document.kind].title} {formatInvoiceNumber(document.kind, document.number)}
                 </Link>{" "}
                 <span className="text-zinc-500">(change it there)</span>
+              </dd>
+            </>
+          ) : null}
+          {entry.payRun ?? entry.payRunVoid ? (
+            <>
+              <dt className="text-zinc-500">From</dt>
+              <dd>
+                <Link href={`/payroll/runs/${(entry.payRun ?? entry.payRunVoid)!.id}`} className="underline">
+                  Pay run {toDateInput((entry.payRun ?? entry.payRunVoid)!.periodStart)} to {toDateInput((entry.payRun ?? entry.payRunVoid)!.periodEnd)}
+                </Link>{" "}
+                <span className="text-zinc-500">{entry.payRun ? "(void the pay run to undo it)" : "(voided)"}</span>
               </dd>
             </>
           ) : null}

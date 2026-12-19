@@ -5,6 +5,7 @@ import { PageHeader } from "@/components/page-header";
 import { db } from "@/lib/db";
 import { requireMember } from "@/lib/session";
 import { hoursText, isEmptyLine, runTotals, splitWarnings, weeksIn, whyNotApprovable } from "@/modules/payroll/pay-runs";
+import { formatEntryNumber } from "@/modules/finance/journal";
 import { dayText, posTipsByShop } from "@/modules/payroll/payroll-data";
 import { amountText, canSeePayroll, longDate, PayrollNotAllowed, perHour, statusBadge, statusLabel, usd } from "../../shared";
 import { DraftActions, PayRunGrid, VoidRun, type GridShop } from "../run-forms";
@@ -26,6 +27,8 @@ async function PayRunView({ params }: { params: PageProps<"/payroll/runs/[id]">[
   const run = await db.payRun.findFirst({
     where: { id, entity: { organizationId: organization.id } },
     include: {
+      journalEntry: { select: { id: true, number: true } },
+      voidEntry: { select: { id: true, number: true } },
       lines: {
         include: {
           employee: { select: { id: true, firstName: true, lastName: true, jobTitle: true } },
@@ -116,7 +119,17 @@ async function PayRunView({ params }: { params: PageProps<"/payroll/runs/[id]">[
           </Link>
           <span className={statusBadge[run.status]}>{statusLabel[run.status]}</span>
           {run.status === "APPROVED" && run.approvedAt ? (
-            <span className="text-sm text-muted">approved {run.approvedAt.toISOString().slice(0, 10)}</span>
+            <span className="text-sm text-muted">
+              approved {run.approvedAt.toISOString().slice(0, 10)}
+              {run.journalEntry ? (
+                <>
+                  {" "}· in the books as{" "}
+                  <Link href={`/transactions/${run.journalEntry.id}`} className="text-accent hover:underline">
+                    {formatEntryNumber(run.journalEntry.number)}
+                  </Link>
+                </>
+              ) : null}
+            </span>
           ) : null}
           {run.status === "VOID" ? <span className="text-sm text-muted">Voided: {run.voidReason}</span> : null}
           {totals.people > 0 ? (
@@ -193,13 +206,36 @@ async function PayRunView({ params }: { params: PageProps<"/payroll/runs/[id]">[
           ) : run.status === "APPROVED" ? (
             <div className="flex flex-col gap-3">
               <p className="text-sm text-muted">
-                Approved: these amounts are fixed. Pay stubs, the journal entry and the tax export are the next steps
-                being built. Pay staff through your payroll service for now.
+                Approved: these amounts are fixed.{" "}
+                {run.journalEntry ? (
+                  <>
+                    Recorded in the books as{" "}
+                    <Link href={`/transactions/${run.journalEntry.id}`} className="text-accent hover:underline">
+                      {formatEntryNumber(run.journalEntry.number)}
+                    </Link>{" "}
+                    (wages, card tips paid out and payroll taxes; what&apos;s owed stays in 2300 Payroll liabilities until your
+                    payroll service pays it).
+                  </>
+                ) : (
+                  "Not recorded in the books (approved before payroll entries were added)."
+                )}{" "}
+                Pay staff through your payroll service.
               </p>
               <VoidRun runId={run.id} />
             </div>
           ) : (
-            <p className="text-sm text-muted">This pay run was voided. It stays here for the record.</p>
+            <p className="text-sm text-muted">
+              This pay run was voided. It stays here for the record.
+              {run.voidEntry ? (
+                <>
+                  {" "}Its entry was reversed by{" "}
+                  <Link href={`/transactions/${run.voidEntry.id}`} className="text-accent hover:underline">
+                    {formatEntryNumber(run.voidEntry.number)}
+                  </Link>
+                  .
+                </>
+              ) : null}
+            </p>
           )}
         </section>
       </div>

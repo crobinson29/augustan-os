@@ -148,17 +148,21 @@ export function buildDemoStaff(shopCodes: readonly string[]): DemoEmployee[] {
   return out;
 }
 
-/** The demo's two November 2026 pay runs (every two weeks, Sunday to Saturday). */
+/**
+ * The demo's two December 2026 pay runs (every two weeks, Sunday to Saturday): the first
+ * approved and recorded in the books, the second a draft. They start after the demo books'
+ * own payroll entries (which end on Nov 30), so no wages are counted twice.
+ */
 export const demoPayRuns = [
-  { start: "2026-11-01", payDate: "2026-11-20", approve: true, seed: 1 },
-  { start: "2026-11-15", payDate: "2026-12-04", approve: false, seed: 2 },
+  { start: "2026-11-29", payDate: "2026-12-18", approve: true, seed: 1 },
+  { start: "2026-12-13", payDate: "2026-12-31", approve: false, seed: 2 },
 ] as const;
 
 export type DemoTimesheet = { weekHours: [number, number]; cardTips: bigint; cashTips: bigint };
 
 /**
  * Made-up hours and tips for one person in one demo pay run (hours in hundredths). November
- * is slow, so crew work short shifts; managers work 40–44 hours a week (some overtime).
+ * and December are slow, so crew work short shifts; managers work 40–44 hours a week (some overtime).
  * Tips are about $1.10 an hour on cards and $0.35 in cash.
  */
 export function demoTimesheet(e: { jobTitle: string }, personIndex: number, seed: number): DemoTimesheet {

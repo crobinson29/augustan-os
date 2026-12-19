@@ -242,12 +242,14 @@ export function parseBankFile(
  * Simple word rules that guess the category for a bank line. The person always sees
  * the guess and can change it before anything is recorded.
  */
+/** Payroll services' withdrawals (Gusto, ADP, Paychex…). */
+const PAYROLL_SERVICE_WORDS = /gusto|adp|paychex|payroll/i;
 const rules: { pattern: RegExp; code: string; when?: "in" | "out" }[] = [
   { pattern: /\btoast\b|\bsquare\b|\bclover\b/i, code: "1100", when: "in" }, // POS payouts clear "deposits in transit"
   { pattern: /cash deposit|branch deposit|atm deposit/i, code: "1000", when: "in" },
   { pattern: /sysco|us ?foods|gordon food|restaurant depot|dairy/i, code: "5000" },
   { pattern: /webstaurant|packaging|paper goods|cups/i, code: "5100" },
-  { pattern: /gusto|adp|paychex|payroll/i, code: "6000" },
+  { pattern: PAYROLL_SERVICE_WORDS, code: "6000" },
   { pattern: /royalt|marketing fund|brand fund|franchis/i, code: "2500", when: "out" },
   { pattern: /\brent\b|lease|property mgmt|landlord/i, code: "6200" },
   { pattern: /\bcam\b|common area/i, code: "6210" },
@@ -264,6 +266,16 @@ export function suggestCategory(description: string, amount: bigint): string | n
   const direction = amount > 0n ? "in" : "out";
   const rule = rules.find((r) => r.pattern.test(description) && (!r.when || r.when === direction));
   return rule?.code ?? null;
+}
+
+/**
+ * The guess for a bank line once Augustan records pay runs: a payroll service's withdrawal
+ * pays what the pay runs left owing in 2300 Payroll liabilities, so guessing 6000 Wages
+ * would count the wages twice.
+ */
+export function suggestWithPayroll(description: string, amount: bigint, payRunsRecorded: boolean): string | null {
+  if (payRunsRecorded && amount < 0n && PAYROLL_SERVICE_WORDS.test(description)) return "2300";
+  return suggestCategory(description, amount);
 }
 
 /** Matches a file's location text to a shop by name or code (case ignored). */

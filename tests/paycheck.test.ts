@@ -126,8 +126,20 @@ describe("calculatePaycheck", () => {
     expect(calculatePaycheck({ ...base, workState: "MS", hourlyRate: 725n }, rates).warnings.some((w) => /minimum wage/.test(w))).toBe(false);
     expect(calculatePaycheck({ ...base, workState: "MS", hourlyRate: 700n }, rates).warnings[0]).toMatch(/below the Mississippi minimum wage of \$7.25/);
     const tipsOnly = calculatePaycheck({ ...base, regularHours: 100, cardTips: 0n, cashTips: 300_000n }, rates);
+    // One hour ($15.00) of wages can't cover the taxes on $3,000 of cash tips.
     expect(tipsOnly.netPay).toBe(0n);
-    expect(tipsOnly.warnings[0]).toMatch(/Taxes are more than this check/);
+    expect(tipsOnly.totalWithheld).toBe(tipsOnly.regularPay);
+    expect(tipsOnly.socialSecurity + tipsOnly.uncollectedSocialSecurity).toBe(18_693n); // 6.2% of $3,015.00
+    expect(tipsOnly.federalIncomeTax).toBe(0n);
+    expect(tipsOnly.incomeTaxNotWithheld).toBeGreaterThan(0n);
+    expect(tipsOnly.employer.socialSecurity).toBe(18_693n); // the employer's match is never cut
+    expect(tipsOnly.warnings.some((w) => /too small to withhold all the taxes/.test(w))).toBe(true);
+  });
+
+  test("withholding that fits is unchanged and leaves nothing uncollected", () => {
+    const p = calculatePaycheck(base, rates);
+    expect([p.uncollectedSocialSecurity, p.uncollectedMedicare, p.incomeTaxNotWithheld]).toEqual([0n, 0n, 0n]);
+    expect(p.netPay).toBe(p.regularPay + p.overtimePay + p.cardTips - p.totalWithheld);
   });
 
   test("the employer's own unemployment rate is used when given", () => {

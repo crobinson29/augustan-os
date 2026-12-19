@@ -70,6 +70,14 @@ export type Paycheck = {
   stateTaxIsEstimate: boolean;
   /** Everything withheld from the employee. */
   totalWithheld: bigint;
+  /**
+   * Social Security and Medicare that couldn't be withheld because the pay was too small
+   * (usually tips): reported on the W-2 (box 12, codes A and B); the employee pays it.
+   */
+  uncollectedSocialSecurity: bigint;
+  uncollectedMedicare: bigint;
+  /** Income tax that couldn't be withheld for the same reason (not owed by the employer). */
+  incomeTaxNotWithheld: bigint;
   /** What the paycheck (direct deposit) is for. */
   netPay: bigint;
   /** Card tips handed out from the day's cash instead (CASH_DEPOSIT), else 0. */
@@ -187,16 +195,31 @@ export function calculatePaycheck(input: PaycheckInput, rates: YearRates): Paych
   if (stateTax.estimate) {
     warnings.push(`${state.name} income tax is an estimate from the state's tax brackets: check it against ${state.name}'s withholding tables.`);
   }
-  const totalWithheld = federalIncomeTax + socialSecurity + medicare + stateTax.amount;
-
   // Cash tips are already in the employee's pocket, and card tips paid from the day's cash
   // are too: both are taxed, neither is paid again on the check.
   const cardTipsOnCheck = input.cardTipPayout === "PAYCHECK" ? input.cardTips : 0n;
-  let netPay = regularPay + overtimePay + cardTipsOnCheck - totalWithheld;
-  if (netPay < 0n) {
-    warnings.push("Taxes are more than this check (tips are taxed too). The employee owes the difference: talk to the payroll service or accountant.");
-    netPay = 0n;
+  // Withholding can't be more than the check. As IRS Publication 15 says for tips, Social
+  // Security and Medicare come first; income tax (state, then federal) is cut first.
+  let room = regularPay + overtimePay + cardTipsOnCheck;
+  const take = (wanted: bigint) => {
+    const got = wanted < room ? wanted : room > 0n ? room : 0n;
+    room -= got;
+    return got;
+  };
+  const ssWithheld = take(socialSecurity);
+  const medicareWithheld = take(medicare);
+  const federalWithheld = take(federalIncomeTax);
+  const stateWithheld = take(stateTax.amount);
+  const uncollectedSocialSecurity = socialSecurity - ssWithheld;
+  const uncollectedMedicare = medicare - medicareWithheld;
+  const incomeTaxNotWithheld = federalIncomeTax - federalWithheld + (stateTax.amount - stateWithheld);
+  if (uncollectedSocialSecurity + uncollectedMedicare + incomeTaxNotWithheld > 0n) {
+    warnings.push(
+      `The check is too small to withhold all the taxes (tips are taxed too): ${fmt(uncollectedSocialSecurity + uncollectedMedicare + incomeTaxNotWithheld)} couldn't be withheld. The employee pays it with their tax return; uncollected Social Security and Medicare go on the W-2.`,
+    );
   }
+  const totalWithheld = ssWithheld + medicareWithheld + federalWithheld + stateWithheld;
+  const netPay = regularPay + overtimePay + cardTipsOnCheck - totalWithheld;
 
   const employerSS = applyBps(ssWages, rates.socialSecurity.rateBps);
   const employerMedicare = applyBps(grossPay, rates.medicare.rateBps);
@@ -216,12 +239,15 @@ export function calculatePaycheck(input: PaycheckInput, rates: YearRates): Paych
     cashTips: input.cashTips,
     cardTipPayout: input.cardTipPayout,
     grossPay,
-    federalIncomeTax,
-    socialSecurity,
-    medicare,
-    stateIncomeTax: stateTax.amount,
+    federalIncomeTax: federalWithheld,
+    socialSecurity: ssWithheld,
+    medicare: medicareWithheld,
+    stateIncomeTax: stateWithheld,
     stateTaxIsEstimate: stateTax.estimate,
     totalWithheld,
+    uncollectedSocialSecurity,
+    uncollectedMedicare,
+    incomeTaxNotWithheld,
     netPay,
     cardTipsFromCash: input.cardTipPayout === "CASH_DEPOSIT" ? input.cardTips : 0n,
     employer: {

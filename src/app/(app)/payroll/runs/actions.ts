@@ -5,7 +5,9 @@ import { redirect } from "next/navigation";
 import { recordAudit } from "@/lib/audit";
 import { db } from "@/lib/db";
 import { requireRole } from "@/lib/session";
-import { readPeriod, readLine, shareByHours, weeksIn, whyNotApprovable, type LineInputs } from "@/modules/payroll/pay-runs";
+import { PostingError } from "@/modules/finance/post-entry";
+import { readPeriod, readLine, shareByHours, weeksIn, type LineInputs } from "@/modules/payroll/pay-runs";
+import { approvePayRunInBooks, voidPayRunInBooks } from "@/modules/payroll/payroll-posting";
 import { createPayRun, recalculatePayRun, runSettings } from "@/modules/payroll/pay-run-data";
 import { dayText, loadPayrollSettings, posTipsByShop } from "@/modules/payroll/payroll-data";
 
@@ -127,60 +129,46 @@ export async function savePayRun(_prev: RunFormState, form: FormData): Promise<R
   return { saved: message };
 }
 
-/** Recalculates one last time and freezes the run. */
+/** Recalculates one last time, freezes the run and records it in the books. */
 export async function approvePayRun(_prev: RunFormState, form: FormData): Promise<RunFormState> {
   const ctx = await requireRole("ADMIN");
   const run = await ownRun(ctx.organization.id, text(form, "runId"));
   if (!run) return { error: "Pay run not found." };
   const settings = await loadPayrollSettings(run.entityId);
-  const result = await db.$transaction(async (tx) => {
-    const done = await recalculatePayRun(tx, run.id, settings);
-    if ("error" in done) return done;
-    const lines = await tx.payRunLine.findMany({ where: { payRunId: run.id } });
-    const why = whyNotApprovable(run, lines);
-    if (why) return { error: why };
-    // Only a draft becomes approved, even if two people press Approve at once.
-    const changed = await tx.payRun.updateMany({
-      where: { id: run.id, status: "DRAFT" },
-      data: { status: "APPROVED", approvedById: ctx.user.id, approvedAt: new Date() },
+  try {
+    const result = await db.$transaction(async (tx) => {
+      const done = await recalculatePayRun(tx, run.id, settings);
+      if ("error" in done) return done;
+      const approved = await approvePayRunInBooks(tx, { organizationId: ctx.organization.id, runId: run.id, actorId: ctx.user.id });
+      // A refusal undoes the recalculation too.
+      if ("error" in approved) throw new PostingError(approved.error);
+      return approved;
     });
-    if (changed.count !== 1) return { error: "Someone else changed this pay run. Reload the page." };
-    await recordAudit(tx, {
-      organizationId: ctx.organization.id,
-      actorId: ctx.user.id,
-      action: "close",
-      objectType: "PayRun",
-      objectId: run.id,
-      after: { status: "APPROVED", gross: lines.reduce((s, l) => s + l.grossPay, 0n).toString() },
-    });
-    return { ok: true as const };
-  });
-  if ("error" in result) return { error: result.error };
+    if ("error" in result) return { error: result.error };
+  } catch (e) {
+    if (e instanceof PostingError) return { error: e.message };
+    throw e;
+  }
   refresh();
-  return { saved: "Approved. The amounts are now fixed." };
+  return { saved: "Approved and recorded in the books. The amounts are now fixed." };
 }
 
-/** Cancels an approved run. It stays on the list, marked void. */
+/** Cancels an approved run and reverses its entry. The run stays on the list, marked void. */
 export async function voidPayRun(_prev: RunFormState, form: FormData): Promise<RunFormState> {
   const ctx = await requireRole("ADMIN");
   const run = await ownRun(ctx.organization.id, text(form, "runId"));
   if (!run) return { error: "Pay run not found." };
-  if (run.status !== "APPROVED") return { error: "Only an approved pay run can be voided. A draft can be deleted." };
   const reason = text(form, "reason").trim();
   if (!reason) return { error: "Say why it's being voided." };
-  await db.$transaction(async (tx) => {
-    await tx.payRun.update({ where: { id: run.id }, data: { status: "VOID", voidedById: ctx.user.id, voidedAt: new Date(), voidReason: reason } });
-    await recordAudit(tx, {
-      organizationId: ctx.organization.id,
-      actorId: ctx.user.id,
-      action: "void",
-      objectType: "PayRun",
-      objectId: run.id,
-      after: { status: "VOID", reason },
-    });
-  });
+  try {
+    const result = await db.$transaction((tx) => voidPayRunInBooks(tx, { organizationId: ctx.organization.id, runId: run.id, actorId: ctx.user.id, reason }));
+    if ("error" in result) return { error: result.error };
+  } catch (e) {
+    if (e instanceof PostingError) return { error: e.message };
+    throw e;
+  }
   refresh();
-  return { saved: "Voided." };
+  return { saved: "Voided. Its entry in the books was reversed." };
 }
 
 /** Deletes a draft run (nothing in it was approved or recorded). */

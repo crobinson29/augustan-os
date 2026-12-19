@@ -116,7 +116,7 @@ Shared test code lives in `tests/support/`.)
 
 ## Status: what's built and what's missing
 
-_Checked 2026-12-19: 438 tests passing._
+_Checked 2026-12-19: 446 tests passing._
 
 ### 1. Dashboard: mostly built
 
@@ -416,9 +416,7 @@ PDFs come from our own small writer ([src/lib/pdf.ts](src/lib/pdf.ts)), no packa
     pay date whose year has no rates); `posTipsByShop` reads 2310 credits from daily POS imports.
     Pages `/payroll/runs` (start a run, list) and `/payroll/runs/[id]` (grid by shop: hours per week,
     card and cash tips; "Save and calculate"; "Share $X POS card tips by hours" when the POS import has
-    tips; Approve; Delete draft; Void with a reason). Demo: Nov 1–14 approved, Nov 15–28 draft
-    (`demoPayRuns`, `demoTimesheet` in demo-staff.ts); they are **not in the books** (the demo's
-    payroll entries come from demo-data.ts), so step 5 must not post the demo runs twice.
+    tips; Approve; Delete draft; Void with a reason). Demo runs: see step 5.
     **Step 4 done**: pay stubs as PDF from our own writer. [pay-stub.ts](src/modules/payroll/pay-stub.ts)
     (tests in `tests/pay-stub.test.ts`): `stubRows` (earnings with hours and rates, taxes withheld;
     rows with nothing this period or year left out), `stubNotes` (tips paid from cash, cash tips,
@@ -429,8 +427,24 @@ PDFs come from our own small writer ([src/lib/pdf.ts](src/lib/pdf.ts)), no packa
     admins and owners only. Links on the run page, each grid row ("Stub"), and a **Paychecks** list
     on the employee page. `PayrollSettings.employerAddress` (migration `employer_address`) prints
     on stubs; the demo uses "100 Demo Street" and "Demo Lane" home addresses, and no EIN.
-    **Step 5 next**: journal entries for approved runs (a check floored at $0 because taxes exceed
-    it needs handling), then 6 tax export. **2027 rates must be added before January pay runs.**
+    **Step 5 done**: approving a run posts one entry (kind `PAYROLL`, ref `payrun:<id>`, dated the
+    period's last day) in the same transaction; voiding reverses it (dated today, or the entry's date
+    if later). `PayRun.journalEntryId` / `voidEntryId` link them; the run page and the transaction
+    page link both ways. PAYROLL entries can't be edited or reversed from Transactions, only by voiding
+    the run. Lines from `payrollEntryLines` in [payroll-entry.ts](src/modules/payroll/payroll-entry.ts)
+    (tests in `tests/payroll-entry.test.ts`), per shop: Dr 6000 crew wages, Dr 6010 managers' wages
+    (job title contains "manager"; 6000 if the company has no 6010), Dr 6050 employer taxes, Dr 2310
+    card tips paid out (Cr 1000 too when tips come from the day's cash); no shop: Cr 2300 net pay,
+    taxes withheld and employer taxes. Cash tips staff kept aren't in the entry (only taxed).
+    [payroll-posting.ts](src/modules/payroll/payroll-posting.ts) creates 2300/2310/6000/6050 if missing
+    (audited). Once a run is recorded, the bank import guesses 2300 for payroll-service withdrawals
+    (`suggestWithPayroll` in imports.ts). **Taxes bigger than the check**: `calculatePaycheck` now
+    withholds at most the check (Social Security, then Medicare, then federal, then state); the rest is
+    `uncollectedSocialSecurity` / `uncollectedMedicare` (stored on the line, for W-2 box 12 A/B) and
+    `incomeTaxNotWithheld`, with a warning. Demo runs (`demoPayRuns`): Nov 29–Dec 12 approved and in
+    the books, Dec 13–26 draft; they start after demo-data.ts's payroll (ends Nov 30), so nothing is
+    counted twice. **Step 6 next**: tax export (deposits, 941, state withholding, unemployment, W-2
+    data). **2027 rates must be added before January pay runs.**
 
 ## Known out-of-date docs (fix when touching them)
 
