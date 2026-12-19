@@ -166,3 +166,37 @@ describe("describeToolCall", () => {
     expect(describeToolCall("what_if", { cost: "a lot" }, shops, today)).toContain('food costs "a lot"');
   });
 });
+
+describe("budget questions", () => {
+  test("budget words pick budget vs actual, even when labor or sales are named", () => {
+    expect(ask("Are we over budget on labor this year?")).toEqual({
+      tool: "budget_vs_actual",
+      input: { period: "2026-01-01 to 2026-12-18" },
+      understood: "Budget vs actual · All shops · 2026-01-01 to 2026-12-18",
+    });
+    expect(ask("Lakeside vs budget in July")).toMatchObject({ tool: "budget_vs_actual", input: { shop: "S4", period: "2026-07-01 to 2026-07-31" } });
+    expect(ask("how are sales against plan in August")).toMatchObject({ tool: "budget_vs_actual", input: { period: "2026-08-01 to 2026-08-31" } });
+    expect(ask("are we on track")).toMatchObject({ tool: "budget_vs_actual", understood: "Budget vs actual · All shops · last month (no period given)" });
+    expect(ask("did the Mall hit its targets in Q3")).toMatchObject({ tool: "budget_vs_actual", input: { shop: "S3" } });
+  });
+
+  test("questions without budget words still go where they did", () => {
+    expect(ask("labor at Lakeside in July")).toMatchObject({ tool: "cost_ratios" });
+    expect(ask("profit in July")).toMatchObject({ tool: "profit_and_loss" });
+    expect(ask("what if prices go up 5%")).toMatchObject({ tool: "what_if" });
+  });
+
+  test("follow-ups keep asking about the budget", () => {
+    const first = ask("are we on budget in July");
+    if (!("tool" in first)) throw new Error("not understood");
+    expect(interpretCommand("and Lakeside?", shops, today, first)).toEqual({
+      tool: "budget_vs_actual",
+      input: { period: "2026-07-01 to 2026-07-31", shop: "S4" },
+      understood: "Follow-up: Budget vs actual · Lakeside · July 2026",
+    });
+  });
+
+  test("an example budget question is offered", () => {
+    expect(exampleQuestions.some((q) => /budget/i.test(q))).toBe(true);
+  });
+});

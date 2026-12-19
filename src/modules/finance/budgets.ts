@@ -8,7 +8,7 @@
  * budget by days (10 days of a 31-day month = 10/31 of it).
  */
 import type { AccountGroup, AccountType } from "@/generated/prisma/enums";
-import { divRound, scaleBy, shiftMonth } from "./calculators";
+import { divRound, formatBps, isLaborCode, scaleBy, shiftMonth } from "./calculators";
 import { profitAndLoss, type AccountTotal, type ReportSection, type Subtotal } from "./reports";
 
 /** One account's budget for one month ("2026-07"). */
@@ -277,4 +277,93 @@ export function biggestMisses(report: BudgetReport, count = 3): (BudgetRow & { s
     .filter((r) => r.favorable === false)
     .sort((a, b) => (size(b.difference) > size(a.difference) ? 1 : size(b.difference) < size(a.difference) ? -1 : a.code.localeCompare(b.code)))
     .slice(0, count);
+}
+
+// ─── Saying it in words (the report page and Ask ATLAS share these) ───────────
+
+/** "+8.0%" / "-9.1%" / "" when there is no budget to compare with. */
+export function signedBps(bps: number | null): string {
+  return bps === null ? "" : `${bps > 0 ? "+" : ""}${formatBps(bps)}`;
+}
+
+/**
+ * How a miss reads, by kind of line: "$1,000.00 below budget" (sales), "$50.00 more
+ * than budgeted" (discounts), "$400.00 over budget" or "$400.00 with no budget" (costs).
+ */
+export function describeMiss(row: Pick<BudgetRow, "budget" | "difference"> & { sectionKey: string }, fmt: (cents: bigint) => string): string {
+  const size = fmt(row.difference < 0n ? -row.difference : row.difference);
+  if (row.sectionKey === "revenue" || row.sectionKey === "otherIncome") return `${size} below budget`;
+  if (row.sectionKey === "contra") return `${size} more than budgeted`;
+  return row.budget === 0n ? `${size} with no budget` : `${size} over budget`;
+}
+
+/** Labor (accounts 6000–6099) and food & packaging (cost of sales) against budget. */
+export function keyCosts(report: BudgetReport): { labor: Variance; food: Variance } {
+  let budget = 0n;
+  let actual = 0n;
+  for (const r of report.operatingExpenses.rows) {
+    if (!isLaborCode(r.code)) continue;
+    budget += r.budget;
+    actual += r.actual;
+  }
+  return { labor: variance(budget, actual, false), food: report.costOfSales.total };
+}
+
+/**
+ * The answer to "are we on budget?" in two or three sentences: net profit against
+ * budget, sales against budget, and the biggest misses.
+ */
+export function budgetAnswer(report: BudgetReport, where: string, periodLabel: string, fmt: (cents: bigint) => string): string {
+  if (!report.hasBudget) return `There's no budget for ${where} in ${periodLabel}, so there's nothing to compare with.`;
+  const p = report.netProfit;
+  const s = report.netSales;
+  const size = (v: bigint) => fmt(v < 0n ? -v : v);
+  const profitWord = p.actual < 0n ? `a net loss of ${size(p.actual)}` : `a net profit of ${fmt(p.actual)}`;
+  const planWord = p.budget < 0n ? `a planned loss of ${size(p.budget)}` : `a budget of ${fmt(p.budget)}`;
+  const verdict =
+    p.difference === 0n
+      ? "exactly on budget"
+      : `${size(p.difference)} ${p.favorable ? "better" : "worse"} than planned${p.differenceBps === null ? "" : ` (${signedBps(p.differenceBps)})`}`;
+  const sales =
+    s.difference === 0n
+      ? ` Sales were exactly on budget at ${fmt(s.actual)}.`
+      : ` Sales were ${fmt(s.actual)}, ${size(s.difference)} ${s.difference > 0n ? "above" : "below"} budget${s.differenceBps === null ? "" : ` (${signedBps(s.differenceBps)})`}.`;
+  const misses = biggestMisses(report);
+  const missText =
+    misses.length === 0
+      ? " No account did worse than budget."
+      : ` Biggest ${misses.length === 1 ? "miss" : "misses"}: ${misses
+          .map((m) => `${m.name.toLowerCase()} ${describeMiss(m, fmt)}${m.differenceBps === null ? "" : ` (${signedBps(m.differenceBps)})`}`)
+          .join(", ")}.`;
+  const empty = nothingRecorded(report).slice(0, 3);
+  const emptyText =
+    empty.length === 0
+      ? ""
+      : ` Nothing was recorded for ${empty.map((r) => `${r.name.toLowerCase()} (budget ${fmt(r.budget)})`).join(", ")}: check ${empty.length === 1 ? "it wasn't" : "they weren't"} missed.`;
+  return `${where} made ${profitWord} in ${periodLabel} against ${planWord}: ${verdict}.${sales}${missText}${emptyText}`;
+}
+
+/**
+ * A period cut back to the end of last month when it runs into the current month, which
+ * isn't over yet (its sales and bills aren't all recorded, but its budget would count by
+ * days). A period wholly inside the current month is kept as it is. today: "2026-12-19".
+ */
+export function completedPeriod(from: string, to: string, today: string): { from: string; to: string; cut: boolean } {
+  const thisMonth = `${today.slice(0, 7)}-01`;
+  if (to < thisMonth || from >= thisMonth) return { from, to, cut: false };
+  const lastDay = new Date(Date.UTC(Number(today.slice(0, 4)), Number(today.slice(5, 7)) - 1, 0)).toISOString().slice(0, 10);
+  return { from, to: lastDay, cut: true };
+}
+
+/**
+ * Costs with a budget but nothing at all recorded: often a bill or fee that was missed.
+ * Only costs big enough to matter count: at least minShareBps of budgeted net sales
+ * (default 1%), so an unused small allowance (e.g. $100 for repairs) isn't flagged. With
+ * no sales budget (e.g. whole-company costs only), every such cost counts.
+ */
+export function nothingRecorded(report: BudgetReport, minShareBps = 100): BudgetRow[] {
+  const sales = report.netSales.budget;
+  return [report.costOfSales, report.operatingExpenses, report.otherExpenses]
+    .flatMap((s) => s.rows)
+    .filter((r) => r.budget > 0n && r.actual === 0n && (sales <= 0n || r.budget * 10_000n >= sales * BigInt(minShareBps)));
 }

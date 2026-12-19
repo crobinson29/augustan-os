@@ -3,9 +3,15 @@ import type { AccountGroup, AccountType } from "@/generated/prisma/enums";
 import {
   biggestMisses,
   budgetForPeriod,
+  budgetAnswer,
   budgetRows,
   budgetText,
+  completedPeriod,
+  describeMiss,
+  nothingRecorded,
+  keyCosts,
   roundToDollar,
+  signedBps,
   spreadTotal,
   budgetVsActual,
   daysInMonth,
@@ -369,5 +375,121 @@ describe("biggestMisses", () => {
 
   test("budgetRows lists every account in report order", () => {
     expect(budgetRows(report).map((r) => r.code)).toEqual(["4000", "4900", "5000", "6200", "6400"]);
+  });
+});
+
+describe("saying it in words", () => {
+  const fmt = (c: bigint) => `${c < 0n ? "-" : ""}$${(Number(c < 0n ? -c : c) / 100).toFixed(2)}`;
+  const WAGES = { code: "6000", name: "Wages: hourly staff", type: "EXPENSE" as AccountType, group: "OPERATING_EXPENSE" as AccountGroup };
+  const TAX = { code: "6050", name: "Payroll taxes", type: "EXPENSE" as AccountType, group: "OPERATING_EXPENSE" as AccountGroup };
+  const budget = budgetForPeriod(
+    [b(SALES, "2026-07", 10_000_00), b(FOOD, "2026-07", 2_200_00), b(WAGES, "2026-07", 2_000_00), b(TAX, "2026-07", 200_00), b(RENT, "2026-07", 2_000_00)],
+    "2026-07-01",
+    "2026-07-31",
+  );
+  const onBudgetExceptSales = (sales: number) => [
+    actual(SALES, 0, sales),
+    actual(FOOD, 2_200_00, 0),
+    actual(WAGES, 2_000_00, 0),
+    actual(TAX, 200_00, 0),
+    actual(RENT, 2_000_00, 0),
+  ];
+  const report = budgetVsActual(budget, [
+    actual(SALES, 0, 9_500_00),
+    actual(FOOD, 2_090_00, 0),
+    actual(WAGES, 2_700_00, 0),
+    actual(TAX, 207_00, 0),
+    actual(RENT, 2_000_00, 0),
+  ]);
+
+  test("signedBps", () => {
+    expect(signedBps(800)).toBe("+8.0%");
+    expect(signedBps(-910)).toBe("-9.1%");
+    expect(signedBps(0)).toBe("0.0%");
+    expect(signedBps(null)).toBe("");
+  });
+
+  test("describeMiss words each kind of line", () => {
+    expect(describeMiss({ sectionKey: "revenue", budget: 100_00n, difference: -50_00n }, fmt)).toBe("$50.00 below budget");
+    expect(describeMiss({ sectionKey: "contra", budget: -10_00n, difference: -5_00n }, fmt)).toBe("$5.00 more than budgeted");
+    expect(describeMiss({ sectionKey: "opex", budget: 100_00n, difference: 40_00n }, fmt)).toBe("$40.00 over budget");
+    expect(describeMiss({ sectionKey: "opex", budget: 0n, difference: 40_00n }, fmt)).toBe("$40.00 with no budget");
+  });
+
+  test("keyCosts: labor is 6000–6099, food is cost of sales", () => {
+    const { labor, food } = keyCosts(report);
+    expect(labor).toMatchObject({ budget: 2_200_00n, actual: 2_907_00n, favorable: false });
+    expect(labor.differenceBps).toBe(3214); // 707 ÷ 2,200
+    expect(food).toMatchObject({ budget: 2_200_00n, actual: 2_090_00n, favorable: true });
+  });
+
+  test("budgetAnswer: profit, sales and the biggest misses", () => {
+    // Budget profit 10,000 − 2,200 − 2,000 − 200 − 2,000 = 3,600.
+    // Actual 9,500 − 2,090 − 2,700 − 207 − 2,000 = 2,503.
+    expect(budgetAnswer(report, "All shops", "July 2026", fmt)).toBe(
+      "All shops made a net profit of $2503.00 in July 2026 against a budget of $3600.00: $1097.00 worse than planned (-30.5%)." +
+        " Sales were $9500.00, $500.00 below budget (-5.0%)." +
+        " Biggest misses: wages: hourly staff $700.00 over budget (+35.0%), sales $500.00 below budget (-5.0%), payroll taxes $7.00 over budget (+3.5%).",
+    );
+  });
+
+  test("budgetAnswer when things went better", () => {
+    expect(budgetAnswer(budgetVsActual(budget, onBudgetExceptSales(11_000_00)), "Downtown", "July 2026", fmt)).toBe(
+      "Downtown made a net profit of $4600.00 in July 2026 against a budget of $3600.00: $1000.00 better than planned (+27.8%)." +
+        " Sales were $11000.00, $1000.00 above budget (+10.0%). No account did worse than budget.",
+    );
+  });
+
+  test("budgetAnswer for a loss, and with no budget", () => {
+    expect(budgetAnswer(budgetVsActual(budget, onBudgetExceptSales(5_000_00)), "Mall", "July 2026", fmt)).toMatch(
+      /^Mall made a net loss of \$1400\.00 in July 2026 against a budget of \$3600\.00: \$5000\.00 worse than planned \(-138\.9%\)\./,
+    );
+    expect(budgetAnswer(budgetVsActual([], []), "Lakeside", "May 2026", fmt)).toBe(
+      "There's no budget for Lakeside in May 2026, so there's nothing to compare with.",
+    );
+  });
+
+  test("a cost with a budget but nothing recorded is pointed out", () => {
+    const missed = budgetVsActual(budget, [actual(SALES, 0, 10_000_00), actual(FOOD, 2_200_00, 0), actual(WAGES, 2_000_00, 0), actual(TAX, 200_00, 0)]);
+    expect(nothingRecorded(missed).map((r) => r.code)).toEqual(["6200"]);
+    expect(budgetAnswer(missed, "Riverside", "July 2026", fmt)).toBe(
+      "Riverside made a net profit of $5600.00 in July 2026 against a budget of $3600.00: $2000.00 better than planned (+55.6%)." +
+        " Sales were exactly on budget at $10000.00. No account did worse than budget." +
+        " Nothing was recorded for rent (budget $2000.00): check it wasn't missed.",
+    );
+    // Sales with nothing recorded are a miss already, not "nothing recorded".
+    expect(nothingRecorded(budgetVsActual(budget, [])).map((r) => r.code)).toEqual(["5000", "6000", "6050", "6200"]);
+  });
+
+  test("a small unused allowance is not flagged; with no sales budget everything counts", () => {
+    const REPAIRS = { code: "6400", name: "Repairs", type: "EXPENSE" as AccountType, group: "OPERATING_EXPENSE" as AccountGroup };
+    // Sales budget 10,000: repairs 99 (0.99%) is ignored, 100 (1%) is flagged.
+    const withRepairs = (amount: number) =>
+      budgetVsActual(
+        budgetForPeriod([b(SALES, "2026-07", 10_000_00), b(REPAIRS, "2026-07", amount)], "2026-07-01", "2026-07-31"),
+        [actual(SALES, 0, 10_000_00)],
+      );
+    expect(nothingRecorded(withRepairs(99_00))).toEqual([]);
+    expect(nothingRecorded(withRepairs(100_00)).map((r) => r.code)).toEqual(["6400"]);
+    const costsOnly = budgetVsActual(budgetForPeriod([b(REPAIRS, "2026-07", 5_00)], "2026-07-01", "2026-07-31"), []);
+    expect(nothingRecorded(costsOnly).map((r) => r.code)).toEqual(["6400"]);
+  });
+});
+
+describe("completedPeriod", () => {
+  test("a period running into the unfinished current month stops at the end of last month", () => {
+    expect(completedPeriod("2026-01-01", "2026-12-19", "2026-12-19")).toEqual({ from: "2026-01-01", to: "2026-11-30", cut: true });
+    expect(completedPeriod("2026-10-01", "2026-12-31", "2026-12-19")).toEqual({ from: "2026-10-01", to: "2026-11-30", cut: true });
+    expect(completedPeriod("2026-01-15", "2026-03-10", "2026-03-10")).toEqual({ from: "2026-01-15", to: "2026-02-28", cut: true });
+  });
+
+  test("periods in the past, or wholly inside the current month, are kept", () => {
+    expect(completedPeriod("2026-07-01", "2026-07-31", "2026-12-19")).toEqual({ from: "2026-07-01", to: "2026-07-31", cut: false });
+    expect(completedPeriod("2026-12-01", "2026-12-19", "2026-12-19")).toEqual({ from: "2026-12-01", to: "2026-12-19", cut: false });
+    expect(completedPeriod("2026-01-01", "2026-11-30", "2026-12-01")).toEqual({ from: "2026-01-01", to: "2026-11-30", cut: false });
+  });
+
+  test("across a year end", () => {
+    expect(completedPeriod("2025-11-01", "2026-01-05", "2026-01-05")).toEqual({ from: "2025-11-01", to: "2025-12-31", cut: true });
   });
 });

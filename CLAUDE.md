@@ -97,7 +97,7 @@ made every test file fail with "reading 'config'". Keep it off.)
 
 ## Status: what's built and what's missing
 
-_Checked 2026-12-18: 248 tests passing._
+_Checked 2026-12-18: 263 tests passing._
 
 ### 1. Dashboard: mostly built
 
@@ -158,8 +158,9 @@ Missing:
       labor %, prime cost %, franchise fees %, net margin, break-even sales, average per
       day, percent change, cash runway, trailing-average forecast, what-if. Percentages
       are basis points (show with `formatRate`); "can't work it out" is `null`.
-- [x] [tools.ts](src/modules/finance/tools.ts): seven named tools (profit_and_loss,
-      cost_ratios, break_even, what_if, cash_runway, sales_forecast, franchise_fees).
+- [x] [tools.ts](src/modules/finance/tools.ts): eight named tools (profit_and_loss,
+      cost_ratios, break_even, what_if, cash_runway, sales_forecast, franchise_fees,
+      budget_vs_actual).
       `runTool(name, input)` checks access (`requireMember`) first; each result has an
       answer, figures, method, source links and notes. Inputs are typed text read by
       [tool-inputs.ts](src/modules/finance/tool-inputs.ts) (periods like "last month",
@@ -230,8 +231,12 @@ PDFs come from our own small writer ([src/lib/pdf.ts](src/lib/pdf.ts)), no packa
 5. ~~Seasonal sales forecast.~~ ~~Chat history and follow-up questions.~~ Done.
 6. ~~Optional AI mode (approved, Haiku).~~ Done.
 7. ~~Budgets and budget vs actual (M5).~~ Done.
-8. Next free work: a budget tool for Ask ATLAS ("are we over budget on labor?") and a
-   dashboard budget tile, or comparing shops in command mode.
+8. ~~Budget tool for Ask ATLAS.~~ Done: `budget_vs_actual` (budget words such as "budget",
+   "on track", "against plan", "targets" pick it in command mode; AI mode gets it from the
+   tool list). Its answer comes from `budgetAnswer`; a period running into the unfinished
+   current month stops at the end of last month (`completedPeriod`), and costs of at least
+   1% of budgeted sales with nothing recorded are pointed out (`nothingRecorded`).
+9. Next free work: a dashboard budget tile, or comparing shops in command mode.
 
 ## Known out-of-date docs (fix when touching them)
 

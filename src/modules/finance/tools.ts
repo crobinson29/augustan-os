@@ -28,6 +28,19 @@ import {
   whatIf,
   type CostBreakdown,
 } from "./calculators";
+import { budgetAmountsFor } from "./budget-data";
+import {
+  biggestMisses,
+  budgetAnswer,
+  budgetForPeriod,
+  budgetVsActual,
+  completedPeriod,
+  describeMiss,
+  keyCosts,
+  monthsInPeriod,
+  signedBps,
+  type Variance,
+} from "./budgets";
 import { checkFees } from "./fee-check";
 import { formatRate, monthRange } from "./franchise-fees";
 import { accountTotals, cashOnDate, loadScope, monthlyTotals, type ReportScope } from "./report-data";
@@ -428,10 +441,97 @@ const franchiseFees: Tool = {
   },
 };
 
+const budgetTool: Tool = {
+  name: "budget_vs_actual",
+  title: "Budget vs actual",
+  description: "Sales, costs and profit against the budget for a period, for all shops or one, with labor, food cost and the biggest misses.",
+  examples: ["are we on budget this year", "are we over budget on labor", "Lakeside vs budget in July"],
+  params: [param.period, param.shop],
+  async run({ scope, today }, input) {
+    const asked = readPeriod(input, today);
+    if (isInputError(asked)) return asked;
+    // The current month isn't over: a longer period stops at the end of last month.
+    const done = completedPeriod(asked.from, asked.to, today.toISOString().slice(0, 10));
+    const period: Period = done.cut ? { from: done.from, to: done.to, label: `${done.from} to ${done.to}` } : asked;
+    const thisMonth = today.toLocaleDateString("en-US", { month: "long", timeZone: "UTC" });
+    const cutNote = done.cut
+      ? `${thisMonth} isn't finished yet, so this compares ${done.from} to ${done.to}. Ask about ${thisMonth} on its own to see it so far.`
+      : undefined;
+    const shop = readShop(input, scope);
+    if (isInputError(shop)) return shop;
+    const fmt = money$(scope);
+    // One shop: that shop's budget and transactions. All shops: everything, including the
+    // whole-company budget and costs not tied to a shop.
+    const location = shop ? shop.id : undefined;
+    const [amounts, actual] = await Promise.all([
+      budgetAmountsFor({ entityIds: scope.entityIds, from: period.from, to: period.to, shop: location }),
+      accountTotals({ scope, from: period.from, to: period.to, columns: "none", incomeAndExpenseOnly: true, locationId: location }),
+    ]);
+    const report = budgetVsActual(budgetForPeriod(amounts, period.from, period.to), actual);
+    const reportLink: ToolLink = {
+      label: `Budget vs actual, ${period.label}`,
+      href: `/reports/budget?${new URLSearchParams({ entity: scope.key, from: period.from, to: period.to, ...(shop ? { shop: shop.id } : {}) })}`,
+    };
+    const title = `Budget vs actual: ${where(shop)}, ${period.label}`;
+    const answer = budgetAnswer(report, where(shop), period.label, fmt);
+    if (!report.hasBudget) {
+      return {
+        title,
+        answer: `${answer} An admin or owner can set one up under Reports → Budget vs actual → Edit budget.`,
+        notes: cutNote ? [cutNote] : undefined,
+        figures: [],
+        method: "",
+        sources: [reportLink],
+      };
+    }
+
+    const versus = (v: Variance) =>
+      `${fmt(v.actual)} vs ${fmt(v.budget)}${v.difference === 0n ? "" : ` (${v.differenceBps === null ? (v.difference > 0n ? "+" : "") + fmt(v.difference) : signedBps(v.differenceBps)})`}`;
+    const tone = (v: Variance): ToolFigure["tone"] => (v.favorable === true ? "good" : v.favorable === false ? "bad" : undefined);
+    const ledger = (code: string) => ledgerHref({ scope: scope.key, code, from: period.from, to: period.to, ...(shop ? { location: shop.id } : {}) });
+    const { labor, food } = keyCosts(report);
+    const figures: ToolFigure[] = [
+      { label: "Net sales (actual vs budget)", value: versus(report.netSales), tone: tone(report.netSales) },
+      { label: "Food & packaging", value: versus(food), tone: tone(food) },
+      { label: "Labor", value: versus(labor), tone: tone(labor) },
+      { label: "Gross profit", value: versus(report.grossProfit), tone: tone(report.grossProfit) },
+      { label: "Net profit", value: versus(report.netProfit), tone: tone(report.netProfit) },
+      ...biggestMisses(report).map((m) => ({
+        label: `Miss: ${m.code} ${m.name}`,
+        value: `${describeMiss(m, fmt)}${m.differenceBps === null ? "" : ` (${signedBps(m.differenceBps)})`}`,
+        href: ledger(m.code),
+        tone: "bad" as const,
+      })),
+    ];
+    const partMonths = monthsInPeriod(period.from, period.to).some((m) => m.days !== m.of);
+    return {
+      title,
+      answer,
+      figures,
+      method:
+        "Actual = income and costs recorded in the period (the same figures as the profit & loss). Budget = the amounts in the budget for the months in the period. Difference = actual − budget; more sales and lower costs are better than budget. Labor = accounts 6000–6099; food & packaging = cost of sales.",
+      sources: [reportLink, plLink(scope, period)],
+      notes: [
+        cutNote,
+        partMonths ? "The period covers part of a month, so that month's budget is counted by days (e.g. 10 of 31 days = 10/31 of it)." : undefined,
+        shop ? `Only ${shop.name}'s own budget and costs are compared; whole-company items such as insurance and loan interest are not.` : undefined,
+      ].filter((n): n is string => Boolean(n)),
+    };
+  },
+};
+
 // ─── The list ───────────────────────────────────────────────────────────────
 
-const tools = [profitAndLoss, costRatios, breakEven, whatIfTool, runway, forecast, franchiseFees];
-export type ToolName = "profit_and_loss" | "cost_ratios" | "break_even" | "what_if" | "cash_runway" | "sales_forecast" | "franchise_fees";
+const tools = [profitAndLoss, costRatios, breakEven, whatIfTool, runway, forecast, franchiseFees, budgetTool];
+export type ToolName =
+  | "profit_and_loss"
+  | "cost_ratios"
+  | "break_even"
+  | "what_if"
+  | "cash_runway"
+  | "sales_forecast"
+  | "franchise_fees"
+  | "budget_vs_actual";
 
 /** What each tool does and takes, without the code: safe to show on any page. */
 export const toolList: ToolInfo[] = tools.map(({ name, title, description, examples, params }) => ({ name, title, description, examples, params }));

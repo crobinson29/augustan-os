@@ -28,6 +28,7 @@ const toolTitles: Record<ToolName, string> = {
   cash_runway: "Cash runway",
   sales_forecast: "Sales forecast",
   franchise_fees: "Franchise fee check",
+  budget_vs_actual: "Budget vs actual",
 };
 
 /** Example questions, one or two per tool, shown when a question isn't understood. */
@@ -41,6 +42,7 @@ export const exampleQuestions = [
   "Did we pay all the royalties in July?",
   "How long will our cash last?",
   "Forecast sales",
+  "Are we over budget on labor this year?",
 ];
 
 // Which tool a question is about, checked in this order (the first match wins), so that
@@ -48,6 +50,8 @@ export const exampleQuestions = [
 const toolRules: [ToolName, RegExp][] = [
   ["what_if", /\bwhat if\b|\bif (?:we|prices?|customers?|food|rent|costs?)\b|\b(?:raise|raised|raising|cut|lower) (?:our |the )?prices?\b/],
   ["break_even", /\bbreak[- ]?even\b/],
+  // Before cost ratios and profit: "over budget on labor" is a budget question.
+  ["budget_vs_actual", /\bbudget(?:s|ed)?\b|\bon track\b|\b(?:against|vs\.?|versus|over|under|behind|ahead of) (?:the )?plan\b|\btargets?\b/],
   ["franchise_fees", /\broyalt(?:y|ies)\b|\bfranchise\b|\bbrand fund\b|\bfee check\b/],
   ["cash_runway", /\brunway\b|\bburn\b|\bcash (?:last|run out|left)\b|\bhow long\b.*\bcash\b|\bcash\b.*\blast\b/],
   ["sales_forecast", /\bforecast\b|\bpredict|\bprojection\b|\bnext (?:month|quarter|few months)\b|\bwill (?:sales|we sell)\b/],

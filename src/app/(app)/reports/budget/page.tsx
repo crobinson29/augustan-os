@@ -9,6 +9,7 @@ import {
   biggestMisses,
   budgetForPeriod,
   budgetVsActual,
+  describeMiss,
   monthsInPeriod,
   type BudgetSection,
   type Variance,
@@ -67,13 +68,6 @@ async function BudgetView({ searchParams }: { searchParams: PageProps<"/reports/
     ...(shop !== undefined ? { shop: shop ?? "company" } : {}),
   })}`;
 
-  // How a miss reads, by kind of line: sales short, more discounts, or costs over.
-  const missText = (section: string, budget: bigint, difference: bigint) => {
-    const size = fmt(difference < 0n ? -difference : difference);
-    if (section === "revenue" || section === "otherIncome") return `${size} below budget`;
-    if (section === "contra") return `${size} more than budgeted`;
-    return budget === 0n ? `${size} with no budget` : `${size} over budget`;
-  };
   const tone = (v: Variance) =>
     v.favorable === true
       ? "text-green-700 dark:text-green-400"
@@ -185,7 +179,7 @@ async function BudgetView({ searchParams }: { searchParams: PageProps<"/reports/
                   {m.name}
                 </Link>
                 <span className="text-red-700 tabular-nums dark:text-red-400">
-                  {missText(m.sectionKey, m.budget, m.difference)}
+                  {describeMiss(m, fmt)}
                   {m.differenceBps !== null ? ` (${m.differenceBps > 0 ? "+" : ""}${formatBps(m.differenceBps)})` : ""}
                 </span>
               </li>
