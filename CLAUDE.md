@@ -60,6 +60,22 @@ Next.js 16 patterns this code already uses: `src/proxy.ts` (not `middleware.ts`)
 `cacheComponents: true` (wrap anything that reads the request or database in `<Suspense>`),
 `searchParams` and `params` are Promises you `await`, and the global `PageProps<"/route">` type.
 
+## Design
+
+The approved design is [docs/design/augustan-finance-prototype.html](docs/design/augustan-finance-prototype.html)
+(open it in a browser). Match its look; its numbers and sample data are made up, ours come
+from the books.
+
+- **Look:** navy sidebar (`#0b1220`), light grey page (`#f5f6f8`), white cards with a thin
+  grey border and 10px corners, Inter font. Blue (`#1e6bff`) only as an accent: buttons,
+  links, the active sidebar item, the main chart series. No glow, gradients or heavy
+  shadows. Red, amber and green only for bad, warning and good. Light and dark mode.
+- **Flow:** Sign in → Select a division (only Finance for now) → the Finance pages. The
+  sidebar has a "‹ Divisions" button that goes back to the division page.
+- **Keep our current sidebar** (its sections and links); restyle it, don't redesign it.
+- Restyle one page at a time with Tailwind classes in our existing components; no new
+  packages or paid tools. Run `npm test` after each page.
+
 ## How the code is organized
 
 | Folder | What's in it |
@@ -97,7 +113,7 @@ made every test file fail with "reading 'config'". Keep it off.)
 
 ## Status: what's built and what's missing
 
-_Checked 2026-12-19: 285 tests passing._
+_Checked 2026-12-19: 299 tests passing._
 
 ### 1. Dashboard: mostly built
 
@@ -136,6 +152,17 @@ Missing:
       order asked; none named means all). "and in August?" keeps the shops; "what about
       Riverside?" goes back to that one shop. Tools that need one shop (break-even, what-if,
       runway, forecast, franchise fees) say so instead of guessing.
+- [x] "What needs attention?" (also "any problems", "red flags", "what's wrong"): the
+      `needs_attention` tool, last 12 finished months by default. Findings come from
+      [attention.ts](src/modules/finance/attention.ts) (tests in `tests/attention.test.ts`):
+      franchise fees recorded short (months due by the 10th of the next month), a shop whose
+      labor or food cost is 4+ points above the others, a month whose food cost is 2+ points
+      above the median month. Missing money first, then the biggest amounts; each links to
+      its source. On the demo it finds the three planted problems plus November's catering
+      invoices, whose franchise fees the demo data never charged ($130.08 and $28.78).
+- [x] Every chat answer is labelled: **Calculated** (rules and tools, `AnswerLabel` in
+      [tool-result.tsx](src/components/tool-result.tsx)) or **AI answer**. Free mode never
+      writes advice or "AI reasoning"; that only comes from AI mode, labelled as such.
 - [x] **AI mode, optional, paid** (approved by the user 2026-12-18, with Haiku). The Claude
       API has **no free tier**. [ai-chat.ts](src/modules/finance/ai-chat.ts) is the pure
       part (settings, tool definitions, the tool-use loop; tests in `tests/ai-chat.test.ts`
@@ -168,9 +195,9 @@ Missing:
       labor %, prime cost %, franchise fees %, net margin, break-even sales, average per
       day, percent change, cash runway, trailing-average forecast, what-if. Percentages
       are basis points (show with `formatRate`); "can't work it out" is `null`.
-- [x] [tools.ts](src/modules/finance/tools.ts): nine named tools (profit_and_loss,
+- [x] [tools.ts](src/modules/finance/tools.ts): ten named tools (profit_and_loss,
       cost_ratios, break_even, what_if, cash_runway, sales_forecast, franchise_fees,
-      budget_vs_actual, compare_shops). `compare_shops` returns a table (`ToolResult.table`,
+      budget_vs_actual, compare_shops, needs_attention). `compare_shops` returns a table (`ToolResult.table`,
       one column per shop, the shop that stands out in red) built by `compareShops` in
       [shop-compare.ts](src/modules/finance/shop-compare.ts) (tests in
       `tests/shop-compare.test.ts`); its "shops" input is read by `parseShops`.

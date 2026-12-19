@@ -3,11 +3,16 @@
 import Link from "next/link";
 import type { ToolResult } from "@/modules/finance/tools";
 
-export function ToolResultCard({ result }: { result: ToolResult }) {
+/**
+ * `label`: "Calculated" in the chat, so every answer says whether it came from exact
+ * calculations (this card) or from the AI.
+ */
+export function ToolResultCard({ result, label }: { result: ToolResult; label?: "Calculated" }) {
   return (
     <article className="rounded-lg border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-950">
+      {label ? <AnswerLabel kind="calculated" /> : null}
       <h2 className="text-sm font-semibold">{result.title}</h2>
-      <p className="mt-2 text-base">{result.answer}</p>
+      <p className="mt-2 whitespace-pre-line text-base">{result.answer}</p>
 
       {result.figures.length > 0 ? (
         <dl className="mt-4 grid gap-x-6 gap-y-2 text-sm sm:grid-cols-2">
@@ -16,7 +21,7 @@ export function ToolResultCard({ result }: { result: ToolResult }) {
               <dt className="text-zinc-500">{f.label}</dt>
               <dd
                 className={`text-right tabular-nums ${
-                  f.tone === "bad" ? "text-red-700 dark:text-red-400" : f.tone === "good" ? "text-green-700 dark:text-green-400" : ""
+                  f.tone === "bad" ? "text-red-700 dark:text-red-400" : f.tone === "warn" ? "text-amber-700 dark:text-amber-400" : f.tone === "good" ? "text-green-700 dark:text-green-400" : ""
                 }`}
               >
                 {f.href ? (
@@ -102,5 +107,27 @@ export function ToolResultCard({ result }: { result: ToolResult }) {
         </details>
       ) : null}
     </article>
+  );
+}
+
+/**
+ * Says where an answer came from: "Calculated" (exact calculations on the books, no AI)
+ * or "AI answer" (written by the optional AI from tool results).
+ */
+export function AnswerLabel({ kind }: { kind: "calculated" | "ai" }) {
+  return kind === "calculated" ? (
+    <span
+      className="mb-2 inline-block rounded bg-blue-50 px-2 py-0.5 text-xs font-semibold text-blue-700 dark:bg-blue-950 dark:text-blue-300"
+      title="Worked out with exact calculations on your books. No AI was used."
+    >
+      Calculated
+    </span>
+  ) : (
+    <span
+      className="mb-2 inline-block rounded bg-violet-50 px-2 py-0.5 text-xs font-semibold text-violet-700 dark:bg-violet-950 dark:text-violet-300"
+      title="Written by the AI from the tool results listed below it."
+    >
+      AI answer
+    </span>
   );
 }

@@ -1,0 +1,429 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AUGUSTAN Finance prototype</title>
+<meta name="claude:search" content="A clickable prototype of Augustan OS Finance, a finance and bookkeeping app for a fictional four-shop ice cream franchise group. You sign in, pick the Finance division, then move between a dashboard, an Ask Augustan chat with sourced answers, chart of accounts, transactions, franchise fees, reports, calculators, customers and vendors, invoices, bills and settings. Clean professional SaaS look with a dark navy sidebar and blue accents.">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f5f6f8,#0c0e13);--pan:light-dark(#fff,#14171e);--line:light-dark(#e4e7ec,#252a36);--ink:light-dark(#101828,#e7eaf0);--mut:light-dark(#667085,#98a2b3);--acc:#1e6bff;--accs:light-dark(#e8f0ff,#16264a);--red:light-dark(#c4320a,#ff7a59);--reds:light-dark(#fff1ec,#3a1d16);--amb:light-dark(#b54708,#fdb022);--ambs:light-dark(#fffaeb,#3a2a0c);--grn:light-dark(#067647,#47cd89);--grns:light-dark(#ecfdf3,#0f2e20);--side:#0b1220;--sidei:#c9d1df}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Inter,system-ui,-apple-system,sans-serif;overflow-x:clip}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+h1{font-size:clamp(24px,2.4vw,30px);line-height:1.15;font-weight:700;margin:0;letter-spacing:-.01em}
+h2{font-size:15px;font-weight:600;margin:0 0 12px}
+.lead{color:var(--mut);margin:6px 0 0;max-width:70ch}
+.card{background:var(--pan);border:1px solid var(--line);border-radius:10px;padding:18px}
+.wm{font-weight:700;font-size:17px;letter-spacing:-.01em;white-space:nowrap}
+.wm b{color:#5b93ff;font-weight:700}
+/* screens */
+.screen{min-height:100%;display:none;place-items:center;padding:32px 16px;background:var(--bg)}
+.screen.on{display:grid}
+.box{width:min(420px,100%)}
+.box .brand{display:flex;gap:10px;align-items:center;justify-content:center;margin-bottom:22px}
+.box .brand .wm{color:var(--ink);font-size:20px}
+.box .brand .wm b{color:var(--acc)}
+.seg{display:flex;gap:4px;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:4px;margin-bottom:8px}
+.seg button{flex:1;background:none;border:0;border-radius:6px;min-height:38px;color:var(--mut);font-weight:500}
+.seg button.on{background:var(--pan);color:var(--ink);box-shadow:0 1px 2px #1018281a}
+label{display:block;font-size:13.5px;font-weight:500;margin:12px 0 5px}
+input,select{width:100%;background:var(--pan);border:1px solid var(--line);border-radius:8px;padding:10px 12px;font-size:16px;min-height:44px}
+.btn{background:var(--acc);border:0;border-radius:8px;color:#fff;padding:0 18px;min-height:44px;font-weight:600}
+.btn:hover{filter:brightness(1.08)}
+.box .btn{width:100%;margin-top:18px}
+.hint{font-size:13px;color:var(--mut);text-align:center;margin-top:14px}
+.pick{width:min(640px,100%)}
+.pick h1{margin:16px 0 4px}
+.divcard{display:flex;gap:16px;align-items:center;width:100%;text-align:left;background:var(--pan);border:1px solid var(--line);border-radius:10px;padding:20px;margin-top:22px;color:var(--ink)}
+.divcard:hover{border-color:var(--acc);box-shadow:0 0 0 3px var(--accs)}
+.divcard .ic{width:44px;height:44px;border-radius:10px;background:var(--accs);display:grid;place-items:center;flex:none}
+.divcard b{display:block;font-size:17px}
+.divcard span{color:var(--mut);font-size:14px}
+.divcard i{margin-left:auto;font-style:normal;color:var(--mut);font-size:22px}
+.lnkbtn{background:none;border:0;color:var(--mut);text-decoration:underline;text-underline-offset:3px;padding:0;min-height:32px;font-size:13.5px}
+/* app */
+.app{display:none;grid-template-columns:248px minmax(0,1fr);min-height:100%}
+.app.on{display:grid}
+aside{background:var(--side);color:var(--sidei);position:sticky;top:0;height:100vh;overflow:auto;display:flex;flex-direction:column}
+.sb-top{padding:20px 20px 12px}
+.sb-top .wm{color:#fff}
+.sb-top small{display:block;color:#8592a8;font-size:12.5px}
+.divbtn{display:flex;align-items:center;gap:8px;margin:6px 12px 10px;padding:8px 10px;border:1px solid #243049;border-radius:8px;background:#111a2e;color:#e6ebf4;font-size:13.5px;font-weight:500;min-height:40px;width:calc(100% - 24px);text-align:left}
+.divbtn:hover{border-color:#3b5bdb}
+.divbtn span{margin-left:auto;color:#8592a8;font-weight:400}
+nav.side{flex:1;padding:4px 12px 16px}
+nav.side p{font-size:12px;font-weight:600;color:#6b7891;margin:16px 8px 4px}
+nav.side a{display:block;padding:8px 10px;border-radius:6px;color:var(--sidei);text-decoration:none;font-size:14.5px}
+nav.side a:hover{background:#141e33;color:#fff}
+nav.side a.on{background:#1b2a4a;color:#fff;font-weight:500;box-shadow:inset 2px 0 0 #5b93ff}
+.acct{border-top:1px solid #1d273b;padding:14px 20px 18px;font-size:14px}
+.acct b{display:block;color:#fff;font-weight:500}
+.acct small{display:block;color:#8592a8;font-size:12.5px}
+.acct .row{display:flex;gap:14px;margin-top:6px}
+.acct button{background:none;border:0;padding:0;color:#8592a8;font-size:12.5px;text-decoration:underline;text-underline-offset:2px;min-height:28px}
+main{padding:26px clamp(16px,3vw,40px) 56px;max-width:1280px;width:100%}
+.view{display:none}.view.on{display:block}
+.vh{display:flex;flex-wrap:wrap;gap:12px;justify-content:space-between;align-items:flex-end;margin-bottom:20px}
+.kpis{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-bottom:14px}
+@media(min-width:1280px){.kpis{grid-template-columns:repeat(6,minmax(0,1fr))}}
+.k .l{font-size:13px;color:var(--mut)}
+.k .v{font-size:24px;font-weight:600;margin:4px 0 2px;letter-spacing:-.01em;font-variant-numeric:tabular-nums}
+.k .d{font-size:13px;color:var(--mut)}
+.bad{color:var(--red)!important}.warn{color:var(--amb)!important}.good{color:var(--grn)!important}
+.g2{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(0,1fr);gap:14px;margin-bottom:14px}
+.g2e{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-bottom:14px}
+#chart{width:100%;height:260px;display:block}
+.legend{display:flex;gap:16px;font-size:13px;color:var(--mut);margin-top:6px}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px;vertical-align:-1px}
+.al{border:1px solid var(--line);border-left:3px solid var(--red);border-radius:8px;padding:10px 12px;margin-bottom:10px}
+.al.w{border-left-color:var(--amb)}
+.al b{display:block;font-size:14.5px;font-weight:600}
+.al p{margin:2px 0 4px;font-size:13.5px;color:var(--mut)}
+.lnk{background:none;border:0;padding:0;color:var(--acc);font-size:13.5px;font-weight:500;min-height:28px}
+.lnk:hover{text-decoration:underline}
+.scroll{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th{text-align:left;color:var(--mut);font-weight:500;font-size:12.5px;padding:9px 10px;border-bottom:1px solid var(--line);white-space:nowrap}
+td{padding:10px;border-bottom:1px solid var(--line);font-variant-numeric:tabular-nums}
+tr:last-child td{border-bottom:0}
+td.n,th.n{text-align:right}
+td.nw{white-space:nowrap}
+tr.sub td{font-weight:600}
+.pill{display:inline-block;white-space:nowrap;font-size:12.5px;font-weight:500;padding:2px 9px;border-radius:99px;background:var(--grns);color:var(--grn)}
+.pill.r{background:var(--reds);color:var(--red)}.pill.a{background:var(--ambs);color:var(--amb)}.pill.b{background:var(--accs);color:var(--acc)}
+.flash{animation:fl 2.4s ease}
+@keyframes fl{0%,45%{background:var(--accs);box-shadow:0 0 0 2px var(--acc)}100%{background:transparent;box-shadow:none}}
+.note{font-size:13px;color:var(--mut);margin-top:12px}
+.tools input{margin:0}
+/* chat */
+.chat{display:grid;grid-template-columns:minmax(0,1fr) 280px;gap:14px}
+#log{height:min(58vh,540px);overflow-y:auto;display:flex;flex-direction:column;gap:12px;padding:2px}
+.msg{max-width:min(640px,92%);padding:10px 14px;border-radius:10px;font-size:15px}
+.me{align-self:flex-end;background:var(--acc);color:#fff}
+.ai{align-self:flex-start;background:var(--bg);border:1px solid var(--line)}
+.tag{display:inline-block;font-size:12px;font-weight:600;padding:1px 8px;border-radius:4px;margin-bottom:6px}
+.tag.c{background:var(--accs);color:var(--acc)}
+.tag.r{background:light-dark(#f4f3ff,#251f45);color:light-dark(#5925dc,#b9a8ff)}
+.ai .f{font-size:13px;color:var(--mut);margin-top:6px}
+form#ask{display:flex;gap:8px;margin-top:12px}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chips button{background:var(--pan);border:1px solid var(--line);border-radius:99px;padding:8px 14px;min-height:40px;font-size:14px;text-align:left}
+.chips button:hover{border-color:var(--acc);color:var(--acc)}
+.tools{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px}
+.out{margin-top:16px;padding-top:14px;border-top:1px solid var(--line)}
+.out .big{font-size:24px;font-weight:600;letter-spacing:-.01em}
+.out p{margin:4px 0;font-size:14px;color:var(--mut)}
+.form2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 16px}
+@media(max-width:1000px){.g2,.chat,.g2e{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:860px){.app{grid-template-columns:1fr}aside{position:static;height:auto}nav.side{display:flex;overflow-x:auto;gap:4px;padding:0 12px 12px;flex:none}nav.side p{display:none}nav.side a{flex:none;white-space:nowrap}.acct{display:none}.sb-top{display:flex;justify-content:space-between;align-items:baseline}.divbtn{width:auto;margin:0 12px 10px}}
+@media(max-width:600px){.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.form2{grid-template-columns:1fr}table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8.5em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:8em;margin-inline-start:-8.5em;color:var(--mut)}.stack td:empty{display:none}}
+@media(prefers-reduced-motion:reduce){.flash{animation:none;outline:2px solid var(--acc)}}
+</style><script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+ <symbol id="logo" viewBox="0 0 48 48"><circle cx="22" cy="26" r="13" fill="#1e6bff"/><ellipse cx="22" cy="26" rx="5.5" ry="13" fill="none" stroke="#fff" stroke-opacity=".45"/><path d="M9 26h26" stroke="#fff" stroke-opacity=".45"/><ellipse cx="22" cy="26" rx="20" ry="6.5" fill="none" stroke="#7aa7ff" stroke-width="2" transform="rotate(-18 22 26)"/><path d="M15 33l9-9 5 4 11-14M34 13h7v7" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+</defs></svg>
+
+<section class="screen" id="s-auth"><div class="box">
+ <div class="brand"><svg width="40" height="40"><use href="#logo"/></svg><span class="wm">Augustan <b>OS</b></span></div>
+ <div class="card">
+  <div class="seg"><button type="button" id="m-in" class="on">Sign in</button><button type="button" id="m-up">Create account</button></div>
+  <form id="authf">
+   <div id="namewrap" hidden><label for="a-name">Full name</label><input id="a-name" autocomplete="name"></div>
+   <label for="a-email">Email</label><input id="a-email" type="email" autocomplete="email" value="owner@demo-creamery.example">
+   <label for="a-pass">Password</label><input id="a-pass" type="password" autocomplete="current-password" value="demo-pass">
+   <button class="btn" id="a-go">Sign in</button>
+  </form>
+ </div>
+ <p class="hint">Prototype only. Nothing is checked or saved, so any email works.</p>
+</div></section>
+
+<section class="screen" id="s-pick"><div class="pick">
+ <div class="box" style="width:auto"><div class="brand" style="justify-content:flex-start;margin:0"><svg width="32" height="32"><use href="#logo"/></svg><span class="wm">Augustan <b>OS</b></span></div></div>
+ <h1>Select a division</h1>
+ <p class="lead">Signed in as Demo Owner, Demo Creamery Group.</p>
+ <button class="divcard" id="pick-fin" type="button"><span class="ic"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#1e6bff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="M7 15l4-4 3 3 6-7"/></svg></span><div><b>Finance</b><span>Books, dashboards, franchise fees, reports and Ask Augustan</span></div><i aria-hidden="true">&rsaquo;</i></button>
+ <p style="margin-top:18px"><button class="lnkbtn" id="out1" type="button">Sign out</button></p>
+</div></section>
+
+<div class="app" id="app">
+<aside>
+ <div class="sb-top"><span class="wm">Augustan <b>OS</b></span><small>Financial intelligence</small></div>
+ <button class="divbtn" id="back" type="button">&lsaquo; Divisions <span>Finance</span></button>
+ <nav class="side" id="nav"></nav>
+ <div class="acct"><b>Demo Owner</b><small>Demo Creamery Group · Owner</small><div class="row"><button type="button" id="chpw">Change password</button><button type="button" id="out2">Sign out</button></div></div>
+</aside>
+<main>
+ <section class="view" id="v-dashboard">
+  <div class="vh"><div><h1>Dashboard</h1><p class="lead">Demo Creamery Group, 4 shops, Dec 2025 to Nov 2026.</p></div></div>
+  <div class="kpis" id="kpis"></div>
+  <div class="g2">
+   <div class="card" id="chartbox"><h2>Revenue and net profit by month</h2><svg id="chart" role="img" aria-label="Monthly revenue bars with net profit line"></svg><div class="legend"><span><i style="background:var(--acc)"></i>Revenue</span><span><i style="background:var(--ink)"></i>Net profit before debt</span></div></div>
+   <div class="card" id="alertbox"><h2>Needs attention</h2><div id="alerts"></div></div>
+  </div>
+  <div class="card" id="shopbox"><h2>Shops, last 12 months</h2><div class="scroll"><table class="stack" id="shops"></table></div></div>
+  <p class="note">All numbers are sample data for this prototype.</p>
+ </section>
+
+ <section class="view" id="v-command">
+  <div class="vh"><div><h1>Ask Augustan</h1><p class="lead">Ask about sales, costs, profit, cash or franchise fees in your own words. Every answer is tagged Calculated or AI reasoning and links to its source.</p></div></div>
+  <div class="chat">
+   <div class="card"><div id="log" aria-live="polite"></div>
+    <form id="ask"><input id="q" autocomplete="off" placeholder="e.g. Which shop has high labor?" aria-label="Ask a question"><button class="btn">Ask</button></form></div>
+   <div class="card"><h2>Try asking</h2><div class="chips" id="chips"></div><p class="note">Answers come from simple rules and your own books, not an AI service, so they cost nothing.</p></div>
+  </div>
+ </section>
+
+ <section class="view" id="v-accounts">
+  <div class="vh"><div><h1>Chart of accounts</h1><p class="lead">Balances as of Nov 30, 2026. Income and expense accounts show the last 12 months.</p></div></div>
+  <div class="card scroll"><table class="stack" id="coa"></table></div>
+ </section>
+
+ <section class="view" id="v-transactions">
+  <div class="vh"><div><h1>Transactions</h1><p class="lead">Recent activity across all shops.</p></div><input id="tx-q" placeholder="Search transactions" aria-label="Search transactions" style="width:min(280px,100%)"></div>
+  <div class="card scroll"><table class="stack" id="tx"></table></div>
+ </section>
+
+ <section class="view" id="v-franchise-fees">
+  <div class="vh"><div><h1>Franchise fees</h1><p class="lead">Royalty 6% and brand fund 2% of each shop's monthly sales, due on the 10th of the next month.</p></div></div>
+  <div class="kpis" id="ffk" style="grid-template-columns:repeat(auto-fit,minmax(180px,1fr))"></div>
+  <div class="card scroll"><table id="ff"></table></div>
+ </section>
+
+ <section class="view" id="v-reports">
+  <div class="vh"><div><h1>Reports</h1><p class="lead">Profit and loss, Dec 2025 to Nov 2026.</p></div></div>
+  <div class="card scroll"><table id="pl" style="min-width:1100px"></table></div>
+ </section>
+
+ <section class="view" id="v-tools">
+  <div class="vh"><div><h1>Calculators</h1><p class="lead">Start from your own numbers, then change any field to test a scenario.</p></div></div>
+  <div class="tools">
+   <div class="card"><h2>Break-even</h2>
+    <label for="be-fix">Fixed costs per shop per month ($)</label><input id="be-fix" type="number" value="9500">
+    <label for="be-tic">Average ticket ($)</label><input id="be-tic" type="number" value="7.80" step="0.1">
+    <label for="be-var">Variable costs (% of sales)</label><input id="be-var" type="number" value="62" step="0.5">
+    <div class="out" id="be-out"></div></div>
+   <div class="card"><h2>Cash runway</h2>
+    <label for="ru-cash">Cash on hand ($)</label><input id="ru-cash" type="number">
+    <label for="ru-burn">Monthly burn ($)</label><input id="ru-burn" type="number">
+    <div class="out" id="ru-out"></div></div>
+   <div class="card"><h2>What-if</h2>
+    <label for="wi-price">Raise prices by (%)</label><input id="wi-price" type="number" value="3" step="0.5">
+    <label for="wi-food">Food cost change (points)</label><input id="wi-food" type="number" value="0" step="0.5">
+    <label for="wi-lab">Lakeside labor cut (points)</label><input id="wi-lab" type="number" value="5" step="0.5">
+    <div class="out" id="wi-out"></div></div>
+  </div>
+ </section>
+
+ <section class="view" id="v-customers">
+  <div class="vh"><div><h1>Customers &amp; vendors</h1><p class="lead">Everyone you sell to or buy from.</p></div></div>
+  <div class="card scroll"><table class="stack" id="cv"></table></div>
+ </section>
+
+ <section class="view" id="v-invoices">
+  <div class="vh"><div><h1>Invoices</h1><p class="lead">Catering and event invoices to customers.</p></div></div>
+  <div class="card scroll"><table class="stack" id="inv"></table></div>
+ </section>
+
+ <section class="view" id="v-bills">
+  <div class="vh"><div><h1>Bills</h1><p class="lead">What you owe suppliers and the franchisor.</p></div></div>
+  <div class="card scroll"><table class="stack" id="bills"></table></div>
+ </section>
+
+ <section class="view" id="v-org-settings">
+  <div class="vh"><div><h1>Settings</h1><p class="lead">Company details and franchise terms used in every calculation.</p></div></div>
+  <div class="g2e">
+   <div class="card"><h2>Company</h2><div class="form2">
+    <div><label for="st-name">Company name</label><input id="st-name" value="Demo Creamery Group"></div>
+    <div><label for="st-fy">Fiscal year starts</label><select id="st-fy"><option>January</option><option>December</option></select></div>
+    <div><label for="st-cur">Currency</label><select id="st-cur"><option>USD ($)</option></select></div>
+    <div><label for="st-tz">Time zone</label><select id="st-tz"><option>America/Chicago</option><option>America/New_York</option></select></div>
+   </div></div>
+   <div class="card"><h2>Franchise terms</h2><div class="form2">
+    <div><label for="st-roy">Royalty (% of sales)</label><input id="st-roy" type="number" value="6" step="0.5"></div>
+    <div><label for="st-mkt">Brand fund (% of sales)</label><input id="st-mkt" type="number" value="2" step="0.5"></div>
+    <div><label for="st-due">Due day of next month</label><input id="st-due" type="number" value="10"></div>
+    <div><label for="st-late">Late fee (% per month)</label><input id="st-late" type="number" value="1.5" step="0.1"></div>
+   </div></div>
+  </div>
+  <div class="card"><h2>Members</h2><table class="stack"><thead><tr><th>Name</th><th>Email</th><th>Role</th></tr></thead><tbody><tr><td>Demo Owner</td><td>owner@demo-creamery.example</td><td>Owner</td></tr><tr><td>Sam Patel</td><td>sam@demo-creamery.example</td><td>Bookkeeper</td></tr><tr><td>Jordan Lee</td><td>jordan@demo-creamery.example</td><td>Shop manager</td></tr></tbody></table></div>
+  <p class="note">Changes here are not saved in this prototype.</p>
+ </section>
+</main>
+</div>
+<script>
+{
+const $=i=>document.getElementById(i);
+const usd=v=>{const a=Math.abs(v),s=v<0?'-':'';return a>=1e6?s+'$'+(a/1e6).toFixed(2)+'M':a>=1e4?s+'$'+(a/1e3).toFixed(1)+'k':s+'$'+Math.round(a).toLocaleString('en-US')};
+const full=v=>(v<0?'-$':'$')+Math.round(Math.abs(v)).toLocaleString('en-US');
+const pc=v=>v.toFixed(1)+'%';
+const sum=(a,f)=>a.reduce((x,y)=>x+f(y),0);
+const R12=[...Array(12).keys()];
+
+// ---------- sample data ----------
+const M=['Dec 25','Jan 26','Feb 26','Mar 26','Apr 26','May 26','Jun 26','Jul 26','Aug 26','Sep 26','Oct 26','Nov 26'];
+const MS=['Dec','Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov'];
+const F=[.55,.45,.5,.65,.85,1.15,1.45,1.55,1.4,1.0,.75,.6];
+const SH=[{n:'Downtown',b:38000,l:0},{n:'Riverside',b:34000,l:0},{n:'Mall',b:42000,l:0},{n:'Lakeside',b:30000,l:6}];
+const FOOD=[28.1,27.9,28.2,28.0,27.8,27.9,28.1,28.0,32.4,28.3,28.1,28.2];
+const OCC=6500,CORP=3000,ROY=6,MKT=2,CASH0=60000,DEBT=9000,MISS={s:1,m:7};
+const rows=SH.map((s,si)=>M.map((m,i)=>{const rev=Math.round(s.b*F[i]*(1+.03*Math.sin(i*1.7+si*2)));const lp=22+8*(1.55-F[i])/1.1+s.l;const food=rev*FOOD[i]/100,lab=rev*lp/100,fee=rev*(ROY+MKT)/100,oth=rev*.05+CORP/4;return{rev,food,lab,fee,oth,net:rev-food-lab-fee-OCC-oth}}));
+const tot=M.map((m,i)=>{const t={rev:0,food:0,lab:0,fee:0,oth:0,net:0};rows.forEach(r=>{for(const k in t)t[k]+=r[i][k]});return t});
+const missAmt=rows[MISS.s][MISS.m].rev*(ROY+MKT)/100;
+let c=CASH0;const cash=tot.map((t,i)=>c+=t.net-DEBT+(i===MISS.m?missAmt:0));
+const yr={rev:sum(tot,t=>t.rev),food:sum(tot,t=>t.food),lab:sum(tot,t=>t.lab),fee:sum(tot,t=>t.fee),oth:sum(tot,t=>t.oth),net:sum(tot,t=>t.net)};
+const burn=-sum([0,1,2,3],i=>tot[i].net-DEBT)/4;
+const runway=cash[11]/burn;
+const shopStats=SH.map((s,si)=>{const r=rows[si];const rev=sum(r,x=>x.rev);return{n:s.n,rev,food:sum(r,x=>x.food)/rev*100,lab:sum(r,x=>x.lab)/rev*100,prime:(sum(r,x=>x.food)+sum(r,x=>x.lab))/rev*100,net:sum(r,x=>x.net)}});
+const lake=shopStats[3],others=shopStats.slice(0,3),othLab=sum(others,s=>s.lab)/3;
+const lakeExtra=lake.rev*(lake.lab-othLab)/100;
+const foodJul=FOOD[7],foodAug=FOOD[8],foodExtra=tot[8].rev*(foodAug-foodJul)/100;
+const lateFee=missAmt*.015*4;
+const pFood=yr.food/yr.rev*100,pLab=yr.lab/yr.rev*100,pFee=yr.fee/yr.rev*100;
+const best=tot.reduce((b,t,i)=>t.rev>tot[b].rev?i:b,0),worst=tot.reduce((b,t,i)=>t.rev<tot[b].rev?i:b,0);
+const lost=tot.filter(t=>t.net<0).length;
+
+// ---------- nav ----------
+const NAV=[['Finance',[['dashboard','Dashboard'],['command','Ask Augustan'],['accounts','Chart of accounts'],['transactions','Transactions'],['franchise-fees','Franchise fees'],['reports','Reports'],['tools','Calculators']]],['Business',[['customers','Customers & vendors'],['invoices','Invoices'],['bills','Bills']]],['Admin',[['org-settings','Settings']]]];
+const views=NAV.flatMap(s=>s[1].map(x=>x[0]));
+$('nav').innerHTML=NAV.map(([t,it])=>`<p>${t}</p>`+it.map(([h,l])=>`<a href="#${h}" data-v="${h}">${l.replace('&','&amp;')}</a>`).join('')).join('');
+
+// ---------- dashboard ----------
+const K=[
+ {id:'kpi-rev',l:'Revenue, 12 months',v:usd(yr.rev),d:`Best month ${M[best]}: ${usd(tot[best].rev)}`},
+ {id:'kpi-food',l:'Food cost',v:pc(pFood),d:`Spiked to ${pc(foodAug)} in Aug`,c:'warn'},
+ {id:'kpi-lab',l:'Labor',v:pc(pLab),d:`Lakeside at ${pc(lake.lab)}`,c:'warn'},
+ {id:'kpi-prime',l:'Prime cost',v:pc(pFood+pLab),d:'Food + labor, target under 60%'},
+ {id:'kpi-fee',l:'Franchise fees',v:pc(pFee),d:'1 payment missed',c:'bad'},
+ {id:'kpi-run',l:'Cash runway',v:runway.toFixed(1)+' mo',d:`${usd(cash[11])} cash, ${usd(burn)}/mo winter burn`}
+];
+$('kpis').innerHTML=K.map(k=>`<div class="card k" id="${k.id}"><div class="l">${k.l}</div><div class="v ${k.c==='bad'?'bad':''}">${k.v}</div><div class="d ${k.c||''}">${k.d}</div></div>`).join('');
+const A=[
+ {t:'Missed royalty payment',p:`Riverside's July royalty and brand fund (${full(missAmt)}) was due Aug 10 and is still unpaid. Late fees so far: about ${full(lateFee)}.`,s:'ff-Riverside-7'},
+ {t:`Food cost spiked in August`,p:`${pc(foodAug)} of sales in Aug vs ${pc(foodJul)} in Jul, about ${full(foodExtra)} extra. Back to normal in Sep.`,s:'bill-dairy-aug'},
+ {t:'Lakeside labor is high',p:`${pc(lake.lab)} of sales over 12 months vs ${pc(othLab)} at the other shops.`,s:'shop-Lakeside',w:1}
+];
+$('alerts').innerHTML=A.map(a=>`<div class="al ${a.w?'w':''}"><b>${a.t}</b><p>${a.p}</p><button class="lnk" data-src="${a.s}">View source</button></div>`).join('');
+$('shops').innerHTML='<thead><tr><th>Shop</th><th class="n">Revenue</th><th class="n">Food</th><th class="n">Labor</th><th class="n">Prime cost</th><th class="n">Net profit</th></tr></thead><tbody>'+
+ shopStats.map(s=>`<tr id="shop-${s.n}"><td>${s.n}</td><td class="n">${usd(s.rev)}</td><td class="n">${pc(s.food)}</td><td class="n ${s.lab>30?'bad':''}">${pc(s.lab)}</td><td class="n">${pc(s.prime)}</td><td class="n">${usd(s.net)}</td></tr>`).join('')+'</tbody>';
+
+const svg=$('chart');
+function draw(){
+ const W=svg.clientWidth,H=svg.clientHeight;if(!W)return;const pl=48,pr=6,pt=10,pb=24,iw=W-pl-pr,ih=H-pt-pb;
+ const max=240000,min=-20000,y=v=>pt+ih*(max-v)/(max-min),bw=iw/12;
+ let s='';
+ [0,80000,160000,240000].forEach(v=>{s+=`<line x1="${pl}" x2="${W-pr}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)"/><text x="${pl-8}" y="${y(v)+4}" fill="var(--mut)" font-size="11" text-anchor="end">${v?'$'+v/1000+'k':'$0'}</text>`});
+ tot.forEach((t,i)=>{const x=pl+i*bw+bw*.2,w=bw*.6;
+  s+=`<rect x="${x}" y="${y(t.rev)}" width="${w}" height="${y(0)-y(t.rev)}" rx="3" fill="var(--acc)" fill-opacity="${i===8?1:.75}"><title>${M[i]}: ${usd(t.rev)} revenue, ${usd(t.net)} net</title></rect>`;
+  if(W>460||i%2===0)s+=`<text x="${x+w/2}" y="${H-6}" fill="var(--mut)" font-size="11" text-anchor="middle">${MS[i]}</text>`});
+ s+=`<polyline points="${tot.map((t,i)=>`${pl+i*bw+bw/2},${y(t.net)}`).join(' ')}" fill="none" stroke="var(--ink)" stroke-width="2"/>`+tot.map((t,i)=>`<circle cx="${pl+i*bw+bw/2}" cy="${y(t.net)}" r="3" fill="${t.net<0?'var(--red)':'var(--ink)'}"/>`).join('');
+ svg.innerHTML=s;
+}
+const ro=new ResizeObserver(draw);ro.observe(svg);
+
+// ---------- chart of accounts ----------
+const COA=[['1000','Cash on hand (registers & safe)','Asset',3200],['1010','Operating bank account','Asset',cash[11]-3200],['1100','Card deposits in transit','Asset',4850],['1300','Food & supplies inventory','Asset',18600],['1500','Equipment','Asset',96000],['1520','Leasehold improvements','Asset',240000],['1590','Accumulated depreciation','Asset',-58400],['1700','Franchise rights','Asset',120000],
+ ['2000','Accounts payable','Liability',21900],['2310','Tips payable','Liability',1240],['2400','Gift cards outstanding','Liability',6300],['2500','Royalties & fund fees payable','Liability',missAmt],['2700','Loans payable','Liability',186000],['3000',"Owner's capital",'Equity',250000],
+ ['4000','Food & beverage sales','Income',yr.rev],['5000','Cost of goods sold','Expense',yr.food],['6000','Wages','Expense',yr.lab],['6100','Franchise royalties','Expense',yr.rev*ROY/100],['6120','Brand fund fees','Expense',yr.rev*MKT/100],['6200','Rent','Expense',OCC*4*12],['6300','Other operating expenses','Expense',yr.oth],['7000','Interest expense','Expense',DEBT*12*.35]];
+$('coa').innerHTML='<thead><tr><th>Code</th><th>Account</th><th>Type</th><th class="n">Balance</th></tr></thead><tbody>'+COA.map(a=>`<tr id="coa-${a[0]}"><td>${a[0]}</td><td>${a[1]}</td><td>${a[2]}</td><td class="n">${full(a[3])}</td></tr>`).join('')+'</tbody>';
+
+// ---------- transactions ----------
+const r11=si=>rows[si][11].rev;
+const TX=[['Nov 30','POS sales deposit','Mall','Food & beverage sales',r11(2)/4],['Nov 30','POS sales deposit','Downtown','Food & beverage sales',r11(0)/4],['Nov 29','Payroll, Nov 16–29','All shops','Wages',-tot[11].lab/2],['Nov 28','Sweet Valley Dairy','Lakeside','Cost of goods sold',-1980],['Nov 27','POS sales deposit','Riverside','Food & beverage sales',r11(1)/4],['Nov 26','Coastal Cone Co.','All shops','Cost of goods sold',-2340],['Nov 25','Brightline Power','All shops','Other operating expenses',-1460],['Nov 22','POS sales deposit','Lakeside','Food & beverage sales',r11(3)/4],['Nov 20','Lakeside Catering, invoice 1043','Lakeside','Food & beverage sales',1850],['Nov 15','Payroll, Nov 2–15','All shops','Wages',-tot[11].lab/2],['Nov 10','Polar Brands Franchising, Oct fees','All shops','Franchise royalties',-tot[10].fee],['Nov 1','Rent, 4 shops','All shops','Rent',-OCC*4],['Nov 1','Loan payment, First Lakes Bank','Company','Loans payable',-DEBT]];
+function drawTx(){const q=$('tx-q').value.toLowerCase();$('tx').innerHTML='<thead><tr><th>Date</th><th>Description</th><th>Shop</th><th>Account</th><th class="n">Amount</th></tr></thead><tbody>'+TX.filter(t=>t.join(' ').toLowerCase().includes(q)).map(t=>`<tr><td class="nw">${t[0]}, 2026</td><td>${t[1]}</td><td>${t[2]}</td><td>${t[3]}</td><td class="n ${t[4]>0?'good':''}">${full(t[4])}</td></tr>`).join('')+'</tbody>'}
+$('tx-q').addEventListener('input',drawTx);drawTx();
+
+// ---------- franchise fees ----------
+$('ffk').innerHTML=[['Fees this year',usd(yr.fee),''],['Paid on time',`${4*12-1} of 48`,''],['Overdue',full(missAmt),'bad']].map(k=>`<div class="card k"><div class="l">${k[0]}</div><div class="v ${k[2]}">${k[1]}</div></div>`).join('');
+$('ff').innerHTML='<thead><tr><th>Sales month</th>'+SH.map(s=>`<th class="n">${s.n}</th>`).join('')+'<th class="n">Total</th></tr></thead><tbody>'+
+ R12.map(i=>`<tr><td class="nw">${M[i]}</td>`+SH.map((s,si)=>{const a=rows[si][i].rev*(ROY+MKT)/100,miss=si===MISS.s&&i===MISS.m;return`<td class="n" id="ff-${s.n}-${i}">${full(a)}<br>${miss?'<span class="pill r">Missed, due Aug 10</span>':'<span class="pill">Paid</span>'}</td>`}).join('')+`<td class="n">${full(tot[i].fee)}</td></tr>`).join('')+'</tbody>';
+
+// ---------- reports ----------
+const PL=[['Food & beverage sales',i=>tot[i].rev],['Cost of goods sold',i=>-tot[i].food],['Gross profit',i=>tot[i].rev-tot[i].food,1],['Wages',i=>-tot[i].lab],['Royalties & brand fund',i=>-tot[i].fee],['Rent',i=>-OCC*4],['Other operating expenses',i=>-tot[i].oth],['Net operating income',i=>tot[i].net,1,'pl-net'],['Loan payments',i=>-DEBT],['Net after debt',i=>tot[i].net-DEBT,1]];
+$('pl').innerHTML='<thead><tr><th></th>'+MS.map(m=>`<th class="n">${m}</th>`).join('')+'<th class="n">Total</th></tr></thead><tbody>'+
+ PL.map(([l,f,b,id])=>`<tr class="${b?'sub':''}" ${id?`id="${id}"`:''}><td class="nw">${l}</td>`+R12.map(i=>{const v=f(i);return`<td class="n ${v<0&&b?'bad':''}">${usd(v)}</td>`}).join('')+`<td class="n">${usd(sum(R12,f))}</td></tr>`).join('')+'</tbody>';
+
+// ---------- customers, invoices, bills ----------
+const CV=[['Polar Brands Franchising','Vendor','Franchisor','fees@polarbrands.example',missAmt],['Sweet Valley Dairy','Vendor','Dairy and mix','orders@sweetvalley.example',3960],['Coastal Cone Co.','Vendor','Cones, cups and paper','ar@coastalcone.example',2340],['Brightline Power','Vendor','Utilities','billing@brightline.example',0],['First Lakes Bank','Vendor','Loan','loans@firstlakes.example',0],['Lakeside Catering','Customer','Events','events@lakesidecatering.example',0],['Mall Management Office','Customer','Holiday events','office@mallmgmt.example',2400],['Riverside Little League','Customer','Team parties','coach@rll.example',640]];
+$('cv').innerHTML='<thead><tr><th>Name</th><th>Type</th><th>Category</th><th>Email</th><th class="n">Open balance</th></tr></thead><tbody>'+CV.map(c=>`<tr><td>${c[0]}</td><td><span class="pill ${c[1]==='Vendor'?'b':''}">${c[1]}</span></td><td>${c[2]}</td><td>${c[3]}</td><td class="n">${full(c[4])}</td></tr>`).join('')+'</tbody>';
+const INV=[['1046','Mall Management Office','Dec 2','Jan 1',2400,'Open'],['1045','Riverside Little League','Nov 14','Dec 14',640,'Overdue'],['1044','Mall Management Office','Nov 8','Dec 8',1200,'Paid'],['1043','Lakeside Catering','Oct 30','Nov 29',1850,'Paid'],['1042','Lakeside Catering','Sep 19','Oct 19',2100,'Paid']];
+const st=s=>`<span class="pill ${s==='Overdue'?'r':s==='Open'?'a':''}">${s}</span>`;
+$('inv').innerHTML='<thead><tr><th>Invoice</th><th>Customer</th><th>Issued</th><th>Due</th><th class="n">Amount</th><th>Status</th></tr></thead><tbody>'+INV.map(v=>`<tr><td>#${v[0]}</td><td>${v[1]}</td><td class="nw">${v[2]}</td><td class="nw">${v[3]}</td><td class="n">${full(v[4])}</td><td>${st(v[5])}</td></tr>`).join('')+'</tbody>';
+const BL=[['','Polar Brands Franchising','Riverside July royalty and brand fund','Aug 10',missAmt,'Overdue','bill-roy'],['','Sweet Valley Dairy','Dairy and mix, Dec 1–15','Dec 30',3960,'Open'],['','Coastal Cone Co.','Cones and cups, November','Dec 26',2340,'Open'],['','Sweet Valley Dairy','Dairy and mix, Sep (price back to normal)','Oct 15',11800,'Paid'],['','Sweet Valley Dairy','Dairy and mix, Aug, incl. one-time 14% cream surcharge','Sep 15',Math.round(tot[8].food*.55),'Paid','bill-dairy-aug'],['','Sweet Valley Dairy','Dairy and mix, Jul','Aug 15',Math.round(tot[7].food*.5),'Paid']];
+$('bills').innerHTML='<thead><tr><th>Vendor</th><th>Description</th><th>Due</th><th class="n">Amount</th><th>Status</th></tr></thead><tbody>'+BL.map(b=>`<tr ${b[6]?`id="${b[6]}"`:''}><td>${b[1]}</td><td>${b[2]}</td><td class="nw">${b[3]}</td><td class="n">${full(b[4])}</td><td>${st(b[5])}</td></tr>`).join('')+'</tbody>';
+
+// ---------- flow & routing ----------
+let signed=false;try{signed=sessionStorage.getItem('aug-in')==='1'}catch(e){}
+function show(){let h=location.hash.slice(1);
+ if(!signed&&h!=='signin'){location.replace('#signin');h='signin'}
+ if(signed&&!views.includes(h)&&h!=='divisions'){location.replace('#divisions');h='divisions'}
+ const inApp=views.includes(h);
+ $('s-auth').classList.toggle('on',h==='signin');$('s-pick').classList.toggle('on',h==='divisions');$('app').classList.toggle('on',inApp);
+ if(!inApp)return;
+ views.forEach(x=>$('v-'+x).classList.toggle('on',x===h));document.querySelectorAll('#nav a').forEach(a=>a.classList.toggle('on',a.dataset.v===h));if(h==='dashboard')draw()}
+addEventListener('hashchange',show);
+function setMode(m){$('m-in').classList.toggle('on',m==='in');$('m-up').classList.toggle('on',m==='up');$('namewrap').hidden=m==='in';$('a-go').textContent=m==='in'?'Sign in':'Create account';$('a-pass').autocomplete=m==='in'?'current-password':'new-password'}
+$('m-in').addEventListener('click',()=>setMode('in'));$('m-up').addEventListener('click',()=>setMode('up'));
+$('authf').addEventListener('submit',e=>{e.preventDefault();signed=true;try{sessionStorage.setItem('aug-in','1')}catch(x){}$('a-pass').value='';location.hash='divisions'});
+$('pick-fin').addEventListener('click',()=>{location.hash='dashboard'});
+$('back').addEventListener('click',()=>{location.hash='divisions'});
+const signout=()=>{signed=false;try{sessionStorage.removeItem('aug-in')}catch(x){}location.hash='signin'};
+$('out1').addEventListener('click',signout);$('out2').addEventListener('click',signout);
+$('chpw').addEventListener('click',e=>{e.target.textContent='Not in prototype';setTimeout(()=>e.target.textContent='Change password',1800)});
+show();
+function src(id){const el=$(id);if(!el)return;const v=el.closest('.view');location.hash=v.id.slice(2);show();const box=el.closest('tr,.card')||el;setTimeout(()=>{box.scrollIntoView({behavior:'smooth',block:'center'});box.classList.remove('flash');void box.offsetWidth;box.classList.add('flash')},30)}
+document.addEventListener('click',e=>{const b=e.target.closest('[data-src]');if(b)src(b.dataset.src)});
+
+// ---------- Ask Augustan ----------
+const C='c',RR='r';
+function wi(price,food,lab){const r=yr.rev*(1+price/100),dr=r-yr.rev;const nf=r*(pFood+food)/100;return dr-(nf-yr.food)-dr*.08-dr*.05+lake.rev*lab/100}
+const ANS=[
+ {k:/runway|cash|burn|last|survive|money left/,a:()=>[{t:C,h:`Cash lasts about <b>${runway.toFixed(1)} months</b>. Cash on Nov 30 is ${full(cash[11])}. Last winter (Dec to Mar) you burned an average of ${full(burn)} a month after loan payments, so ${usd(cash[11])} ÷ ${usd(burn)} = ${runway.toFixed(1)} months.`,f:'Cash ÷ average Dec–Mar burn',s:'kpi-run',sl:'Cash runway'},
+   {t:RR,h:`That covers this slow season with some room, and sales usually turn positive again in April. Paying the overdue Riverside fees will cut about ${usd(missAmt+lateFee)} from it.`}]},
+ {k:/labor|staff|wage|payroll|schedul/,a:()=>[{t:C,h:`<b>Lakeside</b> has the high labor: ${pc(lake.lab)} of sales over 12 months, against ${pc(othLab)} at the other three shops. That gap cost about ${full(lakeExtra)} this year.`,f:'Wages ÷ sales, Dec–Nov',s:'shop-Lakeside',sl:'Shops table, Lakeside'},
+   {t:RR,h:`Lakeside is the smallest shop but staffs like the others, so the gap is widest in slow months. Trimming one weekday shift in the off-season is the usual first fix.`}]},
+ {k:/food|cogs|dairy|ingredient|spike|supplier|august|aug\b/,a:()=>[{t:C,h:`Food cost jumped to <b>${pc(foodAug)}</b> in August from ${pc(foodJul)} in July, about ${full(foodExtra)} extra. It was back to ${pc(FOOD[9])} in September.`,f:'Cost of goods sold ÷ sales, by month',s:'kpi-food',sl:'Food cost'},
+   {t:RR,h:`It hit every shop in the same month and then reversed, which points to the supplier, not waste. The August Sweet Valley Dairy bill includes a one-time 14% cream surcharge. Worth asking them for a credit.`,s:'bill-dairy-aug',sl:'Bills, August dairy bill'}]},
+ {k:/royalt|franchise|fee|missed|overdue|owe|late|brand fund/,a:()=>[{t:C,h:`<b>Riverside's July royalty and brand fund were never paid</b>: ${full(missAmt)} (8% of ${full(rows[1][7].rev)} sales), due Aug 10. At 1.5% a month, late fees are about ${full(lateFee)} so far. The other 47 payments this year were on time.`,f:'July sales × 8%; late fee 1.5%/mo',s:'ff-Riverside-7',sl:'Franchise fees, Riverside July'},
+   {t:RR,h:`Pay it now. A payment this far overdue can lead to a default notice under most franchise agreements, which matters far more than the fee.`}]},
+ {k:/prime/,a:()=>[{t:C,h:`Prime cost (food + labor) is <b>${pc(pFood+pLab)}</b> for the year: food ${pc(pFood)}, labor ${pc(pLab)}. Lakeside is highest at ${pc(lake.prime)}.`,f:'(Food + wages) ÷ sales',s:'kpi-prime',sl:'Prime cost'}]},
+ {k:/last month|november|how did we do/,a:()=>[{t:C,h:`November sales were ${full(tot[11].rev)}, net ${full(tot[11].net)} before loan payments. That is normal for the start of winter: ${pc(tot[11].food/tot[11].rev*100)} food cost and ${pc(tot[11].lab/tot[11].rev*100)} labor.`,f:'November P&L',s:'pl-net',sl:'Reports, profit and loss'}]},
+ {k:/revenue|sales|best|busiest|summer|winter|season|month/,a:()=>[{t:C,h:`Sales for the 12 months were <b>${full(yr.rev)}</b>. Best month was ${M[best]} at ${full(tot[best].rev)}; slowest was ${M[worst]} at ${full(tot[worst].rev)}, about ${(tot[best].rev/tot[worst].rev).toFixed(1)}× less.`,f:'Sum of 4 shops by month',s:'chartbox',sl:'Revenue chart'}]},
+ {k:/profit|margin|net|make money/,a:()=>[{t:C,h:`Net operating income was <b>${full(yr.net)}</b> (${pc(yr.net/yr.rev*100)} margin). After ${full(DEBT*12)} of loan payments that leaves ${full(yr.net-DEBT*12)}. ${lost} months lost money.`,f:'Sales − costs, Dec–Nov',s:'pl-net',sl:'Reports, profit and loss'}]},
+ {k:/break.?even/,a:()=>[{t:C,h:`Each shop needs about <b>${full(9500/0.38)}</b> a month to break even, roughly ${Math.round(9500/0.38/7.8/30)} customers a day at a $7.80 ticket. Shops run below that from November to March.`,f:'Fixed costs ÷ (1 − variable %)',s:'be-fix',sl:'Break-even calculator'}]},
+ {k:/what.?if|raise|price|increase/,a:()=>[{t:C,h:`A 3% price increase plus bringing Lakeside labor down 5 points would add about <b>${full(wi(3,0,5))}</b> a year, assuming the same number of customers.`,f:'What-if calculator',s:'wi-price',sl:'What-if calculator'}]},
+ {k:/issue|wrong|problem|alert|attention|summary|brief|worry|status|how are we/,a:()=>[{t:RR,h:`Three things need you:<br>1. Riverside's July franchise fees (${full(missAmt)}) are still unpaid.<br>2. Food cost spiked to ${pc(foodAug)} in August from a dairy surcharge.<br>3. Lakeside labor runs ${pc(lake.lab)}, well above the other shops.<br>Cash lasts ${runway.toFixed(1)} months, so there is time to fix these before spring.`,s:'alertbox',sl:'Needs attention'}]}
+];
+function answer(q){const m=ANS.find(x=>x.k.test(q.toLowerCase()));return m?m.a():[{t:RR,h:`I can't answer that in this prototype yet. Try runway, labor, food cost, royalties, prime cost, last month, sales, profit, break-even or "what needs attention?"`}]}
+function bubble(b){const d=document.createElement('div');d.className='msg ai';d.innerHTML=`<span class="tag ${b.t}">${b.t===C?'Calculated':'AI reasoning'}</span><div>${b.h}</div>${b.f||b.s?`<div class="f">${b.f?b.f:''}${b.f&&b.s?' · ':''}${b.s?`<button class="lnk" data-src="${b.s}">Source: ${b.sl}</button>`:''}</div>`:''}`;return d}
+function ask(q,instant){const log=$('log');const me=document.createElement('div');me.className='msg me';me.textContent=q;log.appendChild(me);const out=answer(q);const add=()=>{out.forEach(b=>log.appendChild(bubble(b)));log.scrollTop=log.scrollHeight};instant?add():setTimeout(add,300);log.scrollTop=log.scrollHeight}
+const CH=['How did we do last month?','Which shop has high labor?','Why did food cost jump in August?','Did we pay all the royalties?','How long will our cash last?','What if prices go up 3%?','What needs attention?'];
+$('chips').innerHTML=CH.map(c=>`<button type="button">${c}</button>`).join('');
+$('chips').addEventListener('click',e=>{const b=e.target.closest('button');if(b)ask(b.textContent)});
+$('ask').addEventListener('submit',e=>{e.preventDefault();const q=$('q').value.trim();if(!q)return;$('q').value='';ask(q)});
+ask('What needs attention?',true);
+
+// ---------- calculators ----------
+const num=i=>parseFloat($(i).value)||0;
+$('ru-cash').value=Math.round(cash[11]);$('ru-burn').value=Math.round(burn);
+function calc(){
+ const fix=num('be-fix'),tic=num('be-tic'),vr=num('be-var');
+ if(vr>=100||tic<=0)$('be-out').innerHTML='<p>Variable costs must be under 100% and the ticket above $0.</p>';
+ else{const be=fix/(1-vr/100);$('be-out').innerHTML=`<div class="big">${full(be)}/mo</div><p>Sales each shop needs to break even.</p><p>About ${Math.round(be/tic/30)} customers a day at $${tic.toFixed(2)}.</p>`}
+ const ca=num('ru-cash'),bu=num('ru-burn');
+ $('ru-out').innerHTML=bu<=0?'<div class="big good">Cash positive</div><p>No burn, so no runway limit.</p>':`<div class="big">${(ca/bu).toFixed(1)} months</div><p>${full(ca)} ÷ ${full(bu)} a month.</p>`;
+ const d=wi(num('wi-price'),num('wi-food'),num('wi-lab'));
+ $('wi-out').innerHTML=`<div class="big ${d>=0?'good':'bad'}">${d>=0?'+':''}${full(d)}/yr</div><p>Change in yearly profit vs. the last 12 months (${full(yr.net)}).</p><p>Assumes customer counts stay the same.</p>`;
+}
+document.querySelectorAll('.tools input').forEach(i=>i.addEventListener('input',calc));calc();
+}
+</script>
+<script type="module">const h=self.claude?.hot,$=i=>document.getElementById(i),v=e=>/checkbox|radio/.test(e.type)?e.checked:e.value,was={},t={},L=new Promise(r=>addEventListener('DOMContentLoaded',r)).then(()=>document.querySelectorAll('input,textarea,select').forEach(e=>{if(/^[cr]|-o/.test(e.type)||!/[^a-z](file|select-m.*|pass(wd|words?|code|phrase|port)?|pwd|[a-z]*(secret|token)|(api|private)[\W_]*keys?|cc(n.*)?|(credit|debit)?card(n.*)?|cv[vc]|security[\W_]*(code|num.*)|ssn|iban|pin(code)?|t?otp|(account|routing)[\W_]*n(um(ber)?|o)|one-time)[^a-z]/i.test(['',e.type,e.id,e.name,e.autocomplete,e.ariaLabel,e.placeholder,e.labels?.[0]?.textContent,''].join().replace(/[A-Z]+/g,c=>' '+c)))was[e.id]=v(e)}));let n=0;for(const x of['keydown','pointerdown'])addEventListener(x,e=>e.isTrusted&&(n=0),true);addEventListener('input',e=>{t[e.target.id]=1;h?.snapshot(()=>({_:Object.keys(t).filter(i=>i in was&&$(i)).map(i=>[i,was[i],v($(i))]),n:n+1}))},true);h?.ready(async d=>{await L;if((n=d.n|0)<9)d._?.forEach(([i,a,b])=>{const e=$(i),c=e&&v(e);if(e&&was[i]===a&&c!==b)if(b===!!b)e.click();else if(e.value=b,e.value!==b)e.value=c;else for(const x of['input','change'])e.dispatchEvent(new Event(x,{bubbles:true}))})})</script>
+</body></html>

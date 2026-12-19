@@ -14,7 +14,7 @@ const geistMono = Geist_Mono({
 
 export const metadata: Metadata = {
   title: "Augustan OS",
-  description: "Advanced Technology & Logistics Automation System",
+  description: "Financial intelligence for multi-location businesses",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

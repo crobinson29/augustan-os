@@ -2,7 +2,7 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { inputClass } from "@/components/form";
 import { PageHeader } from "@/components/page-header";
-import { ToolResultCard } from "@/components/tool-result";
+import { AnswerLabel, ToolResultCard } from "@/components/tool-result";
 import { db } from "@/lib/db";
 import { requireMember } from "@/lib/session";
 import { aiCost, aiSettings, type AiToolCall } from "@/modules/finance/ai-chat";
@@ -94,7 +94,7 @@ async function CommandView({ searchParams }: { searchParams: PageProps<"/command
                   />
                 ) : null}
                 {isLatest && live.length > 0 ? (
-                  live.map((r, i) => <ToolResultCard key={i} result={r} />)
+                  live.map((r, i) => <ToolResultCard key={i} result={r} label="Calculated" />)
                 ) : m.mode === "ai" ? null : (
                   <p
                     role={isLatest ? "status" : undefined}
@@ -102,7 +102,13 @@ async function CommandView({ searchParams }: { searchParams: PageProps<"/command
                       m.tool ? "border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-950" : "border-amber-300 bg-amber-50 text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200"
                     }`}
                   >
-                    {m.answer}
+                    {m.tool ? (
+                      <>
+                        <AnswerLabel kind="calculated" />
+                        <br />
+                      </>
+                    ) : null}
+                    <span className="whitespace-pre-line">{m.answer}</span>
                   </p>
                 )}
               </div>
@@ -207,11 +213,11 @@ function AiAnswer({
   const cost = model && inputTokens !== null && outputTokens !== null ? aiCost(model, inputTokens, outputTokens) : null;
   return (
     <div role={isLatest ? "status" : undefined} className="rounded-lg border border-violet-200 bg-white p-3 text-sm dark:border-violet-900 dark:bg-zinc-950">
+      <AnswerLabel kind="ai" />
       <p className="whitespace-pre-line">{answer}</p>
       <div className="mt-2 border-t border-zinc-100 pt-2 text-xs text-zinc-500 dark:border-zinc-800">
         <p>
-          <span className="font-medium text-violet-700 dark:text-violet-300">AI answer</span>
-          {model ? ` by ${model}` : ""}.{" "}
+          {model ? `Written by ${model}. ` : ""}
           {calls.length > 0 ? "Based on these tool results:" : "No tool results were used, so it contains no figures from your books."}
         </p>
         {calls.length > 0 ? (

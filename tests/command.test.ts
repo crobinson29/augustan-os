@@ -252,3 +252,35 @@ describe("comparing shops", () => {
     expect(describeToolCall("compare_shops", { shops: "Nowhere, Mall" }, shops, today)).toContain('"Nowhere, Mall"');
   });
 });
+
+describe("what needs attention", () => {
+  test("general worry questions pick it, over the last 12 months by default", () => {
+    expect(ask("What needs attention?")).toEqual({ tool: "needs_attention", input: {}, understood: "Needs attention · last 12 months" });
+    for (const q of ["any problems?", "what's wrong", "anything I should worry about", "red flags", "any issues this year"]) {
+      expect(ask(q)).toMatchObject({ tool: "needs_attention" });
+    }
+    expect(ask("any problems this year")).toEqual({
+      tool: "needs_attention",
+      input: { period: "2026-01-01 to 2026-12-18" },
+      understood: "Needs attention · 2026-01-01 to 2026-12-18",
+    });
+  });
+
+  test("a shop name is ignored: it always looks at every shop", () => {
+    expect(ask("what needs attention at Lakeside")).toEqual({ tool: "needs_attention", input: {}, understood: "Needs attention · last 12 months" });
+  });
+
+  test("something specific goes to its own tool", () => {
+    expect(ask("any problems with labor at Lakeside")).toMatchObject({ tool: "cost_ratios", input: { shop: "S4" } });
+    expect(ask("any issues with the royalties in July")).toMatchObject({ tool: "franchise_fees" });
+  });
+
+  test("the design's example questions are understood", () => {
+    expect(ask("Which shop has high labor?")).toMatchObject({ tool: "cost_ratios" });
+    expect(ask("Why did food cost jump in August?")).toMatchObject({ tool: "cost_ratios", input: { period: "2026-08-01 to 2026-08-31" } });
+    expect(ask("Did we pay all the royalties?")).toMatchObject({ tool: "franchise_fees" });
+    expect(ask("How long will our cash last?")).toMatchObject({ tool: "cash_runway" });
+    expect(ask("What if prices go up 3%?")).toMatchObject({ tool: "what_if", input: { price: "+3%" } });
+    expect(exampleQuestions[0]).toBe("What needs attention?");
+  });
+});

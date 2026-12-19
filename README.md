@@ -1,6 +1,6 @@
 # Augustan OS
 
-**Advanced Technology & Logistics Automation System**: an AI-powered business operating system.
+An AI-powered business operating system.
 The current goal is **Augustan V1**, a financial intelligence and business management app.
 
 ## Run it on your computer

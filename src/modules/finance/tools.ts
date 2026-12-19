@@ -41,6 +41,7 @@ import {
   signedBps,
   type Variance,
 } from "./budgets";
+import { attentionAnswer, feeFindings, monthFindings, MONTH_GAP_BPS, SHOP_GAP_BPS, shopFindings, sortFindings, type Finding } from "./attention";
 import { checkFees } from "./fee-check";
 import { formatRate, monthRange } from "./franchise-fees";
 import { accountTotals, cashOnDate, loadScope, monthlyTotals, type ReportScope } from "./report-data";
@@ -49,7 +50,7 @@ import { isInputError, parsePercentChange, parsePeriod, parseShop, parseShops, t
 
 // ─── Shapes ─────────────────────────────────────────────────────────────────
 
-export type ToolFigure = { label: string; value: string; href?: string; tone?: "good" | "bad" };
+export type ToolFigure = { label: string; value: string; href?: string; tone?: "good" | "bad" | "warn" };
 export type ToolLink = { label: string; href: string };
 
 export type ToolResult = {
@@ -450,6 +451,107 @@ const franchiseFees: Tool = {
   },
 };
 
+const attentionTool: Tool = {
+  name: "needs_attention",
+  title: "Needs attention",
+  description:
+    "Looks for problems an owner should hear about first: franchise fees recorded short, a shop whose labor or food cost is well above the others, and months where food cost jumped.",
+  examples: ["what needs attention", "any problems", "anything I should worry about this year"],
+  params: [param.period],
+  async run({ scope, today }, input) {
+    // Default: the last 12 finished months.
+    const asked = parsePeriod(input.period ?? "", today) ?? (parsePeriod("last 12 months", today) as Period);
+    if (isInputError(asked)) return asked;
+    // A half-finished month would look like a jump: a longer period stops at the end of last month.
+    const done = completedPeriod(asked.from, asked.to, today.toISOString().slice(0, 10));
+    const period: Period = done.cut ? { from: done.from, to: done.to, label: `${done.from} to ${done.to}` } : asked;
+    if (scope.entityIds.length !== 1 || !scope.locations) return { error: "Choose one company first: problems are looked for per company." };
+    const fmt = money$(scope);
+    const todayText = today.toISOString().slice(0, 10);
+    const months = monthsInPeriod(period.from, period.to).map((m) => {
+      const range = monthRange(m.month)!;
+      return { ...m, range, label: range.start.toLocaleDateString("en-US", { month: "long", year: "numeric", timeZone: "UTC" }) };
+    });
+    // Fees are checked for whole months that are due: by the 10th of the next month.
+    const dueMonths = months.filter((m) => m.days === m.of && `${shiftMonth(m.month, 1)}-10` <= todayText);
+
+    const entity = await db.entity.findUnique({ where: { id: scope.entityIds[0] }, select: { royaltyRateBps: true, brandFundRateBps: true } });
+    const royalty = entity?.royaltyRateBps ?? 0;
+    const fund = entity?.brandFundRateBps ?? 0;
+    const [byShop, byMonth, feeRows] = await Promise.all([
+      accountTotals({ scope, from: period.from, to: period.to, columns: "location", incomeAndExpenseOnly: true }),
+      Promise.all(
+        months.map((m) => {
+          const from = period.from > `${m.month}-01` ? period.from : `${m.month}-01`;
+          const end = `${m.month}-${String(m.of).padStart(2, "0")}`;
+          return accountTotals({ scope, from, to: period.to < end ? period.to : end, columns: "none", incomeAndExpenseOnly: true });
+        }),
+      ),
+      royalty || fund
+        ? Promise.all(dueMonths.map((m) => checkFees(db, { entityId: scope.entityIds[0], start: m.range.start, end: m.range.end, royaltyBps: royalty, brandFundBps: fund })))
+        : Promise.resolve([]),
+    ]);
+
+    const findings = sortFindings([
+      ...feeFindings(dueMonths.map((m, i) => ({ month: m.month, label: m.label, rows: feeRows[i] ?? [] })), fmt),
+      ...shopFindings(scope.locations.map((l) => ({ id: l.id, name: l.name, costs: costBreakdown(byShop.filter((t) => t.column === l.id)) })), fmt),
+      ...monthFindings(months.map((m, i) => ({ month: m.month, label: m.label, costs: costBreakdown(byMonth[i]) })), fmt),
+    ]);
+
+    const periodText = `${period.from} to ${period.to}`;
+    const hrefOf = (f: Finding): string => {
+      const s = f.source;
+      if (s.kind === "fees") return `/franchise-fees?entity=${scope.key}&month=${s.month}`;
+      if (s.kind === "month") {
+        const end = `${s.month}-${String(daysInMonthOf(s.month)).padStart(2, "0")}`;
+        return `/reports?entity=${scope.key}&from=${s.month}-01&to=${end}`;
+      }
+      const shop = scope.locations!.find((l) => l.id === s.shopId);
+      return `/tools?${new URLSearchParams({ tool: "cost_ratios", period: periodText, shop: shop?.code ?? shop?.name ?? "" })}#cost_ratios`;
+    };
+    const monthName = (month: string) => monthRange(month)!.start.toLocaleDateString("en-US", { month: "long", year: "numeric", timeZone: "UTC" });
+    const sourceLabel = (f: Finding) => {
+      const s = f.source;
+      if (s.kind === "fees") return `Franchise fees, ${monthName(s.month)}`;
+      if (s.kind === "month") return `Profit & loss, ${monthName(s.month)}`;
+      return `Cost ratios, ${scope.locations!.find((l) => l.id === s.shopId)?.name ?? "shop"}`;
+    };
+    // One link per page: two shops short in the same month share the franchise fee page.
+    const findingLinks = [...new Map(findings.map((f) => [hrefOf(f), { label: sourceLabel(f), href: hrefOf(f) }])).values()];
+
+    const notes: string[] = [];
+    if (done.cut) {
+      const thisMonth = today.toLocaleDateString("en-US", { month: "long", timeZone: "UTC" });
+      notes.push(`${thisMonth} isn't finished yet, so this looks at ${done.from} to ${done.to}.`);
+    }
+    if (!royalty && !fund) notes.push("No franchise fee rates are set for this company, so fees weren't checked.");
+    else if (dueMonths.length < months.length) notes.push("Franchise fees are checked only for whole months whose fees were due by the 10th of the next month.");
+    return {
+      title: `Needs attention, ${period.label}`,
+      answer: attentionAnswer(findings, period.label),
+      figures: findings.map((f) => ({
+        label: f.title,
+        value: `${fmt(f.amount)} ${f.severity === "bad" ? "missing" : "more"}`,
+        href: hrefOf(f),
+        tone: f.severity === "bad" ? "bad" : "warn",
+      })),
+      method:
+        `Franchise fees: each shop's recorded royalty and brand fund against ${formatRate(royalty)} and ${formatRate(fund)} of its sales, month by month (gaps under $1 or 1% are rounding). ` +
+        `Shops: labor and food cost as a share of sales, against the other shops together; a gap of ${SHOP_GAP_BPS / 100} points or more counts. ` +
+        `Months: food cost as a share of sales, against the middle (median) month; ${MONTH_GAP_BPS / 100} points or more above counts. ` +
+        `Amounts are the sales × the gap.`,
+      sources: [
+        plLink(scope, period),
+        ...findingLinks,
+      ],
+      notes: notes.length > 0 ? notes : undefined,
+    };
+  },
+};
+
+/** Days in a "YYYY-MM" month. */
+const daysInMonthOf = (month: string) => new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0)).getUTCDate();
+
 const budgetTool: Tool = {
   name: "budget_vs_actual",
   title: "Budget vs actual",
@@ -600,7 +702,7 @@ const compareTool: Tool = {
 
 // ─── The list ───────────────────────────────────────────────────────────────
 
-const tools = [profitAndLoss, costRatios, breakEven, whatIfTool, runway, forecast, franchiseFees, budgetTool, compareTool];
+const tools = [profitAndLoss, costRatios, breakEven, whatIfTool, runway, forecast, franchiseFees, budgetTool, compareTool, attentionTool];
 export type ToolName =
   | "profit_and_loss"
   | "cost_ratios"
@@ -610,7 +712,8 @@ export type ToolName =
   | "sales_forecast"
   | "franchise_fees"
   | "budget_vs_actual"
-  | "compare_shops";
+  | "compare_shops"
+  | "needs_attention";
 
 /** What each tool does and takes, without the code: safe to show on any page. */
 export const toolList: ToolInfo[] = tools.map(({ name, title, description, examples, params }) => ({ name, title, description, examples, params }));

@@ -30,6 +30,7 @@ const toolTitles: Record<ToolName, string> = {
   franchise_fees: "Franchise fee check",
   budget_vs_actual: "Budget vs actual",
   compare_shops: "Compare shops",
+  needs_attention: "Needs attention",
 };
 
 /** Tools that look at one shop or all shops together, so they can't compare named shops. */
@@ -38,6 +39,7 @@ const compareWords = /\bcompar(?:e|ed|ing|ison)\b|\bside by side\b|\bshop by sho
 
 /** Example questions, one or two per tool, shown when a question isn't understood. */
 export const exampleQuestions = [
+  "What needs attention?",
   "How did we do last month?",
   "Labor at Lakeside in July",
   "Food cost % in August",
@@ -63,6 +65,8 @@ const toolRules: [ToolName, RegExp][] = [
   ["sales_forecast", /\bforecast\b|\bpredict|\bprojection\b|\bnext (?:month|quarter|few months)\b|\bwill (?:sales|we sell)\b/],
   ["cost_ratios", /\bfood cost|\blabou?r\b|\bprime cost\b|\bratios?\b|\bwages?\b|\bpayroll\b|\bstaff(?:ing)? cost/],
   ["profit_and_loss", /\bprofit|\bloss(?:es)?\b|\bsales\b|\brevenue\b|\bmargin\b|\bp ?& ?l\b|\bhow did\b|\bhow (?:are|were|is|was) (?:we|things|it|business)\b|\bmak(?:e|ing) money\b|\blos(?:e|ing|t) money\b|\bearn/],
+  // Last, so a question naming something specific ("problems with labor") goes to that tool.
+  ["needs_attention", /\bneeds? (?:my |our |your |any )?attention\b|\bwhat(?:'s| is) wrong\b|\banything wrong\b|\bproblems?\b|\bissues?\b|\balerts?\b|\bred flags?\b|\bworr(?:y|ied|ying)\b|\bwatch out\b|\bconcerns?\b/],
 ];
 
 const monthWords = "january|february|march|april|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sept|sep|oct|nov|dec";
@@ -201,7 +205,7 @@ export function interpretCommand<T extends ShopOption>(
     delete input.shop;
     if (named.length > 1) input.shops = named.map((s) => s.code ?? s.name).join(", ");
     else if (allShops || compareWords.test(text)) delete input.shops; // every shop
-  } else if (tool === "franchise_fees") delete input.shop;
+  } else if (tool === "franchise_fees" || tool === "needs_attention") delete input.shop;
   else if (named.length === 1) input.shop = named[0].code ?? named[0].name;
   else if (allShops) delete input.shop;
 
@@ -228,12 +232,13 @@ export function describeToolCall(tool: ToolName, input: ToolInput, shops: readon
   if (tool === "compare_shops") {
     const list = parseShops(input.shops ?? "", shops);
     parts.push(isInputError(list) ? `"${input.shops}"` : list.length === shops.length ? "All shops" : list.map((s) => s.name).join(", "));
-  } else if (tool !== "franchise_fees") {
+  } else if (tool !== "franchise_fees" && tool !== "needs_attention") {
     const shop = input.shop ? parseShop(input.shop, shops) : null;
     parts.push(shop && !isInputError(shop) ? shop.name : input.shop?.trim() ? `"${input.shop}"` : "All shops");
   }
   const periodRead = input.period?.trim() ? parsePeriod(input.period, today) : null;
-  parts.push(periodRead && !isInputError(periodRead) ? periodRead.label : input.period?.trim() ? `"${input.period}"` : "last month (no period given)");
+  const noPeriod = tool === "needs_attention" ? "last 12 months" : "last month (no period given)";
+  parts.push(periodRead && !isInputError(periodRead) ? periodRead.label : input.period?.trim() ? `"${input.period}"` : noPeriod);
 
   if (tool === "what_if") {
     const names: Record<Change, string> = { price: "prices", volume: "customers", cost: "food costs", fixed: "fixed costs" };
