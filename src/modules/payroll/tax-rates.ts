@@ -182,6 +182,41 @@ const states2026: Record<StateCode, StateRates> = {
   WY: st("Wyoming", 7.25, 2.13, none, "State law is $5.15; federal $7.25 applies to most employers."),
 };
 
+/** A state's 2027 minimum wage, keeping its 2026 income tax (2027 brackets aren't published yet). */
+const raise = (base: StateRates, minimumWage: number, tipped: number | null, minimumWageNote?: string): StateRates => ({
+  ...base,
+  minimumWage: d(minimumWage),
+  tippedCashWage: tipped === null ? null : d(tipped),
+  minimumWageNote: minimumWageNote ?? base.minimumWageNote,
+});
+
+/**
+ * 2027. Minimum wages that change on January 1, 2027: Michigan from the US Department of Labor
+ * (updated November 5, 2026); the others from Job.com (October 23, 2026) and GovDocs (December 2026),
+ * which agree, except Arizona and Vermont (GovDocs only) and a few tipped wages: check each state's
+ * labor department. Oregon and DC change July 1 (not known yet). Income tax: the 2026 brackets
+ * (ESTIMATES) until the Tax Foundation's 2027 table is out (usually February).
+ */
+const states2027: Record<StateCode, StateRates> = {
+  ...states2026,
+  AZ: raise(states2026.AZ, 15.65, 12.65, "2027 rate from one source only: check the Industrial Commission of Arizona."),
+  CA: raise(states2026.CA, 17.4, 17.4),
+  CO: raise(states2026.CO, 15.71, 12.69),
+  CT: raise(states2026.CT, 17.48, 6.38),
+  ME: raise(states2026.ME, 15.7, 7.85),
+  MI: raise(states2026.MI, 15, 6.3, "Tipped wage rises each year until 2031."),
+  MN: raise(states2026.MN, 11.87, 11.87),
+  MT: raise(states2026.MT, 11.2, 11.2),
+  NE: raise(states2026.NE, 15.26, 2.13),
+  NJ: raise(states2026.NJ, 16.48, 6.61, "$16.25 for employers with fewer than 6 employees and seasonal staff."),
+  OH: raise(states2026.OH, 11.4, 5.7, "Employers with $419,000+ in gross receipts; smaller ones $7.25."),
+  RI: raise(states2026.RI, 17, 3.89),
+  SD: raise(states2026.SD, 12.3, 6.15),
+  VT: raise(states2026.VT, 14.91, 7.46, "2027 rate from one source only: check the Vermont Department of Labor."),
+  VA: raise(states2026.VA, 13.75, 2.13, "Rises to $15.00 on January 1, 2028."),
+  WA: raise(states2026.WA, 17.73, 17.73),
+};
+
 export const payrollRates: Record<number, YearRates> = {
   2026: {
     year: 2026,
@@ -273,6 +308,99 @@ export const payrollRates: Record<number, YearRates> = {
       unemploymentDefaultRateBps: 335,
     },
     states: states2026,
+    federalMinimumWage: d(7.25),
+    overtimeAfterHoursPerWeek: 40,
+  },
+  2027: {
+    year: 2027,
+    sources: [
+      "IRS Publication 15-T (2027), Worksheet 1A and the 2027 Percentage Method Tables for Automated Payroll Systems (irs.gov/publications/p15t, read December 19, 2026; check for a later revision).",
+      "Social Security wage base $192,300 for 2027 (Social Security Administration, October 14, 2026); rates unchanged (IRS Topic 751).",
+      "FUTA: 6.0% less the 5.4% state credit = 0.6% on the first $7,000 (IRS Form 940).",
+      "Illinois: 2027 IL-700-T (tax.illinois.gov, R-12/26): 4.95%; IL-W-4 Line 1 $3,025, Line 2 $1,000.",
+      "Illinois unemployment (IDES EA-50, 2027): wage base $14,592; 3.75% is the new-employer entry rate: use the rate on your IDES notice.",
+      "Illinois minimum wage 2027: $15.00, tipped $9.00 (unchanged; Chicago and Cook County are higher).",
+      "Minimum wages changing January 1, 2027: US Department of Labor (Michigan), Job.com and GovDocs (the rest); Arizona and Vermont from one source only.",
+      "Other states' income tax: the 2026 brackets (Tax Foundation) until 2027's are published. ESTIMATES until each state's withholding tables are checked.",
+    ],
+    federal: {
+      standard: {
+        MARRIED_JOINT: table([
+          [0, 0, 0],
+          [20_300, 0, 10],
+          [45_900, 2_560, 12],
+          [124_350, 11_974, 22],
+          [238_550, 37_098, 24],
+          [436_950, 84_714, 32],
+          [549_400, 120_698, 35],
+          [813_950, 213_290.5, 37],
+        ]),
+        SINGLE: table([
+          [0, 0, 0],
+          [8_000, 0, 10],
+          [20_800, 1_280, 12],
+          [60_025, 5_987, 22],
+          [117_125, 18_549, 24],
+          [216_325, 42_357, 32],
+          [272_550, 60_349, 35],
+          [669_375, 199_237.75, 37],
+        ]),
+        HEAD_OF_HOUSEHOLD: table([
+          [0, 0, 0],
+          [16_325, 0, 10],
+          [34_575, 1_825, 12],
+          [85_975, 7_993, 22],
+          [125_425, 16_672, 24],
+          [224_625, 40_480, 32],
+          [280_875, 58_480, 35],
+          [677_675, 197_360, 37],
+        ]),
+      },
+      step2Checkbox: {
+        MARRIED_JOINT: table([
+          [0, 0, 0],
+          [16_600, 0, 10],
+          [29_400, 1_280, 12],
+          [68_625, 5_987, 22],
+          [125_725, 18_549, 24],
+          [224_925, 42_357, 32],
+          [281_150, 60_349, 35],
+          [413_425, 106_645.25, 37],
+        ]),
+        SINGLE: table([
+          [0, 0, 0],
+          [8_300, 0, 10],
+          [14_700, 640, 12],
+          [34_313, 2_993.5, 22],
+          [62_863, 9_274.5, 24],
+          [112_463, 21_178.5, 32],
+          [140_575, 30_174.5, 35],
+          [338_988, 99_618.88, 37],
+        ]),
+        HEAD_OF_HOUSEHOLD: table([
+          [0, 0, 0],
+          [12_463, 0, 10],
+          [21_588, 912.5, 12],
+          [47_288, 3_996.5, 22],
+          [67_013, 8_336, 24],
+          [116_613, 20_240, 32],
+          [144_738, 29_240, 35],
+          [343_138, 98_680, 37],
+        ]),
+      },
+      line1g: { marriedJoint: d(12_900), other: d(8_600) },
+    },
+    socialSecurity: { rateBps: 620, wageBase: d(192_300) },
+    medicare: { rateBps: 145, additionalRateBps: 90, additionalOver: d(200_000) },
+    futa: { rateBps: 60, wageBase: d(7_000) },
+    illinois: {
+      rateBps: 495,
+      line1Allowance: d(3_025),
+      line2Allowance: d(1_000),
+      unemploymentWageBase: d(14_592),
+      unemploymentDefaultRateBps: 375,
+    },
+    states: states2027,
     federalMinimumWage: d(7.25),
     overtimeAfterHoursPerWeek: 40,
   },

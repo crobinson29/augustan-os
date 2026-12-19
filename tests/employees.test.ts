@@ -242,6 +242,6 @@ describe("ratesOrLatest", () => {
   it("falls back to the newest year, marked stale", async () => {
     const { ratesOrLatest } = await import("@/modules/payroll/tax-rates");
     expect(ratesOrLatest("2026-06-01")).toMatchObject({ year: 2026, stale: false });
-    expect(ratesOrLatest("2099-01-10")).toMatchObject({ year: 2026, stale: true });
+    expect(ratesOrLatest("2099-01-10")).toMatchObject({ year: 2027, stale: true });
   });
 });

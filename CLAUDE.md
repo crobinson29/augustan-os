@@ -116,7 +116,7 @@ Shared test code lives in `tests/support/`.)
 
 ## Status: what's built and what's missing
 
-_Checked 2026-12-19: 467 tests passing._
+_Checked 2026-12-19: 470 tests passing._
 
 ### 1. Dashboard: mostly built
 
@@ -461,7 +461,12 @@ PDFs come from our own small writer ([src/lib/pdf.ts](src/lib/pdf.ts)), no packa
     cells and defuses formulas. Not done: SSNs (W-2 file says to add them), lines 8/11 and 13+ (sick
     pay, credits, deposits made), FUTA credit reduction, local taxes, allocated tips (box 8), state
     return forms (only totals). The demo has pay runs only in December, so Q1–Q3 2026 are empty.
-    **Payroll's 6 steps are done.** **2027 rates must be added before January pay runs.**
+    **Payroll's 6 steps are done.** **2027 rates added** (tax-rates.ts): IRS 15-T 2027 tables, Social
+    Security $192,300, Illinois Line 1 $3,025 and IDES wage base $14,592 (new-employer 3.75%), and the
+    16 states whose minimum wage changes January 1, 2027 (Arizona and Vermont from one source only:
+    check). Other states' income tax still uses the 2026 brackets until the Tax Foundation's 2027
+    table is out (about February): update `states2027` then. Oregon and DC change July 1. Add 2028
+    rates each December.
 
 ## Known out-of-date docs (fix when touching them)
 

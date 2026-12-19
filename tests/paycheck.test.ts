@@ -38,14 +38,42 @@ const base: PaycheckInput = {
   yearToDateWages: 0n,
 };
 
+describe("2027 rates", () => {
+  const r27 = payrollRates[2027];
+
+  test("new limits and Illinois amounts", () => {
+    expect(r27.socialSecurity.wageBase).toBe(19_230_000n);
+    expect(r27.futa.wageBase).toBe(700_000n);
+    expect(r27.illinois.line1Allowance).toBe(302_500n);
+    expect(r27.illinois.unemploymentWageBase).toBe(1_459_200n);
+    expect(r27.states.MI.minimumWage).toBe(1_500n);
+    expect(r27.states.MS.minimumWage).toBe(725n);
+    expect(r27.states.WA.minimumWage).toBe(1_773n);
+    expect(r27.states.MS.incomeTax).toEqual(rates.states.MS.incomeTax);
+  });
+
+  test("federal withholding uses the 2027 table: single, $1,000 every two weeks", () => {
+    // $26,000 a year − $8,600 (line 1g) = $17,400; 10% over $8,000 = $940 a year ÷ 26 = $36.15.
+    expect(federalWithholding(100_000n, single, 26, r27)).toBe(3_615n);
+    // 2026: 10% over $7,500 = $990 ÷ 26 = $38.077, cut to $38.07.
+    expect(federalWithholding(100_000n, single, 26, rates)).toBe(3_807n);
+  });
+
+  test("Illinois uses the 2027 allowance", () => {
+    // ($1,000 × 26 − $3,025) × 4.95% ÷ 26 = $43.74.
+    expect(illinoisWithholding(100_000n, single, 26, r27)).toBe(4_374n);
+  });
+});
+
 describe("tax rates file", () => {
-  test("2026 is there; a year not in the file is refused", () => {
+  test("2026 and 2027 are there; a year not in the file is refused", () => {
     expect(ratesFor("2026-12-11")?.year).toBe(2026);
+    expect(ratesFor("2027-01-08")?.year).toBe(2027);
     expect(ratesFor("2031-01-09")).toBeNull();
   });
 
   test("each IRS table row's base is the row before plus its percentage (catches typing mistakes)", () => {
-    for (const set of [rates.federal.standard, rates.federal.step2Checkbox]) {
+    for (const set of Object.values(payrollRates).flatMap((y) => [y.federal.standard, y.federal.step2Checkbox])) {
       for (const rows of Object.values(set)) {
         for (let i = 1; i < rows.length - 1; i++) {
           const expected = rows[i].base + applyBps(rows[i + 1].from - rows[i].from, rows[i].rateBps);
