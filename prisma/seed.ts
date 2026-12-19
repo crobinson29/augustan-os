@@ -15,7 +15,10 @@ import { createDefaultChart } from "../src/modules/finance/default-chart";
 import { postEntry, saveOpeningBalances } from "../src/modules/finance/post-entry";
 import { recordInvoice, recordPayment, saveDraft } from "../src/modules/operations/invoice-posting";
 import { buildDemoBudget, buildDemoYear, DEMO_BUDGET_YEAR, DEMO_FIRST_DAY, DEMO_OPENING_DATE } from "./demo-data";
-import { buildDemoStaff, DEMO_WORK_STATE } from "./demo-staff";
+import { buildDemoStaff, DEMO_WORK_STATE, demoPayRuns, demoTimesheet } from "./demo-staff";
+import { defaultPayrollSettings } from "../src/modules/payroll/employees";
+import { createPayRun, recalculatePayRun, runSettings } from "../src/modules/payroll/pay-run-data";
+import { periodEndFor } from "../src/modules/payroll/pay-runs";
 
 const db = new PrismaClient({
   adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL! }),
@@ -73,6 +76,7 @@ async function main() {
   await ensureDemoInvoices();
   await ensureDemoBudget();
   await ensureDemoPayroll();
+  await ensureDemoPayRuns();
 }
 
 /** True if the demo company has activity but none from its first year (December 2024 – November 2025). */
@@ -104,7 +108,8 @@ async function deleteDemoOrganization() {
     // Invoices and bills point at their entries, so they go first.
     db.invoice.deleteMany({ where: { entity: { organizationId: org.id } } }),
     db.budget.deleteMany({ where: { entity: { organizationId: org.id } } }),
-    // Employees point at shops, which the database won't delete while they do.
+    // Pay runs point at employees, and employees at shops, which the database won't delete while they do.
+    db.payRun.deleteMany({ where: { entity: { organizationId: org.id } } }),
     db.employee.deleteMany({ where: { entity: { organizationId: org.id } } }),
     db.journalEntry.deleteMany({ where: { entity: { organizationId: org.id } } }),
     db.organization.delete({ where: { id: org.id } }),
@@ -457,4 +462,47 @@ async function ensureDemoPayroll() {
     });
   });
   console.log(`Added ${staff.length} demo employees.`);
+}
+
+/** Two November pay runs: the first approved, the second a draft with hours and tips typed in. */
+async function ensureDemoPayRuns() {
+  const entity = await db.entity.findFirst({ where: { organization: { slug: DEMO_SLUG } } });
+  if (!entity) return;
+  if ((await db.payRun.count({ where: { entityId: entity.id } })) > 0) return;
+  const settings = { ...defaultPayrollSettings(DEMO_WORK_STATE) };
+  for (const r of demoPayRuns) {
+    const ended = periodEndFor(settings.payFrequency, r.start);
+    const run = runSettings(settings, r.payDate);
+    if ("error" in ended || "error" in run) throw new Error("The demo pay runs need valid dates and rates.");
+    await db.$transaction(async (tx) => {
+      const { id } = await createPayRun(tx, {
+        entityId: entity.id,
+        period: { start: r.start, end: ended.end, payDate: r.payDate },
+        settings,
+        run,
+        createdById: null,
+      });
+      const lines = await tx.payRunLine.findMany({ where: { payRunId: id }, include: { employee: true }, orderBy: { id: "asc" } });
+      const inputs = new Map(
+        lines.map((l, i) => {
+          const t = demoTimesheet(l.employee, i, r.seed);
+          const overtime = t.weekHours.reduce((s, h) => s + Math.max(0, h - 4000), 0);
+          const total = t.weekHours[0] + t.weekHours[1];
+          return [l.employeeId, { weekHours: [...t.weekHours], regularHours: total - overtime, overtimeHours: overtime, cardTips: t.cardTips, cashTips: t.cashTips }];
+        }),
+      );
+      const done = await recalculatePayRun(tx, id, settings, inputs);
+      if ("error" in done) throw new Error(done.error);
+      if (r.approve) await tx.payRun.update({ where: { id }, data: { status: "APPROVED", approvedAt: new Date(`${r.payDate}T12:00:00Z`) } });
+      await recordAudit(tx, {
+        organizationId: entity.organizationId,
+        actorId: null,
+        action: "create",
+        objectType: "PayRun",
+        objectId: id,
+        after: { start: r.start, payDate: r.payDate, approved: r.approve, source: "demo seed" },
+      });
+    });
+  }
+  console.log(`Added ${demoPayRuns.length} demo pay runs (November 2026).`);
 }

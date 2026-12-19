@@ -168,6 +168,7 @@ model Entity {
   budgets       Budget[]
   employees     Employee[]
   payroll       PayrollSettings?
+  payRuns       PayRun[]
 
   @@unique([organizationId, name])
   @@map("entities")
@@ -190,6 +191,7 @@ model Location {
   invoices    Invoice[]
   budgetLines BudgetLine[]
   employees   Employee[]
+  payLines    PayRunLine[]
 
   @@unique([entityId, name])
   @@map("locations")
@@ -722,6 +724,7 @@ model Employee {
   entity     Entity              @relation(fields: [entityId], references: [id], onDelete: Cascade)
   location   Location            @relation(fields: [locationId], references: [id], onDelete: NoAction)
   payChanges EmployeePayChange[]
+  payLines   PayRunLine[]
 
   @@index([entityId, terminatedOn])
   @@map("employees")
@@ -748,4 +751,88 @@ model EmployeePayChange {
 
   @@index([employeeId, effectiveOn])
   @@map("employee_pay_changes")
+}
+
+/// Where a pay run is. More states (paid, filed) can be added when Augustan pays and files itself.
+enum PayRunStatus {
+  /// Hours and tips are being entered; the checks are recalculated on each save.
+  DRAFT
+  /// Checked and approved by an admin: every amount is frozen.
+  APPROVED
+  /// Cancelled after approval (kept, never deleted).
+  VOID
+}
+
+/// One pay period's payroll for one company: a paycheck (line) per person who worked.
+model PayRun {
+  id            String        @id @default(uuid(7)) @db.Uuid
+  entityId      String        @map("entity_id") @db.Uuid
+  periodStart   DateTime      @map("period_start") @db.Date
+  periodEnd     DateTime      @map("period_end") @db.Date
+  payDate       DateTime      @map("pay_date") @db.Date
+  status        PayRunStatus  @default(DRAFT)
+  // The settings and rates used, kept so an approved run can always be explained.
+  payFrequency  PayFrequency  @map("pay_frequency")
+  workState     String        @map("work_state")
+  cardTipPayout CardTipPayout @map("card_tip_payout")
+  /// The year of tax-rates.ts used (the pay date's year).
+  ratesYear     Int           @map("rates_year")
+  note          String        @default("")
+  createdById   String?       @map("created_by_id") @db.Uuid
+  approvedById  String?       @map("approved_by_id") @db.Uuid
+  approvedAt    DateTime?     @map("approved_at")
+  voidedById    String?       @map("voided_by_id") @db.Uuid
+  voidedAt      DateTime?     @map("voided_at")
+  voidReason    String?       @map("void_reason")
+  createdAt     DateTime      @default(now()) @map("created_at")
+  updatedAt     DateTime      @updatedAt @map("updated_at")
+
+  entity Entity       @relation(fields: [entityId], references: [id], onDelete: Cascade)
+  lines  PayRunLine[]
+
+  @@index([entityId, periodStart])
+  @@map("pay_runs")
+}
+
+/// One person's paycheck in a pay run: what was entered (hours, tips) and what was
+/// calculated from it. Amounts in cents; hours in hundredths (38.25 hours = 3825).
+model PayRunLine {
+  id                        String   @id @default(uuid(7)) @db.Uuid
+  payRunId                  String   @map("pay_run_id") @db.Uuid
+  employeeId                String   @map("employee_id") @db.Uuid
+  /// Their shop and rate for this period (the rate from their pay history).
+  locationId                String   @map("location_id") @db.Uuid
+  hourlyRate                BigInt   @map("hourly_rate")
+  /// Hours worked in each week of the period (weekly and every-two-weeks pay), so
+  /// overtime is counted per week. Empty for twice-a-month and monthly pay.
+  weekHours                 Int[]    @map("week_hours")
+  regularHours              Int      @default(0) @map("regular_hours")
+  overtimeHours             Int      @default(0) @map("overtime_hours")
+  cardTips                  BigInt   @default(0) @map("card_tips")
+  cashTips                  BigInt   @default(0) @map("cash_tips")
+  /// Wages paid earlier this year (approved runs), for the yearly limits.
+  yearToDateWages           BigInt   @default(0) @map("year_to_date_wages")
+  // Calculated (recalculated while the run is a draft; frozen when it's approved).
+  regularPay                BigInt   @default(0) @map("regular_pay")
+  overtimePay               BigInt   @default(0) @map("overtime_pay")
+  grossPay                  BigInt   @default(0) @map("gross_pay")
+  federalIncomeTax          BigInt   @default(0) @map("federal_income_tax")
+  socialSecurity            BigInt   @default(0) @map("social_security")
+  medicare                  BigInt   @default(0)
+  stateIncomeTax            BigInt   @default(0) @map("state_income_tax")
+  stateTaxIsEstimate        Boolean  @default(false) @map("state_tax_is_estimate")
+  netPay                    BigInt   @default(0) @map("net_pay")
+  cardTipsFromCash          BigInt   @default(0) @map("card_tips_from_cash")
+  employerSocialSecurity    BigInt   @default(0) @map("employer_social_security")
+  employerMedicare          BigInt   @default(0) @map("employer_medicare")
+  employerFuta              BigInt   @default(0) @map("employer_futa")
+  employerStateUnemployment BigInt   @default(0) @map("employer_state_unemployment")
+  warnings                  String[]
+
+  payRun   PayRun   @relation(fields: [payRunId], references: [id], onDelete: Cascade)
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: NoAction)
+  location Location @relation(fields: [locationId], references: [id], onDelete: NoAction)
+
+  @@unique([payRunId, employeeId])
+  @@map("pay_run_lines")
 }

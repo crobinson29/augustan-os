@@ -97,9 +97,17 @@ async function PayrollView({ searchParams }: { searchParams: PageProps<"/payroll
           {settings.cardTipPayout === "PAYCHECK" ? "with the paycheck" : "from the day's cash"}
           {!settings.federalEin ? <span className="text-muted"> · EIN not set</span> : null}
         </p>
-        <Link href={`/payroll/settings${entities.length > 1 ? `?entity=${entity.id}` : ""}`} className="text-accent hover:underline">
-          Change settings
-        </Link>
+        <span className="flex items-center gap-4">
+          <Link href={`/payroll/settings${entities.length > 1 ? `?entity=${entity.id}` : ""}`} className="text-accent hover:underline">
+            Change settings
+          </Link>
+          <Link
+            href={`/payroll/runs${entities.length > 1 ? `?entity=${entity.id}` : ""}`}
+            className="rounded-lg bg-accent px-3 py-1.5 font-medium text-white hover:bg-accent/90"
+          >
+            Pay runs
+          </Link>
+        </span>
         {rules.stale ? (
           <p className="w-full rounded-lg bg-warn-soft px-3 py-2 text-warn">
             The tax rates for {today.slice(0, 4)} haven&apos;t been added yet, so these checks use {rules.year}&apos;s. Update
@@ -194,7 +202,7 @@ async function PayrollView({ searchParams }: { searchParams: PageProps<"/payroll
       </section>
 
       <p className="text-sm text-muted">
-        Next: pay runs (hours and tips for each pay period), pay stubs, the journal entry and the tax export. Payroll
+        Pay runs turn each period&apos;s hours and tips into paychecks. Still to come: pay stubs, the journal entry and the tax export. Payroll
         calculates; paying people and filing stay with your payroll service for now.
       </p>
     </div>

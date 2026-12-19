@@ -45,3 +45,15 @@ describe("demo staff", () => {
     expect(buildDemoStaff(["S1", "S2", "S3", "S4"])).toEqual(staff);
   });
 });
+
+describe("demo timesheets", () => {
+  it("gives managers some overtime and crew short November shifts", async () => {
+    const { demoTimesheet } = await import("../prisma/demo-staff");
+    const manager = demoTimesheet({ jobTitle: "Manager" }, 0, 1);
+    expect(manager.weekHours.every((h) => h >= 4000 && h <= 4400)).toBe(true);
+    const crew = demoTimesheet({ jobTitle: "Crew" }, 5, 1);
+    expect(crew.weekHours.every((h) => h >= 800 && h <= 1500 && h % 25 === 0)).toBe(true);
+    expect(crew.cardTips).toBe((BigInt(crew.weekHours[0] + crew.weekHours[1]) * 110n) / 100n);
+    expect(demoTimesheet({ jobTitle: "Crew" }, 5, 1)).toEqual(crew);
+  });
+});

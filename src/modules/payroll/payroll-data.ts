@@ -61,3 +61,26 @@ export async function loadEmployee(organizationId: string, id: string) {
   };
   return { employee, now };
 }
+
+/**
+ * Card tips the POS import recorded for each shop in a period (credits to 2310 Tips
+ * payable from daily POS entries that weren't undone), for sharing out by hours.
+ */
+export async function posTipsByShop(entityId: string, start: string, end: string): Promise<Map<string, bigint>> {
+  const lines = await db.journalLine.findMany({
+    where: {
+      locationId: { not: null },
+      account: { entityId, code: "2310" },
+      entry: {
+        entityId,
+        date: { gte: dayValue(start), lte: dayValue(end) },
+        reversedBy: null,
+        OR: [{ externalRef: { startsWith: "pos:" } }, { externalRef: { startsWith: "toast:" } }],
+      },
+    },
+    select: { locationId: true, credit: true, debit: true },
+  });
+  const out = new Map<string, bigint>();
+  for (const l of lines) out.set(l.locationId!, (out.get(l.locationId!) ?? 0n) + l.credit - l.debit);
+  return out;
+}

@@ -116,7 +116,7 @@ Shared test code lives in `tests/support/`.)
 
 ## Status: what's built and what's missing
 
-_Checked 2026-12-19: 416 tests passing._
+_Checked 2026-12-19: 430 tests passing._
 
 ### 1. Dashboard: mostly built
 
@@ -404,9 +404,23 @@ PDFs come from our own small writer ([src/lib/pdf.ts](src/lib/pdf.ts)), no packa
     Still missing for that: SSNs (need encryption at rest first), bank details for direct deposit, and
     pay run states beyond approved (paid, filed). Doing it for real also means ACH origination through a
     bank, IRS/state e-filing enrollment, and state money-transmitter rules: cost and legal decisions for the user.
-    **Step 3 next**: pay runs (hours and tips per person per period, preview with `calculatePaycheck`
-    and `rateOn`, approve), then stubs, journal entries, tax export. **2027 rates must be added
-    before January pay runs.**
+    **Step 3 done**: tables `pay_runs` (status DRAFT / APPROVED / VOID; keeps the frequency, state,
+    tip payout and rates year it used) and `pay_run_lines` (hours per week in hundredths, tips, the
+    year-to-date wages used, and every calculated amount, frozen on approval). Pure logic in
+    [pay-runs.ts](src/modules/payroll/pay-runs.ts) (tests in `tests/pay-runs.test.ts`): `periodEndFor`,
+    `readPeriod` (no overlaps; pay date up to 31 days after), `parseHours` ("38.5" or "38:30"),
+    `splitWeeklyHours` (overtime over 40 **per week**), `rateForPeriod` (rate on the last day worked;
+    a mid-period change is noted on the run), `shareByHours` (to the cent), `readLine`, `paycheckFor`,
+    `runTotals`, `splitWarnings`. Database side in [pay-run-data.ts](src/modules/payroll/pay-run-data.ts)
+    (`createPayRun`, `recalculatePayRun`, `yearToDateWages` from approved runs, `runSettings` refuses a
+    pay date whose year has no rates); `posTipsByShop` reads 2310 credits from daily POS imports.
+    Pages `/payroll/runs` (start a run, list) and `/payroll/runs/[id]` (grid by shop: hours per week,
+    card and cash tips; "Save and calculate"; "Share $X POS card tips by hours" when the POS import has
+    tips; Approve; Delete draft; Void with a reason). Demo: Nov 1–14 approved, Nov 15–28 draft
+    (`demoPayRuns`, `demoTimesheet` in demo-staff.ts); they are **not in the books** (the demo's
+    payroll entries come from demo-data.ts), so step 5 must not post the demo runs twice.
+    **Step 4 next**: pay stubs (PDF), then 5 journal entries (a check floored at $0 because taxes
+    exceed it needs handling), 6 tax export. **2027 rates must be added before January pay runs.**
 
 ## Known out-of-date docs (fix when touching them)
 

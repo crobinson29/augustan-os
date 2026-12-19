@@ -41,3 +41,11 @@ export const amountText = (cents: bigint | null) => (!cents ? "" : `${cents / 10
 export const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?? "";
 export const longDate = (s: string) =>
   new Date(`${s}T00:00:00Z`).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
+
+/** Pay run status badges. */
+export const statusBadge = {
+  DRAFT: "rounded bg-warn-soft px-2 py-0.5 text-xs text-warn",
+  APPROVED: "rounded bg-good-soft px-2 py-0.5 text-xs text-good",
+  VOID: "rounded bg-page px-2 py-0.5 text-xs text-muted line-through",
+} as const;
+export const statusLabel = { DRAFT: "Draft", APPROVED: "Approved", VOID: "Void" } as const;

@@ -136,3 +136,28 @@ export function buildDemoStaff(shopCodes: readonly string[]): DemoEmployee[] {
   }
   return out;
 }
+
+/** The demo's two November 2026 pay runs (every two weeks, Sunday to Saturday). */
+export const demoPayRuns = [
+  { start: "2026-11-01", payDate: "2026-11-20", approve: true, seed: 1 },
+  { start: "2026-11-15", payDate: "2026-12-04", approve: false, seed: 2 },
+] as const;
+
+export type DemoTimesheet = { weekHours: [number, number]; cardTips: bigint; cashTips: bigint };
+
+/**
+ * Made-up hours and tips for one person in one demo pay run (hours in hundredths). November
+ * is slow, so crew work short shifts; managers work 40–44 hours a week (some overtime).
+ * Tips are about $1.10 an hour on cards and $0.35 in cash.
+ */
+export function demoTimesheet(e: { jobTitle: string }, personIndex: number, seed: number): DemoTimesheet {
+  const n = (k: number) => ((personIndex + 1) * 7919 + seed * 104729 + k * 31) % 1000;
+  const week = (k: number) => {
+    if (e.jobTitle === "Manager") return 4000 + (n(k) % 5) * 100;
+    const [low, span] = e.jobTitle === "Shift lead" ? [1200, 800] : [800, 700];
+    return low + Math.round(((n(k) % 100) / 100) * span / 25) * 25;
+  };
+  const weekHours: [number, number] = [week(1), week(2)];
+  const hours = BigInt(weekHours[0] + weekHours[1]);
+  return { weekHours, cardTips: (hours * 110n) / 100n, cashTips: (hours * 35n) / 100n };
+}

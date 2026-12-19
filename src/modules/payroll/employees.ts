@@ -8,7 +8,7 @@
  * time), and the employee record holds what stubs and W-2s need except the SSN.
  */
 import { parseMoney } from "@/lib/money";
-import type { CardTipPayout, PayFrequency } from "./paycheck";
+import type { CardTipPayout, PayFrequency, TaxSetup } from "./paycheck";
 import { minimumWageFor } from "./paycheck";
 import type { FilingStatus, StateCode, YearRates } from "./tax-rates";
 
@@ -181,6 +181,31 @@ export function readEmployee(
       ilLine2,
       stateExtra: yearly.stateExtra,
     },
+  };
+}
+
+/** The W-4 and state choices saved on an employee, as the paycheck needs them. */
+export function taxSetupOf(e: {
+  filingStatus: "SINGLE" | "MARRIED_JOINT" | "HEAD_OF_HOUSEHOLD";
+  w4Step2: boolean;
+  w4Step3Credits: bigint;
+  w4Step4aOther: bigint;
+  w4Step4bDeduction: bigint;
+  w4Step4cExtra: bigint;
+  ilLine1: number;
+  ilLine2: number;
+  stateExtra: bigint;
+}): TaxSetup {
+  return {
+    filingStatus: e.filingStatus,
+    step2Checkbox: e.w4Step2,
+    step3Credits: e.w4Step3Credits,
+    step4aOtherIncome: e.w4Step4aOther,
+    step4bDeductions: e.w4Step4bDeduction,
+    step4cExtra: e.w4Step4cExtra,
+    ilLine1: e.ilLine1,
+    ilLine2: e.ilLine2,
+    stateExtra: e.stateExtra,
   };
 }
 
