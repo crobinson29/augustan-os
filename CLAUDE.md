@@ -97,7 +97,7 @@ made every test file fail with "reading 'config'". Keep it off.)
 
 ## Status: what's built and what's missing
 
-_Checked 2026-12-18: 263 tests passing._
+_Checked 2026-12-18: 268 tests passing._
 
 ### 1. Dashboard: mostly built
 
@@ -113,6 +113,11 @@ Missing:
 - [x] Any date range (same picker as Reports; default last month), compared with the
       period before; 12-month chart
 - [x] A question box that opens Ask ATLAS
+- [x] "Against budget" row: net sales, food & packaging, labor and net profit against
+      budget (green better, red worse), each naming the shop that stands out
+      (`budgetStandout`; profit compared in dollars, since a slow month's small profit
+      budget makes percentages meaningless); stops at the end of last month when the period
+      runs into the current one; one plain line when there's no budget
 
 ### 2. Chat command center: command mode and optional AI mode built
 
@@ -236,7 +241,10 @@ PDFs come from our own small writer ([src/lib/pdf.ts](src/lib/pdf.ts)), no packa
    tool list). Its answer comes from `budgetAnswer`; a period running into the unfinished
    current month stops at the end of last month (`completedPeriod`), and costs of at least
    1% of budgeted sales with nothing recorded are pointed out (`nothingRecorded`).
-9. Next free work: a dashboard budget tile, or comparing shops in command mode.
+9. ~~Dashboard budget tiles.~~ Done.
+10. Next free work: comparing shops in command mode. Known quirk: the dashboard's "vs the
+    days before" compares a long period (e.g. "2026 so far") with the same number of days
+    before it, which can be mostly empty in the demo (e.g. ▲ 1953%).
 
 ## Known out-of-date docs (fix when touching them)
 

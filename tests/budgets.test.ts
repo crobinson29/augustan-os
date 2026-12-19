@@ -5,6 +5,7 @@ import {
   budgetForPeriod,
   budgetAnswer,
   budgetRows,
+  budgetStandout,
   budgetText,
   completedPeriod,
   describeMiss,
@@ -491,5 +492,40 @@ describe("completedPeriod", () => {
 
   test("across a year end", () => {
     expect(completedPeriod("2025-11-01", "2026-01-05", "2026-01-05")).toEqual({ from: "2025-11-01", to: "2025-12-31", cut: true });
+  });
+});
+
+describe("budgetStandout", () => {
+  const cost = (label: string, budget: bigint, actual: bigint) => ({ label, v: variance(budget, actual, false) });
+  const sales = (label: string, budget: bigint, actual: bigint) => ({ label, v: variance(budget, actual, true) });
+
+  test("names the cost that is furthest over budget", () => {
+    const rows = [cost("Downtown", 1000n, 1010n), cost("Riverside", 1000n, 990n), cost("Lakeside", 1000n, 1348n)];
+    expect(budgetStandout(rows, false)).toBe("Most over: Lakeside +34.8%");
+  });
+
+  test("names the sales or profit furthest below budget", () => {
+    const rows = [sales("Downtown", 1000n, 1010n), sales("Mall", 1000n, 938n)];
+    expect(budgetStandout(rows, true)).toBe("Furthest below: Mall -6.2%");
+  });
+
+  test("nothing when the shops are close together, or the odd one out did better", () => {
+    expect(budgetStandout([cost("A", 1000n, 1030n), cost("B", 1000n, 1000n)], false)).toBeNull(); // 3 points apart
+    expect(budgetStandout([cost("A", 1000n, 800n), cost("B", 1000n, 1000n)], false)).toBeNull(); // A is under budget
+    expect(budgetStandout([cost("A", 1000n, 1300n)], false)).toBeNull(); // one shop only
+    expect(budgetStandout([cost("A", 0n, 500n), cost("B", 1000n, 1000n)], false)).toBeNull(); // A has no budget
+  });
+
+  test("the spread can be changed", () => {
+    expect(budgetStandout([cost("A", 1000n, 1030n), cost("B", 1000n, 1000n)], false, { minSpreadBps: 200 })).toBe("Most over: A +3.0%");
+  });
+
+  test("profit by dollars: a tiny profit budget doesn't give a silly percentage", () => {
+    const fmt = (c: bigint) => `${c < 0n ? "-" : ""}$${(Number(c < 0n ? -c : c) / 100).toFixed(2)}`;
+    // Lakeside planned $180 profit and lost $2,618: -1554% by percent, -$2,798 by dollars.
+    const rows = [sales("Downtown", 3_000_00n, 3_100_00n), sales("Lakeside", 180_00n, -2_618_00n)];
+    expect(budgetStandout(rows, true, { minSpreadCents: 500_00n, fmt })).toBe("Furthest below: Lakeside -$2798.00");
+    // Within the dollar spread: no shop is named.
+    expect(budgetStandout(rows, true, { minSpreadCents: 5_000_00n, fmt })).toBeNull();
   });
 });

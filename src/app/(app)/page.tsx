@@ -15,6 +15,16 @@ import {
   shopRatios,
   type ShopRatios,
 } from "@/modules/finance/calculators";
+import { budgetAmountsFor } from "@/modules/finance/budget-data";
+import {
+  budgetForPeriod,
+  budgetStandout,
+  budgetVsActual,
+  completedPeriod,
+  keyCosts,
+  signedBps,
+  type Variance,
+} from "@/modules/finance/budgets";
 import { toDateInput } from "@/modules/finance/journal";
 import { accountTotals, cashOnDate, loadScope, monthlyTotals, readPeriod } from "@/modules/finance/report-data";
 import { profitAndLoss, quickPeriods } from "@/modules/finance/reports";
@@ -136,6 +146,57 @@ async function DashboardView({ searchParams }: { searchParams: PageProps<"/">["s
     { label: "Franchise fees", value: pct(ratios.franchiseFeesBps), href: "/franchise-fees", note: standout("franchiseFeesBps", "lowest", 10) ?? "Royalty + brand fund ÷ net sales" },
   ];
 
+  // Against budget: the same period, but stopping at the end of last month when it runs
+  // into the current month, which isn't finished (as Ask ATLAS does).
+  const bp = completedPeriod(from, to, today);
+  const [budgetLines, budgetActual] = await Promise.all([
+    budgetAmountsFor({ entityIds: scope.entityIds, from: bp.from, to: bp.to }),
+    bp.cut
+      ? accountTotals({ scope, from: bp.from, to: bp.to, columns: byCompany ? "entity" : "location", incomeAndExpenseOnly: true })
+      : Promise.resolve(totals),
+  ]);
+  const vsBudget = (lines: typeof budgetLines, actual: typeof totals) => {
+    const report = budgetVsActual(budgetForPeriod(lines, bp.from, bp.to), actual);
+    return { report, ...keyCosts(report) };
+  };
+  const overall = vsBudget(budgetLines, budgetActual);
+  // Each shop against its own budget (one company only), to name the one that stands out.
+  const shopBudgets = byCompany
+    ? []
+    : (scope.locations ?? [])
+        .map((l) => ({ label: l.name, ...vsBudget(budgetLines.filter((b) => b.locationId === l.id), budgetActual.filter((t) => t.column === l.id)) }))
+        .filter((x) => x.report.hasBudget);
+  const budgetHref = `/reports/budget?entity=${scope.key}&from=${bp.from}&to=${bp.to}`;
+  const signed = (n: bigint) => (n > 0n ? `+${fmt(n)}` : fmt(n));
+  const budgetTile = (
+    label: string,
+    higherIsBetter: boolean,
+    pick: (x: typeof overall) => Variance,
+    byMoney = false,
+  ): TileProps => {
+    const v = pick(overall);
+    // Profit by dollars: a slow month's small profit budget makes percentages meaningless.
+    // A shop is named when it is at least 5% of the whole profit budget away from the best.
+    const size = v.budget < 0n ? -v.budget : v.budget;
+    const options: Parameters<typeof budgetStandout>[2] = byMoney ? { minSpreadCents: size / 20n > 100n ? size / 20n : 100n, fmt } : {};
+    return {
+      label,
+      value: v.difference === 0n ? "On budget" : signed(v.difference),
+      href: budgetHref,
+      tone: v.favorable === true ? "good" : v.favorable === false ? "bad" : undefined,
+      note:
+        budgetStandout(shopBudgets.map((x) => ({ label: x.label, v: pick(x) })), higherIsBetter, options) ??
+        `${v.differenceBps === null ? "" : `${signedBps(v.differenceBps)} · `}budget ${fmt(v.budget)}`,
+    };
+  };
+  const budgetTiles: TileProps[] = [
+    budgetTile("Net sales vs budget", true, (x) => x.report.netSales),
+    budgetTile("Food & packaging vs budget", false, (x) => x.food),
+    budgetTile("Labor vs budget", false, (x) => x.labor),
+    budgetTile("Net profit vs budget", true, (x) => x.report.netProfit, true),
+  ];
+  const monthNow = new Date().toLocaleDateString("en-US", { month: "long", timeZone: "UTC" });
+
   const shopRows = columns
     .map((c) => {
       const profit = pl.netProfit.amounts.get(c.id) ?? 0n;
@@ -200,6 +261,32 @@ async function DashboardView({ searchParams }: { searchParams: PageProps<"/">["s
         </div>
       </section>
 
+      {overall.report.hasBudget ? (
+        <section aria-labelledby="budget-heading" className="flex flex-col gap-2">
+          <h2 id="budget-heading" className="text-sm font-semibold">
+            Against budget
+            {bp.cut ? (
+              <span className="font-normal text-zinc-500">
+                {" "}
+                · up to {bp.to}, because {monthNow} isn&apos;t finished yet
+              </span>
+            ) : null}
+          </h2>
+          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+            {budgetTiles.map((t) => (
+              <Tile key={t.label} {...t} />
+            ))}
+          </div>
+        </section>
+      ) : (
+        <p className="text-sm text-zinc-500">
+          No budget for this period, so there&apos;s nothing to compare with.{" "}
+          <Link href={budgetHref} className="underline">
+            Budget vs actual
+          </Link>
+        </p>
+      )}
+
       <div className="grid gap-6 xl:grid-cols-[3fr_2fr]">
         <section className="rounded-lg border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-950">
           <h2 className="text-sm font-semibold">Sales and costs by month</h2>
@@ -239,17 +326,30 @@ async function DashboardView({ searchParams }: { searchParams: PageProps<"/">["s
   );
 }
 
-type TileProps = { label: string; value: string; href: string; note?: React.ReactNode; negative?: boolean };
+type TileProps = {
+  label: string;
+  value: string;
+  href: string;
+  note?: React.ReactNode;
+  negative?: boolean;
+  /** Colours the number: green for good news, red for bad (said in words for screen readers too). */
+  tone?: "good" | "bad";
+};
 
 /** One number on the dashboard, clicking through to the detail behind it. */
-function Tile({ label, value, href, note, negative }: TileProps) {
+function Tile({ label, value, href, note, negative, tone }: TileProps) {
+  const color =
+    negative || tone === "bad" ? "text-red-700 dark:text-red-400" : tone === "good" ? "text-green-700 dark:text-green-400" : "";
   return (
     <Link
       href={href}
       className="rounded-lg border border-zinc-200 bg-white p-4 hover:border-zinc-400 dark:border-zinc-800 dark:bg-zinc-950 dark:hover:border-zinc-600"
     >
       <p className="text-sm text-zinc-500">{label}</p>
-      <p className={`mt-1 text-2xl font-semibold tabular-nums ${negative ? "text-red-700 dark:text-red-400" : ""}`}>{value}</p>
+      <p className={`mt-1 text-2xl font-semibold tabular-nums ${color}`}>
+        {value}
+        {tone ? <span className="sr-only">{tone === "good" ? " (better than budget)" : " (worse than budget)"}</span> : null}
+      </p>
       <p className="mt-1 text-xs text-zinc-500">{note ?? "\u00a0"}</p>
     </Link>
   );

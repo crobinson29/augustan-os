@@ -367,3 +367,35 @@ export function nothingRecorded(report: BudgetReport, minShareBps = 100): Budget
     .flatMap((s) => s.rows)
     .filter((r) => r.budget > 0n && r.actual === 0n && (sales <= 0n || r.budget * 10_000n >= sales * BigInt(minShareBps)));
 }
+
+/**
+ * The shop that stands out against its budget, for a dashboard tile: "Most over:
+ * Lakeside +34.8%" (costs) or "Furthest below: Mall -6.2%" (sales). Only when that shop
+ * did worse than budget and is at least minSpreadBps away from the best one; otherwise
+ * null (the shops are close together).
+ *
+ * by money (for profit, whose budget can be close to zero in a slow month, which makes
+ * percentages meaningless): compares dollars instead, e.g. "Furthest below: Lakeside
+ * -$2,800.00", when the gap is at least minSpreadCents.
+ */
+export function budgetStandout(
+  rows: readonly { label: string; v: Variance }[],
+  higherIsBetter: boolean,
+  options: { minSpreadBps?: number } | { minSpreadCents: bigint; fmt: (cents: bigint) => string } = {},
+): string | null {
+  const byMoney = "minSpreadCents" in options;
+  const measure = (v: Variance) => (byMoney ? v.difference : v.differenceBps === null ? null : BigInt(v.differenceBps));
+  const values = rows.flatMap((r) => {
+    const m = measure(r.v);
+    return m === null ? [] : [{ ...r, m }];
+  });
+  if (values.length < 2) return null;
+  const sorted = [...values].sort((a, b) => (a.m < b.m ? -1 : a.m > b.m ? 1 : 0));
+  const [low, high] = [sorted[0], sorted.at(-1)!];
+  const minSpread = byMoney ? options.minSpreadCents : BigInt(options.minSpreadBps ?? 500);
+  if (high.m - low.m < minSpread) return null;
+  const worst = higherIsBetter ? low : high;
+  if (worst.v.favorable !== false) return null;
+  const amount = byMoney ? (worst.v.difference > 0n ? `+${options.fmt(worst.v.difference)}` : options.fmt(worst.v.difference)) : signedBps(worst.v.differenceBps);
+  return `${higherIsBetter ? "Furthest below" : "Most over"}: ${worst.label} ${amount}`;
+}

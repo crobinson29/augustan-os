@@ -153,7 +153,7 @@ export async function budgetAmountsFor(input: {
   from: string;
   to: string;
   shop?: string | null;
-}): Promise<BudgetAmount[]> {
+}): Promise<(BudgetAmount & { locationId: string | null })[]> {
   const first = Number(input.from.slice(0, 4)) * 12 + Number(input.from.slice(5, 7)) - 1;
   const last = Number(input.to.slice(0, 4)) * 12 + Number(input.to.slice(5, 7)) - 1;
   const lines = await db.budgetLine.findMany({
@@ -164,6 +164,7 @@ export async function budgetAmountsFor(input: {
     select: {
       month: true,
       amount: true,
+      locationId: true,
       budget: { select: { year: true } },
       account: { select: { code: true, name: true, type: true, group: true } },
     },
@@ -171,6 +172,6 @@ export async function budgetAmountsFor(input: {
   return lines.flatMap((l) => {
     const index = l.budget.year * 12 + l.month - 1;
     if (index < first || index > last) return [];
-    return [{ ...l.account, month: `${l.budget.year}-${String(l.month).padStart(2, "0")}`, amount: l.amount }];
+    return [{ ...l.account, month: `${l.budget.year}-${String(l.month).padStart(2, "0")}`, amount: l.amount, locationId: l.locationId }];
   });
 }
