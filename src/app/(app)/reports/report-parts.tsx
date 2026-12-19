@@ -6,12 +6,13 @@ import { formatMoney, money } from "@/lib/money";
 import type { ReportScope } from "@/modules/finance/report-data";
 import type { Period } from "@/modules/finance/reports";
 
-export type ReportTab = "pl" | "bs" | "cf";
+export type ReportTab = "pl" | "bs" | "cf" | "budget";
 
 const tabs: { key: ReportTab; label: string; href: string }[] = [
   { key: "pl", label: "Profit & loss", href: "/reports" },
   { key: "bs", label: "Balance sheet", href: "/reports/balance-sheet" },
   { key: "cf", label: "Cash flow", href: "/reports/cash-flow" },
+  { key: "budget", label: "Budget vs actual", href: "/reports/budget" },
 ];
 
 export function ReportTabs({ active, query }: { active: ReportTab; query: string }) {
@@ -46,6 +47,7 @@ export function ReportFilters({
   from,
   to,
   quick,
+  shop,
 }: {
   action: string;
   scope: ReportScope;
@@ -53,7 +55,10 @@ export function ReportFilters({
   from?: string;
   to: string;
   quick: (Period & { key: string })[];
+  /** Optional shop picker: "" = all shops, "none" = not tied to a shop, or a shop id. */
+  shop?: { value: string; options: { id: string; name: string }[] };
 }) {
+  const shopQuery = shop?.value ? `&shop=${shop.value}` : "";
   return (
     <div className="flex flex-col gap-2">
       <form action={action} className="flex flex-wrap items-end gap-3">
@@ -72,6 +77,20 @@ export function ReportFilters({
         ) : (
           <input type="hidden" name="entity" value={scope.key} />
         )}
+        {shop && shop.options.length > 0 ? (
+          <label className="text-sm">
+            <span className="font-medium">Shop</span>
+            <select name="shop" defaultValue={shop.value} className={`${inputClass} w-44`}>
+              <option value="">All shops</option>
+              {shop.options.map((o) => (
+                <option key={o.id} value={o.id}>
+                  {o.name}
+                </option>
+              ))}
+              <option value="none">Whole company (no shop)</option>
+            </select>
+          </label>
+        ) : null}
         {mode === "range" ? (
           <label className="text-sm">
             <span className="font-medium">From</span>
@@ -93,7 +112,7 @@ export function ReportFilters({
         {quick.map((p) => (
           <Link
             key={p.key}
-            href={`${action}?entity=${scope.key}&from=${p.from}&to=${p.to}`}
+            href={`${action}?entity=${scope.key}&from=${p.from}&to=${p.to}${shopQuery}`}
             className="text-zinc-600 underline underline-offset-2 hover:text-zinc-950 dark:text-zinc-400 dark:hover:text-zinc-50"
           >
             {p.label}

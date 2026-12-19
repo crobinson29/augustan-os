@@ -97,7 +97,7 @@ made every test file fail with "reading 'config'". Keep it off.)
 
 ## Status: what's built and what's missing
 
-_Checked 2026-12-18: 238 tests passing._
+_Checked 2026-12-18: 241 tests passing._
 
 ### 1. Dashboard: mostly built
 
@@ -179,8 +179,11 @@ Missing:
       (whole dollars), a yearly total typed in the Year column is spread over the months,
       paste from a spreadsheet. Saving goes through `saveBudget`
       ([budget-data.ts](src/modules/finance/budget-data.ts)), audited per changed account.
-      Still to build: budget vs actual report tab (and a link to the edit screen), demo
-      2026 budget.
+      **Budget vs actual** tab on Reports (`/reports/budget`): same company and date
+      picker plus a shop filter; net sales / gross profit / net profit tiles, "Biggest
+      misses" (`biggestMisses`), and budget, actual, difference and % per account, green
+      when better than budget and red when worse. Actuals click through to the ledger;
+      part months count by days. Still to build: demo 2026 budget.
 
 ### 4. Sample company data: a full year built
 

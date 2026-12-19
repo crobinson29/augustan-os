@@ -259,3 +259,22 @@ export function spreadTotal(total: bigint, typed: readonly bigint[], lastYear?: 
   if (total % 100n === 0n) return spreadYearly(total / 100n, weights).map((d) => d * 100n);
   return spreadYearly(total, weights);
 }
+
+/** Every account row of a budget report, in report order, with its section's title. */
+export function budgetRows(report: BudgetReport): (BudgetRow & { section: string; sectionKey: string })[] {
+  return [report.revenue, report.contraRevenue, report.costOfSales, report.operatingExpenses, report.otherIncome, report.otherExpenses].flatMap(
+    (s) => s.rows.map((r) => ({ ...r, section: s.title, sectionKey: s.key })),
+  );
+}
+
+/**
+ * The accounts that missed their budget by the most money (bad news only), largest
+ * first. Accounts with no budget count too: an unplanned cost is a miss.
+ */
+export function biggestMisses(report: BudgetReport, count = 3): (BudgetRow & { section: string; sectionKey: string })[] {
+  const size = (v: bigint) => (v < 0n ? -v : v);
+  return budgetRows(report)
+    .filter((r) => r.favorable === false)
+    .sort((a, b) => (size(b.difference) > size(a.difference) ? 1 : size(b.difference) < size(a.difference) ? -1 : a.code.localeCompare(b.code)))
+    .slice(0, count);
+}

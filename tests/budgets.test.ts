@@ -1,7 +1,9 @@
 import { describe, expect, test } from "vitest";
 import type { AccountGroup, AccountType } from "@/generated/prisma/enums";
 import {
+  biggestMisses,
   budgetForPeriod,
+  budgetRows,
   budgetText,
   roundToDollar,
   spreadTotal,
@@ -333,5 +335,39 @@ describe("grid helpers", () => {
     expect(sum(dollars)).toBe(1000_00n);
     const cents = spreadTotal(1000_01n, zeros);
     expect(sum(cents)).toBe(1000_01n);
+  });
+});
+
+describe("biggestMisses", () => {
+  const budget = budgetForPeriod(
+    [b(SALES, "2026-07", 10_000_00), b(FOOD, "2026-07", 3_000_00), b(RENT, "2026-07", 2_000_00), b(DISCOUNTS, "2026-07", -100_00)],
+    "2026-07-01",
+    "2026-07-31",
+  );
+  const report = budgetVsActual(budget, [
+    actual(SALES, 0, 9_000_00), // 1,000 short: bad
+    actual(FOOD, 3_400_00, 0), // 400 over: bad
+    actual(RENT, 1_900_00, 0), // 100 under: good
+    actual(DISCOUNTS, 150_00, 0), // 50 more discounts: bad
+    actual({ ...RENT, code: "6400", name: "Repairs" }, 400_00, 0), // unplanned 400: bad
+  ]);
+
+  test("only bad news, largest first, ties by account code", () => {
+    expect(biggestMisses(report).map((r) => [r.code, r.difference])).toEqual([
+      ["4000", -1_000_00n],
+      ["5000", 400_00n],
+      ["6400", 400_00n],
+    ]);
+  });
+
+  test("count and section titles", () => {
+    const all = biggestMisses(report, 10);
+    expect(all.map((r) => r.code)).toEqual(["4000", "5000", "6400", "4900"]);
+    expect(all[0].section).toBe("Sales");
+    expect(all.map((r) => r.sectionKey)).toEqual(["revenue", "cogs", "opex", "contra"]);
+  });
+
+  test("budgetRows lists every account in report order", () => {
+    expect(budgetRows(report).map((r) => r.code)).toEqual(["4000", "4900", "5000", "6200", "6400"]);
   });
 });

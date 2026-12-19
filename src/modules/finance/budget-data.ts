@@ -7,6 +7,7 @@ import { Prisma } from "@/generated/prisma/client";
 import type { AccountGroup, AccountType } from "@/generated/prisma/enums";
 import { recordAudit } from "@/lib/audit";
 import { db } from "@/lib/db";
+import type { BudgetAmount } from "./budgets";
 
 export type BudgetAccount = { id: string; code: string; name: string; type: AccountType; group: AccountGroup };
 
@@ -140,4 +141,36 @@ export async function saveBudget(
     after: { year: input.year, shop: input.shopName, months: changedAfter },
   });
   return { changed };
+}
+
+/**
+ * Budget amounts for the months a period touches, for budgetForPeriod. shop: a shop id,
+ * null (amounts not tied to a shop) or undefined (everything: all shops and the whole
+ * company). Several companies are matched by account code, like the other reports.
+ */
+export async function budgetAmountsFor(input: {
+  entityIds: string[];
+  from: string;
+  to: string;
+  shop?: string | null;
+}): Promise<BudgetAmount[]> {
+  const first = Number(input.from.slice(0, 4)) * 12 + Number(input.from.slice(5, 7)) - 1;
+  const last = Number(input.to.slice(0, 4)) * 12 + Number(input.to.slice(5, 7)) - 1;
+  const lines = await db.budgetLine.findMany({
+    where: {
+      budget: { entityId: { in: input.entityIds }, year: { gte: Math.floor(first / 12), lte: Math.floor(last / 12) } },
+      ...(input.shop !== undefined ? { locationId: input.shop } : {}),
+    },
+    select: {
+      month: true,
+      amount: true,
+      budget: { select: { year: true } },
+      account: { select: { code: true, name: true, type: true, group: true } },
+    },
+  });
+  return lines.flatMap((l) => {
+    const index = l.budget.year * 12 + l.month - 1;
+    if (index < first || index > last) return [];
+    return [{ ...l.account, month: `${l.budget.year}-${String(l.month).padStart(2, "0")}`, amount: l.amount }];
+  });
 }
