@@ -15,7 +15,7 @@ import { createDefaultChart } from "../src/modules/finance/default-chart";
 import { postEntry, saveOpeningBalances } from "../src/modules/finance/post-entry";
 import { recordInvoice, recordPayment, saveDraft } from "../src/modules/operations/invoice-posting";
 import { buildDemoBudget, buildDemoYear, DEMO_BUDGET_YEAR, DEMO_FIRST_DAY, DEMO_OPENING_DATE } from "./demo-data";
-import { buildDemoStaff, DEMO_WORK_STATE, demoPayRuns, demoTimesheet } from "./demo-staff";
+import { buildDemoStaff, DEMO_EMPLOYER_ADDRESS, DEMO_WORK_STATE, demoPayRuns, demoTimesheet } from "./demo-staff";
 import { defaultPayrollSettings } from "../src/modules/payroll/employees";
 import { createPayRun, recalculatePayRun, runSettings } from "../src/modules/payroll/pay-run-data";
 import { periodEndFor } from "../src/modules/payroll/pay-runs";
@@ -432,7 +432,7 @@ async function ensureDemoPayroll() {
   const entity = await db.entity.findFirst({ where: { organization: { slug: DEMO_SLUG } }, include: { locations: true } });
   if (!entity) return;
   if (!(await db.payrollSettings.findUnique({ where: { entityId: entity.id } }))) {
-    await db.payrollSettings.create({ data: { entityId: entity.id, workState: DEMO_WORK_STATE } });
+    await db.payrollSettings.create({ data: { entityId: entity.id, workState: DEMO_WORK_STATE, employerAddress: DEMO_EMPLOYER_ADDRESS } });
   }
   if ((await db.employee.count({ where: { entityId: entity.id } })) > 0) return;
   const shopId = new Map(entity.locations.flatMap((l) => (l.code ? [[l.code, l.id] as const] : [])));

@@ -6,9 +6,10 @@ import { db } from "@/lib/db";
 import { requireMember } from "@/lib/session";
 import { describePayChange, employmentStatus, filingStatuses, stateOptions, terminationReasons } from "@/modules/payroll/employees";
 import { minimumWageFor } from "@/modules/payroll/paycheck";
+import { isEmptyLine } from "@/modules/payroll/pay-runs";
 import { dayText, loadEmployee, todayText, wageRulesFor } from "@/modules/payroll/payroll-data";
 import { EmployeeForm, PayButtons } from "../../payroll-forms";
-import { amountText, canSeePayroll, longDate, PayrollNotAllowed, perHour } from "../../shared";
+import { amountText, canSeePayroll, longDate, PayrollNotAllowed, perHour, statusBadge, statusLabel, usd } from "../../shared";
 
 export default function EmployeePage({ params }: PageProps<"/payroll/employees/[id]">) {
   return (
@@ -35,6 +36,15 @@ async function EmployeeView({ params }: { params: PageProps<"/payroll/employees/
     select: { id: true, name: true },
   });
   const multiCompany = (await db.entity.count({ where: { organizationId: organization.id, archivedAt: null } })) > 1;
+  // Their paychecks, newest first (lines with hours or tips; voided runs shown as such).
+  const paychecks = (
+    await db.payRunLine.findMany({
+      where: { employeeId: e.id },
+      include: { payRun: { select: { id: true, payDate: true, periodStart: true, periodEnd: true, status: true } } },
+      orderBy: { payRun: { payDate: "desc" } },
+      take: 60,
+    })
+  ).filter((l) => !isEmptyLine(l));
 
   return (
     <>
@@ -69,6 +79,37 @@ async function EmployeeView({ params }: { params: PageProps<"/payroll/employees/
                 rateText={perHour(e.hourlyRate)}
                 reasons={terminationReasons}
               />
+            </section>
+
+            <section className="rounded-[10px] border border-line bg-panel">
+              <h2 className="border-b border-line px-5 py-3 text-sm font-semibold text-ink">Paychecks</h2>
+              {paychecks.length === 0 ? (
+                <p className="px-5 py-3 text-sm text-muted">No paychecks yet.</p>
+              ) : (
+                <ol className="divide-y divide-line">
+                  {paychecks.map((p) => (
+                    <li key={p.id} className="flex items-start justify-between gap-3 px-5 py-3 text-sm">
+                      <div>
+                        <Link href={`/payroll/runs/${p.payRun.id}`} className="text-ink hover:text-accent hover:underline">
+                          Paid {longDate(dayText(p.payRun.payDate))}
+                        </Link>
+                        <p className="mt-0.5 text-xs text-muted">
+                          {usd(p.grossPay)} gross · {usd(p.netPay)} take-home{" "}
+                          {p.payRun.status !== "APPROVED" ? <span className={statusBadge[p.payRun.status]}>{statusLabel[p.payRun.status]}</span> : null}
+                        </p>
+                      </div>
+                      <a
+                        href={`/payroll/runs/${p.payRun.id}/stubs?line=${p.id}`}
+                        target="_blank"
+                        rel="noopener"
+                        className="shrink-0 text-accent hover:underline"
+                      >
+                        Stub (PDF)
+                      </a>
+                    </li>
+                  ))}
+                </ol>
+              )}
             </section>
 
             <section className="rounded-[10px] border border-line bg-panel">

@@ -672,6 +672,8 @@ model PayrollSettings {
   /// The state withholding and unemployment account numbers.
   stateWithholdingId        String?       @map("state_withholding_id")
   stateUnemploymentId       String?       @map("state_unemployment_id")
+  /// The employer's address, printed on pay stubs and W-2s (several lines).
+  employerAddress           String?       @map("employer_address")
   createdAt                 DateTime      @default(now()) @map("created_at")
   updatedAt                 DateTime      @updatedAt @map("updated_at")
 

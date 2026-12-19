@@ -50,6 +50,7 @@ async function SettingsView({ searchParams }: { searchParams: PageProps<"/payrol
             federalEin: settings.federalEin ?? "",
             stateWithholdingId: settings.stateWithholdingId ?? "",
             stateUnemploymentId: settings.stateUnemploymentId ?? "",
+            employerAddress: settings.employerAddress ?? "",
           }}
         />
       </section>

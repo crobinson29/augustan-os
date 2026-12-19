@@ -237,6 +237,7 @@ export async function savePayrollSettings(_prev: PayrollFormState, form: FormDat
     federalEin: text(form, "federalEin"),
     stateWithholdingId: text(form, "stateWithholdingId"),
     stateUnemploymentId: text(form, "stateUnemploymentId"),
+    employerAddress: text(form, "employerAddress"),
   };
   const today = todayText();
   const { rates } = ratesOrLatest(today);

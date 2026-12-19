@@ -359,6 +359,9 @@ export function SettingsForm({ entityId, initial, states }: { entityId: string; 
         <Field label="State unemployment account number">
           <input name="stateUnemploymentId" defaultValue={t("stateUnemploymentId")} className={inputClass} />
         </Field>
+        <Field label="Employer address" hint="Printed on pay stubs and W-2s. Up to 4 lines.">
+          <textarea name="employerAddress" rows={3} defaultValue={t("employerAddress")} className={inputClass} placeholder={"123 Main St\nJackson, MS 39201"} />
+        </Field>
       </div>
       <FormError message={state.error} />
       <Saved state={state} />

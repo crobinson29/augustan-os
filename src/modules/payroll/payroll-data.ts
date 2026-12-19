@@ -28,6 +28,7 @@ export async function loadPayrollSettings(entityId: string): Promise<PayrollSett
     federalEin: row.federalEin,
     stateWithholdingId: row.stateWithholdingId,
     stateUnemploymentId: row.stateUnemploymentId,
+    employerAddress: row.employerAddress,
     saved: true,
   };
 }

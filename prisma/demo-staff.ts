@@ -10,6 +10,8 @@
 
 export const DEMO_WORK_STATE = "MS" as const;
 export const DEMO_MINIMUM_WAGE = 725n;
+/** The demo employer's made-up address, printed on pay stubs. */
+export const DEMO_EMPLOYER_ADDRESS = "100 Demo Street\nJackson, MS 39201";
 
 /** Staff working now, per shop. Lakeside (S4) is the overstaffed shop, so it has the most. */
 export const demoStaffCount: Record<string, number> = { S1: 13, S2: 11, S3: 14, S4: 15 };
@@ -43,6 +45,11 @@ export type DemoEmployee = {
   terminatedOn: string | null;
   terminationReason: string | null;
   filingStatus: "SINGLE" | "MARRIED_JOINT" | "HEAD_OF_HOUSEHOLD";
+  /** A made-up home address ("Demo Lane"), for the pay stubs. */
+  addressLine1: string;
+  city: string;
+  homeState: string;
+  postalCode: string;
   changes: DemoPayChange[];
 };
 
@@ -63,6 +70,7 @@ export function buildDemoStaff(shopCodes: readonly string[]): DemoEmployee[] {
   };
   const min = DEMO_MINIMUM_WAGE;
 
+  const home = () => ({ addressLine1: `${100 + ((person * 37) % 900)} Demo Lane`, city: "Jackson", homeState: "MS", postalCode: `392${String(10 + (person % 80)).padStart(2, "0")}` });
   for (const shopCode of shopCodes) {
     const count = demoStaffCount[shopCode];
     if (!count) continue;
@@ -73,6 +81,7 @@ export function buildDemoStaff(shopCodes: readonly string[]): DemoEmployee[] {
     const managerHired = dayFrom(person + 11, "2022-03-01", 600);
     out.push({
       shopCode,
+      ...home(),
       ...nextName(),
       jobTitle: "Manager",
       hourlyRate: min + 800n,
@@ -106,6 +115,7 @@ export function buildDemoStaff(shopCodes: readonly string[]): DemoEmployee[] {
       }
       out.push({
         shopCode,
+        ...home(),
         ...name,
         jobTitle: raised ? "Shift lead" : "Crew",
         hourlyRate: raised ? min + 200n : min,
@@ -121,6 +131,7 @@ export function buildDemoStaff(shopCodes: readonly string[]): DemoEmployee[] {
     const seasonal = nextName();
     out.push({
       shopCode,
+      ...home(),
       ...seasonal,
       jobTitle: "Crew",
       hourlyRate: min,

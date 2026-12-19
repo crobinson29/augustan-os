@@ -379,6 +379,7 @@ export type PayrollSettingsValues = {
   federalEin: string | null;
   stateWithholdingId: string | null;
   stateUnemploymentId: string | null;
+  employerAddress: string | null;
 };
 
 /** The settings a company has before anyone saves its own. */
@@ -391,6 +392,7 @@ export const defaultPayrollSettings = (state: StateCode = "MS"): PayrollSettings
   federalEin: null,
   stateWithholdingId: null,
   stateUnemploymentId: null,
+  employerAddress: null,
 });
 
 /** "2.7" (percent) → 270 basis points; null when blank. */
@@ -412,6 +414,7 @@ export function readPayrollSettings(
     federalEin: string;
     stateWithholdingId: string;
     stateUnemploymentId: string;
+    employerAddress?: string;
   },
   rates: YearRates,
 ): { values: PayrollSettingsValues } | { error: string } {
@@ -440,6 +443,7 @@ export function readPayrollSettings(
       federalEin: ein ? `${ein.replace("-", "").slice(0, 2)}-${ein.replace("-", "").slice(2)}` : null,
       stateWithholdingId: blank(text.stateWithholdingId),
       stateUnemploymentId: blank(text.stateUnemploymentId),
+      employerAddress: blank((text.employerAddress ?? "").replace(/\r\n/g, "\n").split("\n").map((l) => l.trim()).filter(Boolean).slice(0, 4).join("\n")),
     },
   };
 }

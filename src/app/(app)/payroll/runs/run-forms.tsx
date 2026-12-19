@@ -70,6 +70,8 @@ export type GridRow = {
   id: string;
   name: string;
   href: string;
+  /** The PDF stub, for a line with hours or tips. */
+  stubHref: string | null;
   rate: string;
   values: Record<string, string>;
   gross: string;
@@ -135,7 +137,17 @@ export function PayRunGrid({ runId, weeks, editable, shops, cardTipsFromCash }: 
                       <Link href={row.href} className="font-medium text-ink hover:text-accent hover:underline">
                         {row.name}
                       </Link>
-                      <span className="block text-xs text-muted">{row.rate}</span>
+                      <span className="block text-xs text-muted">
+                        {row.rate}
+                        {row.stubHref ? (
+                          <>
+                            {" · "}
+                            <a href={row.stubHref} target="_blank" rel="noopener" className="text-accent hover:underline">
+                              Stub
+                            </a>
+                          </>
+                        ) : null}
+                      </span>
                       {row.warnings.map((w) => (
                         <span key={w} className="mt-1 block max-w-xs text-xs text-warn">
                           {w}

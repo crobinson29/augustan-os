@@ -116,7 +116,7 @@ Shared test code lives in `tests/support/`.)
 
 ## Status: what's built and what's missing
 
-_Checked 2026-12-19: 430 tests passing._
+_Checked 2026-12-19: 438 tests passing._
 
 ### 1. Dashboard: mostly built
 
@@ -419,8 +419,18 @@ PDFs come from our own small writer ([src/lib/pdf.ts](src/lib/pdf.ts)), no packa
     tips; Approve; Delete draft; Void with a reason). Demo: Nov 1–14 approved, Nov 15–28 draft
     (`demoPayRuns`, `demoTimesheet` in demo-staff.ts); they are **not in the books** (the demo's
     payroll entries come from demo-data.ts), so step 5 must not post the demo runs twice.
-    **Step 4 next**: pay stubs (PDF), then 5 journal entries (a check floored at $0 because taxes
-    exceed it needs handling), 6 tax export. **2027 rates must be added before January pay runs.**
+    **Step 4 done**: pay stubs as PDF from our own writer. [pay-stub.ts](src/modules/payroll/pay-stub.ts)
+    (tests in `tests/pay-stub.test.ts`): `stubRows` (earnings with hours and rates, taxes withheld;
+    rows with nothing this period or year left out), `stubNotes` (tips paid from cash, cash tips,
+    estimates, draft preview, void), `addAmounts`, `payStubPdf` (one page per person; drafts say
+    "PREVIEW – NOT APPROVED"). [pay-stub-data.ts](src/modules/payroll/pay-stub-data.ts) `loadPayStubs`:
+    year to date = approved checks this year up to the pay date plus this one (a void run's check
+    doesn't count). Route `/payroll/runs/[id]/stubs` (all with hours or tips) and `?line=<id>` (one),
+    admins and owners only. Links on the run page, each grid row ("Stub"), and a **Paychecks** list
+    on the employee page. `PayrollSettings.employerAddress` (migration `employer_address`) prints
+    on stubs; the demo uses "100 Demo Street" and "Demo Lane" home addresses, and no EIN.
+    **Step 5 next**: journal entries for approved runs (a check floored at $0 because taxes exceed
+    it needs handling), then 6 tax export. **2027 rates must be added before January pay runs.**
 
 ## Known out-of-date docs (fix when touching them)
 

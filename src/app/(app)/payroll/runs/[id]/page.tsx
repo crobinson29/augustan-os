@@ -66,6 +66,7 @@ async function PayRunView({ params }: { params: PageProps<"/payroll/runs/[id]">[
       id: l.id,
       name: `${l.employee.firstName} ${l.employee.lastName}`,
       href: `/payroll/employees/${l.employee.id}`,
+      stubHref: empty ? null : `/payroll/runs/${run.id}/stubs?line=${l.id}`,
       rate: `${perHour(l.hourlyRate)}${l.employee.jobTitle ? ` · ${l.employee.jobTitle}` : ""}${l.overtimeHours > 0 ? ` · ${hoursText(l.overtimeHours)} hrs overtime` : ""}`,
       values,
       gross: empty ? "–" : usd(l.grossPay),
@@ -118,6 +119,16 @@ async function PayRunView({ params }: { params: PageProps<"/payroll/runs/[id]">[
             <span className="text-sm text-muted">approved {run.approvedAt.toISOString().slice(0, 10)}</span>
           ) : null}
           {run.status === "VOID" ? <span className="text-sm text-muted">Voided: {run.voidReason}</span> : null}
+          {totals.people > 0 ? (
+            <a
+              href={`/payroll/runs/${run.id}/stubs`}
+              target="_blank"
+              rel="noopener"
+              className="ml-auto rounded-lg border border-line bg-panel px-3 py-1.5 text-sm font-medium text-ink hover:bg-page"
+            >
+              {run.status === "DRAFT" ? "Preview pay stubs (PDF)" : `Pay stubs for ${totals.people} people (PDF)`}
+            </a>
+          ) : null}
         </div>
 
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
