@@ -115,7 +115,7 @@ Shared test code lives in `tests/support/`.)
 
 ## Status: what's built and what's missing
 
-_Checked 2026-12-19: 325 tests passing._
+_Checked 2026-12-19: 347 tests passing._
 
 ### 1. Dashboard: mostly built
 
@@ -155,6 +155,16 @@ Missing:
       code) and, for what-ifs, the changes ("prices up 5%", "10% fewer customers"). Shows
       "Understood as: …", the answer card, and a "Change the details" link to the
       calculator. Unknown questions get example questions, never a guess. Costs $0.
+- [x] **Trends** ("what trends are worth addressing?", "better than last year?", "labor trend
+      at Lakeside"): the `trends` tool compares a period (default the last 12 finished months)
+      with the same months last year, so seasons don't count. [trends.ts](src/modules/finance/trends.ts)
+      (tests in `tests/trends.test.ts`): sales up or down 2%+, a shop falling 2%+ or 5 points
+      behind the business, growth slowing in the last 3 months, food/labor/prime cost and net
+      margin moving 1 point+ (a shop only when 1 point away from the middle shop), cost lines
+      up 15%+ and 10 points faster than sales (or new, or down 15%+) by $1,000+. Worth
+      addressing first, then going well; each finding has a sentence (`ToolFigure.detail`)
+      and a link. On the demo: Lakeside labor +2.9 pts (12 of 12 months), new repairs cost,
+      sales +8.8%, margin +1.5 pts.
 - [x] Follow-ups: "and in August?", "what about the Mall?", "all shops" reuse the last
       question's tool, period and shop (shown as "Follow-up: …").
 - [x] Comparing shops: two or more shops named ("Lakeside vs the Mall in July"), or words
@@ -205,9 +215,9 @@ Missing:
       labor %, prime cost %, franchise fees %, net margin, break-even sales, average per
       day, percent change, cash runway, trailing-average forecast, what-if. Percentages
       are basis points (show with `formatRate`); "can't work it out" is `null`.
-- [x] [tools.ts](src/modules/finance/tools.ts): ten named tools (profit_and_loss,
+- [x] [tools.ts](src/modules/finance/tools.ts): eleven named tools (profit_and_loss,
       cost_ratios, break_even, what_if, cash_runway, sales_forecast, franchise_fees,
-      budget_vs_actual, compare_shops, needs_attention). `compare_shops` returns a table (`ToolResult.table`,
+      budget_vs_actual, compare_shops, needs_attention, trends). `compare_shops` returns a table (`ToolResult.table`,
       one column per shop, the shop that stands out in red) built by `compareShops` in
       [shop-compare.ts](src/modules/finance/shop-compare.ts) (tests in
       `tests/shop-compare.test.ts`); its "shops" input is read by `parseShops`.
@@ -304,7 +314,11 @@ PDFs come from our own small writer ([src/lib/pdf.ts](src/lib/pdf.ts)), no packa
     way round). Entries typed by hand or from the demo data are not detected. Upload limit
     raised to 4 MB (`experimental.serverActions.bodySizeLimit`). Checked against the pilot's
     48 real files (they stay in Downloads, never in git or AI mode): all read and balance.
-13. Pilot set-up: the four shops are **one LLC**, so one company with four shops (like the
+13. ~~Trends tool.~~ Done (`trends`). **Expenses** moved from Chart of accounts to
+    Reports → Expenses (`/reports/expenses`, [expenses.ts](src/modules/finance/expenses.ts),
+    tests in `tests/expenses.test.ts`): every expense account with what was spent per shop,
+    % of sales, ledger links, and Edit / Archive for admins; Chart of accounts keeps a link.
+14. Pilot set-up: the four shops are **one LLC**, so one company with four shops (like the
     demo). There is **no QuickBooks trial balance**: opening balances (bank, loans, equipment
     as of the day before the first Toast month) must be typed in on Opening balances, from
     bank statements or the accountant's balance sheet / tax return.

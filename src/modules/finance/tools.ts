@@ -21,6 +21,8 @@ import {
   cashRunway,
   costBreakdown,
   formatBps,
+  isLaborCode,
+  priorYearPeriod,
   ratioBps,
   seasonalForecast,
   shiftMonth,
@@ -43,14 +45,36 @@ import {
 } from "./budgets";
 import { attentionAnswer, feeFindings, monthFindings, MONTH_GAP_BPS, SHOP_GAP_BPS, shopFindings, sortFindings, type Finding } from "./attention";
 import { checkFees } from "./fee-check";
-import { formatRate, monthRange } from "./franchise-fees";
-import { accountTotals, cashOnDate, loadScope, monthlyTotals, type ReportScope } from "./report-data";
+import { feeAccounts, formatRate, monthRange } from "./franchise-fees";
+import { accountTotals, booksStartDate, cashOnDate, loadScope, monthlyAccountTotals, monthlyTotals, type ReportScope } from "./report-data";
+import { profitAndLoss as buildProfitAndLoss, type AccountTotal } from "./reports";
+import {
+  COST_LINE_FASTER_BPS,
+  COST_LINE_GROWTH_BPS,
+  COST_LINE_MIN_CENTS,
+  findTrends,
+  MOMENTUM_GAP_BPS,
+  RATIO_TREND_BPS,
+  SALES_DROP_BPS,
+  SHOP_SALES_GAP_BPS,
+  trendsAnswer,
+  type CostLine,
+  type Trend,
+  type TrendGroup,
+} from "./trends";
 import { compareShops, type CompareRowKey } from "./shop-compare";
 import { isInputError, parsePercentChange, parsePeriod, parseShop, parseShops, type Period, type ShopOption } from "./tool-inputs";
 
 // ─── Shapes ─────────────────────────────────────────────────────────────────
 
-export type ToolFigure = { label: string; value: string; href?: string; tone?: "good" | "bad" | "warn" };
+export type ToolFigure = {
+  label: string;
+  value: string;
+  href?: string;
+  tone?: "good" | "bad" | "warn";
+  /** A sentence under the figure with the numbers behind it (trends use it). */
+  detail?: string;
+};
 export type ToolLink = { label: string; href: string };
 
 export type ToolResult = {
@@ -700,9 +724,127 @@ const compareTool: Tool = {
   },
 };
 
+// ─── Trends ─────────────────────────────────────────────────────────────────
+
+const trendsTool: Tool = {
+  name: "trends",
+  title: "Trends",
+  description:
+    "Compares a period with the same months last year (so seasons don't mislead) and picks out the trends worth addressing: sales growing or falling, a shop falling behind, growth slowing lately, food cost, labor or margin drifting, and cost lines growing much faster than sales. Also says what's going well.",
+  examples: ["what trends are worth addressing", "are we doing better than last year", "labor trend at Lakeside"],
+  params: [param.period, param.shop],
+  async run({ scope, today }, input) {
+    // Default: the last 12 finished months. A half-finished month would look like a drop.
+    const asked = parsePeriod(input.period ?? "", today) ?? (parsePeriod("last 12 months", today) as Period);
+    if (isInputError(asked)) return asked;
+    const done = completedPeriod(asked.from, asked.to, today.toISOString().slice(0, 10));
+    const period: Period = done.cut ? { from: done.from, to: done.to, label: `${done.from} to ${done.to}` } : asked;
+    const shop = readShop(input, scope);
+    if (isInputError(shop)) return shop;
+    const fmt = money$(scope);
+    const title = `Trends: ${where(shop)}, ${period.label}`;
+    const method =
+      "Everything is compared with the same months last year, so seasons don't count as trends (July against last July). " +
+      `Sales: the business when it moved ${formatBps(SALES_DROP_BPS)} or more; a shop that fell ${formatBps(SALES_DROP_BPS)} or more, or grew ${SHOP_SALES_GAP_BPS / 100} points slower or faster than the business; ` +
+      `the last 3 months growing ${MOMENTUM_GAP_BPS / 100} points slower or faster than the whole period. ` +
+      `Food cost, labor, prime cost and net margin as a share of sales: a move of ${RATIO_TREND_BPS / 100} point or more (for a shop, ${RATIO_TREND_BPS / 100} point away from the middle shop's move). ` +
+      `Cost lines (not food, labor or franchise fees): up ${formatBps(COST_LINE_GROWTH_BPS)} or more and ${COST_LINE_FASTER_BPS / 100} points faster than sales, or down ${formatBps(COST_LINE_GROWTH_BPS)} or more, by ${fmt(COST_LINE_MIN_CENTS)} or more. ` +
+      "Amounts are what the change is worth over the period.";
+
+    const booksStart = await booksStartDate(scope);
+    const prior = priorYearPeriod(period.from, period.to, booksStart);
+    if (!prior) {
+      return {
+        title,
+        answer: booksStart
+          ? `Trends compare with the same months last year, but the books start ${booksStart}, so ${period.label} has nothing a year earlier to compare with.`
+          : "Nothing has been recorded yet, so there are no trends to look at.",
+        figures: [],
+        method,
+        sources: [plLink(scope, period)],
+      };
+    }
+    const priorPeriod: Period = { ...prior, label: `${prior.from} to ${prior.to}` };
+    const monthCount = monthsInPeriod(period.from, period.to).length;
+    const [nowTotals, thenTotals, monthly] = await Promise.all([
+      accountTotals({ scope, from: period.from, to: period.to, columns: "location", incomeAndExpenseOnly: true }),
+      accountTotals({ scope, from: prior.from, to: prior.to, columns: "location", incomeAndExpenseOnly: true }),
+      // The period's months and the 12 before each of them.
+      monthlyAccountTotals(scope, period.to, monthCount + 12, "location"),
+    ]);
+    const shortMonth = (month: string) =>
+      new Date(`${month}-01T00:00:00Z`).toLocaleDateString("en-US", { month: "short", year: "numeric", timeZone: "UTC" });
+    const groupOf = (id: string | null, name: string, keep: (t: AccountTotal) => boolean): TrendGroup => ({
+      id,
+      name,
+      now: costBreakdown(nowTotals.filter(keep)),
+      then: costBreakdown(thenTotals.filter(keep)),
+      months: monthly.slice(12).map((m, i) => ({
+        label: shortMonth(m.month),
+        now: costBreakdown(m.totals.filter(keep)),
+        then: costBreakdown(monthly[i].totals.filter(keep)),
+      })),
+    });
+    const inShop = shop ? (t: AccountTotal) => t.column === shop.id : () => true;
+    const whole = groupOf(shop?.id ?? null, shop?.name ?? "All shops", inShop);
+    const shops =
+      shop || !scope.locations || scope.locations.length < 2
+        ? []
+        : scope.locations.map((l) => groupOf(l.id, l.name, (t) => t.column === l.id));
+
+    // Cost lines worth looking at one by one: not food, labor or franchise fees (the ratios cover them).
+    const linesOf = (totals: readonly AccountTotal[]) => {
+      const pl = buildProfitAndLoss(totals.filter(inShop));
+      return [...pl.operatingExpenses.lines, ...pl.otherExpenses.lines];
+    };
+    const skip = (code: string) => isLaborCode(code) || code === feeAccounts.royalty || code === feeAccounts.brandFund;
+    const lineMap = new Map<string, CostLine>();
+    for (const l of linesOf(nowTotals)) if (!skip(l.code)) lineMap.set(l.code, { code: l.code, name: l.name, now: l.total, then: 0n });
+    for (const l of linesOf(thenTotals)) {
+      if (skip(l.code)) continue;
+      const had = lineMap.get(l.code);
+      lineMap.set(l.code, { code: l.code, name: l.name, now: had?.now ?? 0n, then: l.total });
+    }
+
+    const trends = findTrends({ whole, shops, lines: [...lineMap.values()] }, fmt);
+    const periodText = `${period.from} to ${period.to}`;
+    const hrefOf = (t: Trend): string => {
+      const s = t.source;
+      if (s.kind === "account") return ledgerHref({ scope: scope.key, code: s.code, from: period.from, to: period.to, location: shop?.id });
+      if (s.metric === "food" || s.metric === "labor" || s.metric === "prime") {
+        const l = scope.locations?.find((x) => x.id === s.groupId);
+        return `/tools?${new URLSearchParams({ tool: "cost_ratios", period: periodText, shop: l ? (l.code ?? l.name) : "" })}#cost_ratios`;
+      }
+      return plLink(scope, period).href;
+    };
+
+    const notes: string[] = [];
+    if (done.cut) {
+      const thisMonth = today.toLocaleDateString("en-US", { month: "long", timeZone: "UTC" });
+      notes.push(`${thisMonth} isn't finished yet, so this looks at ${done.from} to ${done.to}.`);
+    }
+    const note = shopNote(shop);
+    if (note) notes.push(note);
+    return {
+      title,
+      answer: trendsAnswer(trends, period.label),
+      figures: trends.map((t) => ({
+        label: t.title,
+        value: t.change,
+        detail: t.detail,
+        href: hrefOf(t),
+        tone: t.direction === "worse" ? "warn" : "good",
+      })),
+      method,
+      sources: [plLink(scope, period), { label: `Profit & loss, same months last year (${priorPeriod.label})`, href: plLink(scope, priorPeriod).href }],
+      notes: notes.length > 0 ? notes : undefined,
+    };
+  },
+};
+
 // ─── The list ───────────────────────────────────────────────────────────────
 
-const tools = [profitAndLoss, costRatios, breakEven, whatIfTool, runway, forecast, franchiseFees, budgetTool, compareTool, attentionTool];
+const tools = [profitAndLoss, costRatios, breakEven, whatIfTool, runway, forecast, franchiseFees, budgetTool, compareTool, attentionTool, trendsTool];
 export type ToolName =
   | "profit_and_loss"
   | "cost_ratios"
@@ -713,7 +855,8 @@ export type ToolName =
   | "franchise_fees"
   | "budget_vs_actual"
   | "compare_shops"
-  | "needs_attention";
+  | "needs_attention"
+  | "trends";
 
 /** What each tool does and takes, without the code: safe to show on any page. */
 export const toolList: ToolInfo[] = tools.map(({ name, title, description, examples, params }) => ({ name, title, description, examples, params }));

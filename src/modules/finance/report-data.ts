@@ -168,7 +168,8 @@ export async function cashEntries(scope: ReportScope, from: string, to: string) 
 
 /**
  * Income and expense totals per account for each of the last `months` months up to `to`
- * (oldest first, one total per account, no columns), in one query. Give a month's
+ * (oldest first), in one query: one total per account, or per account and shop with
+ * `columns: "location"`. Give a month's
  * totals to costBreakdown() or profitAndLoss() to get any figure month by month.
  * Year-end closes are left out, as in every profit & loss figure.
  */
@@ -176,13 +177,14 @@ export async function monthlyAccountTotals(
   scope: ReportScope,
   to: string,
   months: number,
+  columns: "location" | "none" = "none",
 ): Promise<{ month: string; totals: AccountTotal[] }[]> {
   const end = parseEntryDate(to)!;
   const start = new Date(Date.UTC(end.getUTCFullYear(), end.getUTCMonth() - (months - 1), 1));
   const rows = await db.$queryRaw<
-    { month: Date; code: string; name: string; type: AccountTotal["type"]; grp: AccountGroup; debit: bigint; credit: bigint }[]
+    { month: Date; loc: string | null; code: string; name: string; type: AccountTotal["type"]; grp: AccountGroup; debit: bigint; credit: bigint }[]
   >`
-    SELECT date_trunc('month', e.date)::date AS month, a.code, MIN(a.name) AS name, a.type::text AS type,
+    SELECT date_trunc('month', e.date)::date AS month, l.location_id::text AS loc, a.code, MIN(a.name) AS name, a.type::text AS type,
            a."group"::text AS grp,
            COALESCE(SUM(l.debit), 0)::bigint AS debit, COALESCE(SUM(l.credit), 0)::bigint AS credit
     FROM journal_lines l
@@ -193,13 +195,20 @@ export async function monthlyAccountTotals(
       AND e.entity_id = ANY(${scope.entityIds}::uuid[])
       AND a.type IN ('INCOME', 'EXPENSE')
       AND e.date >= ${start} AND e.date < ${nextDay(to)}
-    GROUP BY 1, a.code, a.type, a."group"`;
+    GROUP BY 1, l.location_id, a.code, a.type, a."group"`;
   return Array.from({ length: months }, (_, i) => {
     const month = new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth() + i, 1)).toISOString().slice(0, 7);
-    const totals = rows
-      .filter((r) => r.month.toISOString().slice(0, 7) === month)
-      .map((r): AccountTotal => ({ code: r.code, name: r.name, type: r.type, group: r.grp, column: null, debit: r.debit, credit: r.credit }));
-    return { month, totals };
+    // One row per account (and shop, when asked for).
+    const merged = new Map<string, AccountTotal>();
+    for (const r of rows) {
+      if (r.month.toISOString().slice(0, 7) !== month) continue;
+      const column = columns === "location" ? r.loc : null;
+      const key = `${r.code}|${column}`;
+      const had = merged.get(key);
+      if (had) merged.set(key, { ...had, debit: had.debit + r.debit, credit: had.credit + r.credit });
+      else merged.set(key, { code: r.code, name: r.name, type: r.type, group: r.grp, column, debit: r.debit, credit: r.credit });
+    }
+    return { month, totals: [...merged.values()] };
   });
 }
 

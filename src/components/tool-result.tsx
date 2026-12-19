@@ -18,7 +18,10 @@ export function ToolResultCard({ result, label }: { result: ToolResult; label?: 
         <dl className="mt-4 grid gap-x-6 gap-y-2 text-sm sm:grid-cols-2">
           {result.figures.map((f) => (
             <div key={f.label} className="flex justify-between gap-3 border-b border-zinc-100 pb-1 dark:border-zinc-900">
-              <dt className="text-zinc-500">{f.label}</dt>
+              <dt className="text-zinc-500">
+                {f.label}
+                {f.detail ? <span className="mt-0.5 block text-xs">{f.detail}</span> : null}
+              </dt>
               <dd
                 className={`text-right tabular-nums ${
                   f.tone === "bad" ? "text-red-700 dark:text-red-400" : f.tone === "warn" ? "text-amber-700 dark:text-amber-400" : f.tone === "good" ? "text-green-700 dark:text-green-400" : ""

@@ -111,6 +111,23 @@ async function AccountsView({
 
       {accountTypes.map((type) => {
         const rows = accounts.filter((a) => a.type === type);
+        // Expense accounts live on Reports → Expenses, with what was spent on each.
+        if (type === "EXPENSE") {
+          return (
+            <section key={type} aria-labelledby={`type-${type}`} className="rounded-lg border border-zinc-200 bg-white px-4 py-3 dark:border-zinc-800 dark:bg-zinc-950">
+              <h2 id={`type-${type}`} className="text-sm font-semibold">
+                {accountTypeLabels[type]} <span className="font-normal text-zinc-500">· {rows.length}</span>
+              </h2>
+              <p className="mt-1 text-sm text-zinc-600 dark:text-zinc-400">
+                Expense accounts are on{" "}
+                <Link href={`/reports/expenses?entity=${entity.id}${showArchived ? "&archived=1" : ""}`} className="text-accent hover:underline">
+                  Reports → Expenses
+                </Link>
+                , with what was spent on each{canEdit ? " (edit or archive them there; add new ones with “Add an account” above)" : ""}.
+              </p>
+            </section>
+          );
+        }
         return (
           <section
             key={type}

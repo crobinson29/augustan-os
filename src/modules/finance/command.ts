@@ -31,6 +31,7 @@ const toolTitles: Record<ToolName, string> = {
   budget_vs_actual: "Budget vs actual",
   compare_shops: "Compare shops",
   needs_attention: "Needs attention",
+  trends: "Trends",
 };
 
 /** Tools that look at one shop or all shops together, so they can't compare named shops. */
@@ -40,6 +41,7 @@ const compareWords = /\bcompar(?:e|ed|ing|ison)\b|\bside by side\b|\bshop by sho
 /** Example questions, one or two per tool, shown when a question isn't understood. */
 export const exampleQuestions = [
   "What needs attention?",
+  "What trends are worth addressing?",
   "How did we do last month?",
   "Labor at Lakeside in July",
   "Food cost % in August",
@@ -58,6 +60,8 @@ export const exampleQuestions = [
 const toolRules: [ToolName, RegExp][] = [
   ["what_if", /\bwhat if\b|\bif (?:we|prices?|customers?|food|rent|costs?)\b|\b(?:raise|raised|raising|cut|lower) (?:our |the )?prices?\b/],
   ["break_even", /\bbreak[- ]?even\b/],
+  // Before cost ratios and profit: "is labor trending up?" and "sales vs last year" ask for trends.
+  ["trends", /\btrend(?:s|ing|ed)?\b|\bover time\b|\byear over year\b|\byoy\b|\b(?:than|vs\.?|versus|against|compared (?:to|with)) (?:the same (?:months? |time |period )?)?last year\b|\bgetting (?:worse|better)\b|\bcreeping\b|\bpatterns?\b/],
   // Before cost ratios and profit: "over budget on labor" is a budget question.
   ["budget_vs_actual", /\bbudget(?:s|ed)?\b|\bon track\b|\b(?:against|vs\.?|versus|over|under|behind|ahead of) (?:the )?plan\b|\btargets?\b/],
   ["franchise_fees", /\broyalt(?:y|ies)\b|\bfranchise\b|\bbrand fund\b|\bfee check\b/],
@@ -237,7 +241,7 @@ export function describeToolCall(tool: ToolName, input: ToolInput, shops: readon
     parts.push(shop && !isInputError(shop) ? shop.name : input.shop?.trim() ? `"${input.shop}"` : "All shops");
   }
   const periodRead = input.period?.trim() ? parsePeriod(input.period, today) : null;
-  const noPeriod = tool === "needs_attention" ? "last 12 months" : "last month (no period given)";
+  const noPeriod = tool === "needs_attention" || tool === "trends" ? "last 12 months" : "last month (no period given)";
   parts.push(periodRead && !isInputError(periodRead) ? periodRead.label : input.period?.trim() ? `"${input.period}"` : noPeriod);
 
   if (tool === "what_if") {

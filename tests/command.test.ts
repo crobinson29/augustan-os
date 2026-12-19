@@ -253,6 +253,27 @@ describe("comparing shops", () => {
   });
 });
 
+describe("trends", () => {
+  test("trend and last-year questions pick it, over the last 12 months by default", () => {
+    expect(ask("What trends are worth addressing?")).toEqual({ tool: "trends", input: {}, understood: "Trends · All shops · last 12 months" });
+    for (const q of ["are we doing better than last year", "sales vs last year", "is anything getting worse", "year over year", "how are costs trending"]) {
+      expect(ask(q)).toMatchObject({ tool: "trends" });
+    }
+  });
+
+  test("a shop and a period are kept", () => {
+    expect(ask("labor trend at Lakeside this year")).toEqual({
+      tool: "trends",
+      input: { shop: "S4", period: "2026-01-01 to 2026-12-18" },
+      understood: "Trends · Lakeside · 2026-01-01 to 2026-12-18",
+    });
+  });
+
+  test("last year's own numbers are still a profit question", () => {
+    expect(ask("profit last year")).toMatchObject({ tool: "profit_and_loss" });
+  });
+});
+
 describe("what needs attention", () => {
   test("general worry questions pick it, over the last 12 months by default", () => {
     expect(ask("What needs attention?")).toEqual({ tool: "needs_attention", input: {}, understood: "Needs attention · last 12 months" });
