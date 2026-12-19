@@ -97,7 +97,7 @@ made every test file fail with "reading 'config'". Keep it off.)
 
 ## Status: what's built and what's missing
 
-_Checked 2026-12-18: 188 tests passing._
+_Checked 2026-12-18: 232 tests passing._
 
 ### 1. Dashboard: mostly built
 
@@ -170,7 +170,11 @@ Missing:
 - [x] Seasonal sales forecast (`seasonalForecast`): same month last year × the last three
       months vs a year earlier; last year as it was when there's no year-earlier data (the
       demo's case); the recent average only when last year's month is missing.
-- [ ] Budgets and budget vs actual (M5 in the plan)
+- [ ] Budgets and budget vs actual (M5 in the plan). Started: tables `budgets` and
+      `budget_lines` (one budget per company per calendar year; amounts per account, shop
+      and month, in P&L direction) and pure calculations in
+      [budgets.ts](src/modules/finance/budgets.ts) (tests in `tests/budgets.test.ts`).
+      Still to build: budget entry screen, budget vs actual report tab, demo 2026 budget.
 
 ### 4. Sample company data: a full year built
 

@@ -165,6 +165,7 @@ model Entity {
   entries       JournalEntry[]
   yearEndCloses YearEndClose[]
   invoices      Invoice[]
+  budgets       Budget[]
 
   @@unique([organizationId, name])
   @@map("entities")
@@ -182,9 +183,10 @@ model Location {
   createdAt  DateTime  @default(now()) @map("created_at")
   updatedAt  DateTime  @updatedAt @map("updated_at")
 
-  entity   Entity        @relation(fields: [entityId], references: [id], onDelete: Cascade)
-  lines    JournalLine[]
-  invoices Invoice[]
+  entity      Entity        @relation(fields: [entityId], references: [id], onDelete: Cascade)
+  lines       JournalLine[]
+  invoices    Invoice[]
+  budgetLines BudgetLine[]
 
   @@unique([entityId, name])
   @@map("locations")
@@ -241,6 +243,7 @@ model LedgerAccount {
   lines           JournalLine[]
   invoiceLines    InvoiceLine[]
   invoicePayments InvoicePayment[]
+  budgetLines     BudgetLine[]
 
   @@unique([entityId, code])
   @@index([entityId, type])
@@ -562,4 +565,46 @@ model ChatMessage {
 
   @@index([userId, organizationId, createdAt])
   @@map("chat_messages")
+}
+
+// ─── Budgets ────────────────────────────────────────────────────────────────
+
+/// One company's budget for one calendar year. A budget is a plan, not the books: its
+/// amounts can be changed (each save is recorded in the audit log).
+model Budget {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  entityId  String   @map("entity_id") @db.Uuid
+  /// Calendar year, e.g. 2026 (January to December).
+  year      Int
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  entity Entity       @relation(fields: [entityId], references: [id], onDelete: Cascade)
+  lines  BudgetLine[]
+
+  @@unique([entityId, year])
+  @@map("budgets")
+}
+
+/// The budgeted amount for one income or cost account, one shop (or the whole company
+/// when locationId is empty) and one month. Months with no amount have no row.
+/// Saving a shop's budget replaces all of that shop's rows in one transaction, so there
+/// is never more than one row per budget, shop, account and month.
+model BudgetLine {
+  id         String  @id @default(uuid(7)) @db.Uuid
+  budgetId   String  @map("budget_id") @db.Uuid
+  accountId  String  @map("account_id") @db.Uuid
+  locationId String? @map("location_id") @db.Uuid
+  /// 1 = January … 12 = December.
+  month      Int
+  /// Whole cents, shown the way the profit & loss shows it: sales and costs positive,
+  /// discounts and refunds (contra revenue) negative.
+  amount     BigInt
+
+  budget   Budget        @relation(fields: [budgetId], references: [id], onDelete: Cascade)
+  account  LedgerAccount @relation(fields: [accountId], references: [id], onDelete: NoAction)
+  location Location?     @relation(fields: [locationId], references: [id], onDelete: NoAction)
+
+  @@index([budgetId, locationId])
+  @@map("budget_lines")
 }

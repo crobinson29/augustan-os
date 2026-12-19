@@ -1,0 +1,235 @@
+/**
+ * Budgets: what the business planned to earn and spend, compared with what happened.
+ * Pure functions (no database), tested in tests/budgets.test.ts.
+ *
+ * Budget amounts are whole cents in the direction the profit & loss shows them: sales
+ * and costs positive, discounts and refunds (contra revenue) negative. Budgets are kept
+ * per month; a period that covers only part of a month gets a share of that month's
+ * budget by days (10 days of a 31-day month = 10/31 of it).
+ */
+import type { AccountGroup, AccountType } from "@/generated/prisma/enums";
+import { divRound, scaleBy, shiftMonth } from "./calculators";
+import { profitAndLoss, type AccountTotal, type ReportSection, type Subtotal } from "./reports";
+
+/** One account's budget for one month ("2026-07"). */
+export type BudgetAmount = {
+  code: string;
+  name: string;
+  type: AccountType;
+  group: AccountGroup;
+  month: string;
+  amount: bigint;
+};
+
+// ─── Months and periods ──────────────────────────────────────────────────────
+
+const dayNumber = (date: string) => {
+  const [y, m, d] = date.split("-").map(Number);
+  return Date.UTC(y, m - 1, d) / 86_400_000;
+};
+
+/** Days in a month given as "2026-02" → 28. */
+export function daysInMonth(month: string): number {
+  const [y, m] = month.split("-").map(Number);
+  return new Date(Date.UTC(y, m, 0)).getUTCDate();
+}
+
+/**
+ * The months a period touches and how many of each month's days it covers.
+ * monthsInPeriod("2026-07-15", "2026-08-31") →
+ *   [{ month: "2026-07", days: 17, of: 31 }, { month: "2026-08", days: 31, of: 31 }]
+ */
+export function monthsInPeriod(from: string, to: string): { month: string; days: number; of: number }[] {
+  if (to < from) return [];
+  const result: { month: string; days: number; of: number }[] = [];
+  const last = to.slice(0, 7);
+  for (let month = from.slice(0, 7); month <= last; month = shiftMonth(month, 1)) {
+    const of = daysInMonth(month);
+    const start = from > `${month}-01` ? from : `${month}-01`;
+    const endOfMonth = `${month}-${String(of).padStart(2, "0")}`;
+    const end = to < endOfMonth ? to : endOfMonth;
+    result.push({ month, days: dayNumber(end) - dayNumber(start) + 1, of });
+  }
+  return result;
+}
+
+/** A P&L-direction amount as debit and credit, so it can go through the report builders. */
+function asTotal(
+  a: Pick<BudgetAmount, "code" | "name" | "type" | "group">,
+  amount: bigint,
+  column: string,
+): AccountTotal {
+  // Assets and expenses go up with debits; income goes up with credits.
+  const debitSide = a.type === "ASSET" || a.type === "EXPENSE";
+  const positive = amount >= 0n ? amount : -amount;
+  const onDebit = debitSide === amount >= 0n;
+  return {
+    code: a.code,
+    name: a.name,
+    type: a.type,
+    group: a.group,
+    column,
+    debit: onDebit ? positive : 0n,
+    credit: onDebit ? 0n : positive,
+  };
+}
+
+/**
+ * The budget for a period, one total per account. Whole months count in full; part
+ * months get their share by days (rounded to the cent, month by month).
+ */
+export function budgetForPeriod(amounts: readonly BudgetAmount[], from: string, to: string): AccountTotal[] {
+  const share = new Map(monthsInPeriod(from, to).map((m) => [m.month, m]));
+  const byCode = new Map<string, { account: BudgetAmount; total: bigint }>();
+  for (const a of amounts) {
+    const m = share.get(a.month);
+    if (!m) continue;
+    const part = m.days === m.of ? a.amount : divRound(a.amount * BigInt(m.days), BigInt(m.of));
+    const row = byCode.get(a.code) ?? { account: a, total: 0n };
+    row.total += part;
+    byCode.set(a.code, row);
+  }
+  return [...byCode.values()].map((r) => asTotal(r.account, r.total, "budget"));
+}
+
+// ─── Budget vs actual ────────────────────────────────────────────────────────
+
+export type Variance = {
+  budget: bigint;
+  actual: bigint;
+  /** actual − budget. */
+  difference: bigint;
+  /** The difference as basis points of the budget (1000 = 10%); null when the budget is zero. */
+  differenceBps: number | null;
+  /** True when the difference is good news, false when bad, null when there is none. */
+  favorable: boolean | null;
+};
+
+/**
+ * How far actual is from budget. higherIsBetter is true for sales and profit (more is
+ * good) and false for costs (more is bad).
+ */
+export function variance(budget: bigint, actual: bigint, higherIsBetter: boolean): Variance {
+  const difference = actual - budget;
+  const size = budget < 0n ? -budget : budget;
+  return {
+    budget,
+    actual,
+    difference,
+    differenceBps: size === 0n ? null : Number(divRound(difference * 10_000n, size)),
+    favorable: difference === 0n ? null : higherIsBetter === difference > 0n,
+  };
+}
+
+export type BudgetRow = Variance & { code: string; name: string };
+export type BudgetSection = { key: string; title: string; rows: BudgetRow[]; total: Variance };
+
+export type BudgetReport = {
+  revenue: BudgetSection;
+  contraRevenue: BudgetSection;
+  netSales: Variance;
+  costOfSales: BudgetSection;
+  grossProfit: Variance;
+  operatingExpenses: BudgetSection;
+  operatingProfit: Variance;
+  otherIncome: BudgetSection;
+  otherExpenses: BudgetSection;
+  netProfit: Variance;
+  /** False when no budget amount falls in the period (nothing to compare with). */
+  hasBudget: boolean;
+};
+
+/**
+ * Budget vs actual, laid out like the profit & loss. Pass the budget from
+ * budgetForPeriod and the actual totals for the same period and shop (any column).
+ */
+export function budgetVsActual(budget: readonly AccountTotal[], actual: readonly AccountTotal[]): BudgetReport {
+  const pl = profitAndLoss([
+    ...budget.map((t) => ({ ...t, column: "budget" })),
+    ...actual.map((t) => ({ ...t, column: "actual" })),
+  ]);
+  const pair = (amounts: Map<string | null, bigint>, higherIsBetter: boolean) =>
+    variance(amounts.get("budget") ?? 0n, amounts.get("actual") ?? 0n, higherIsBetter);
+  const section = (s: ReportSection, higherIsBetter: boolean): BudgetSection => ({
+    key: s.key,
+    title: s.title,
+    rows: s.lines.map((l) => ({ code: l.code, name: l.name, ...pair(l.amounts, higherIsBetter) })),
+    total: pair(s.totals, higherIsBetter),
+  });
+  const subtotal = (s: Subtotal) => pair(s.amounts, true);
+  return {
+    revenue: section(pl.revenue, true),
+    contraRevenue: section(pl.contraRevenue, true),
+    netSales: subtotal(pl.netSales),
+    costOfSales: section(pl.costOfSales, false),
+    grossProfit: subtotal(pl.grossProfit),
+    operatingExpenses: section(pl.operatingExpenses, false),
+    operatingProfit: subtotal(pl.operatingProfit),
+    otherIncome: section(pl.otherIncome, true),
+    otherExpenses: section(pl.otherExpenses, false),
+    netProfit: subtotal(pl.netProfit),
+    hasBudget: budget.some((t) => t.debit !== 0n || t.credit !== 0n),
+  };
+}
+
+// ─── Filling in a budget ─────────────────────────────────────────────────────
+
+/**
+ * Last year's amounts as next year's budget: each month moved forward a year and
+ * changed by a percentage (500 = +5%, -1000 = −10%). Works on any rows with a month
+ * ("2025-07") and an amount; other fields are kept.
+ */
+export function rollForward<T extends { month: string; amount: bigint }>(
+  rows: readonly T[],
+  changeBps: number,
+  years = 1,
+): T[] {
+  return rows.map((r) => ({ ...r, month: shiftMonth(r.month, 12 * years), amount: scaleBy(r.amount, changeBps) }));
+}
+
+/**
+ * A yearly total split into 12 months that add up exactly to it. With weights (e.g.
+ * last year's monthly sales) each month gets its share of the total; without weights,
+ * or when they are all zero, the months get equal shares. Only the size of a weight
+ * counts, not its sign. Left-over cents go to the months that were rounded down most.
+ */
+export function spreadYearly(total: bigint, weights?: readonly bigint[]): bigint[] {
+  if (weights && weights.length !== 12) throw new Error("spreadYearly needs 12 weights, one per month.");
+  const sizes = (weights ?? []).map((w) => (w < 0n ? -w : w));
+  const useWeights = sizes.length === 12 && sizes.some((w) => w > 0n);
+  const parts = useWeights ? sizes : Array.from({ length: 12 }, () => 1n);
+  const whole = parts.reduce((s, w) => s + w, 0n);
+  const size = total < 0n ? -total : total;
+
+  const shares = parts.map((w, i) => ({ i, cents: (size * w) / whole, left: (size * w) % whole }));
+  let leftOver = size - shares.reduce((s, x) => s + x.cents, 0n);
+  const order = [...shares].sort((a, b) => (a.left === b.left ? a.i - b.i : a.left > b.left ? -1 : 1));
+  for (const s of order) {
+    if (leftOver === 0n) break;
+    s.cents += 1n;
+    leftOver -= 1n;
+  }
+  return shares.map((s) => (total < 0n ? -s.cents : s.cents));
+}
+
+/**
+ * Reads what someone typed into a budget cell: "1,200", "$1200.50", "-50" or "(50)"
+ * (both mean minus 50). Blank means zero. Whole cents only.
+ */
+export function parseBudgetInput(input: string): bigint | { error: string } {
+  let text = input.trim().replace(/[$\s,]/g, "");
+  if (text === "" || text === "-") return 0n;
+  let negative = false;
+  if (/^\(.*\)$/.test(text)) {
+    negative = true;
+    text = text.slice(1, -1);
+  }
+  if (text.startsWith("-")) {
+    negative = !negative;
+    text = text.slice(1);
+  }
+  const match = /^(\d+)(?:\.(\d{0,2}))?$/.exec(text);
+  if (!match) return { error: `"${input.trim()}" is not an amount. Type a number like 1200 or 1,200.50.` };
+  const cents = BigInt(match[1]) * 100n + BigInt((match[2] ?? "").padEnd(2, "0") || "0");
+  return negative ? -cents : cents;
+}
