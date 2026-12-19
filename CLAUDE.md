@@ -97,7 +97,7 @@ made every test file fail with "reading 'config'". Keep it off.)
 
 ## Status: what's built and what's missing
 
-_Checked 2026-12-18: 241 tests passing._
+_Checked 2026-12-18: 248 tests passing._
 
 ### 1. Dashboard: mostly built
 
@@ -170,7 +170,7 @@ Missing:
 - [x] Seasonal sales forecast (`seasonalForecast`): same month last year × the last three
       months vs a year earlier; last year as it was when there's no year-earlier data (the
       demo's case); the recent average only when last year's month is missing.
-- [ ] Budgets and budget vs actual (M5 in the plan). Started: tables `budgets` and
+- [x] Budgets and budget vs actual (M5 in the plan): tables `budgets` and
       `budget_lines` (one budget per company per calendar year; amounts per account, shop
       and month, in P&L direction) and pure calculations in
       [budgets.ts](src/modules/finance/budgets.ts) (tests in `tests/budgets.test.ts`).
@@ -183,7 +183,8 @@ Missing:
       picker plus a shop filter; net sales / gross profit / net profit tiles, "Biggest
       misses" (`biggestMisses`), and budget, actual, difference and % per account, green
       when better than budget and red when worse. Actuals click through to the ledger;
-      part months count by days. Still to build: demo 2026 budget.
+      part months count by days. Budget lines point at shops and accounts, so anything that
+      deletes a company must delete its budgets first (the demo reset does).
 
 ### 4. Sample company data: a full year built
 
@@ -194,7 +195,10 @@ food-franchise chart of accounts, 6% royalty + 2% brand fund, opening balances o
 2025-11-30, and about 1,700 transactions from December 2025 to November 2026 with seasons
 (July sells about 4× January). Planted findings (`demoFindings`): Riverside's July 2026
 royalty is missing, Lakeside is overstaffed (labor about 39% vs 28–34%), and food cost
-jumps in August 2026. `npm run db:reset-demo` deletes only the demo organization and
+jumps in August 2026. A 2026 budget (`buildDemoBudget`, 712 amounts) is made from the same
+plan without knowing the findings, so Budget vs actual shows them: Lakeside's hourly wages
+about 35% over, August food cost about 22% over, Riverside's July royalty 100% under, and
+the Mall's July repair over. `npm run db:reset-demo` deletes only the demo organization and
 builds it again. Login `demo@atlas.test` (password from `.env`),
 or **Try the demo** on your own computer. Sample import files are in
 [docs/samples/](docs/samples/).
@@ -205,8 +209,8 @@ Missing:
 
 ### Other open items from the plan
 
-Team invites by email and password reset (need an email service), budgets and forecasts
-(M5), testing imports against the pilot's real Toast and QuickBooks files.
+Team invites by email and password reset (need an email service), forecasts and "what if"
+scenarios (rest of M5), testing imports against the pilot's real Toast and QuickBooks files.
 
 Built since: **year-end close** ([year-end.ts](src/modules/finance/year-end.ts), page
 `/accounts/year-end`): closing entries (kind `YEAR_END_CLOSE`) and their reversals are left
@@ -225,7 +229,9 @@ PDFs come from our own small writer ([src/lib/pdf.ts](src/lib/pdf.ts)), no packa
 4. ~~Tools list, Calculators page and the free command-mode chat.~~ Done.
 5. ~~Seasonal sales forecast.~~ ~~Chat history and follow-up questions.~~ Done.
 6. ~~Optional AI mode (approved, Haiku).~~ Done.
-7. Next free work: budgets and budget vs actual (M5), or comparing shops in command mode.
+7. ~~Budgets and budget vs actual (M5).~~ Done.
+8. Next free work: a budget tool for Ask ATLAS ("are we over budget on labor?") and a
+   dashboard budget tile, or comparing shops in command mode.
 
 ## Known out-of-date docs (fix when touching them)
 

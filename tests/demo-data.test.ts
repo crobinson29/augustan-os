@@ -3,7 +3,8 @@ import type { AccountGroup, AccountType } from "@/generated/prisma/enums";
 import { costBreakdown, shopRatios } from "@/modules/finance/calculators";
 import { checkBalanced } from "@/modules/finance/journal";
 import type { AccountTotal } from "@/modules/finance/reports";
-import { buildDemoYear, DEMO_FIRST_DAY, DEMO_LAST_DAY, demoFindings, type DemoDraft } from "../prisma/demo-data";
+import { budgetForPeriod, budgetRows, budgetVsActual } from "@/modules/finance/budgets";
+import { buildDemoBudget, buildDemoYear, DEMO_FIRST_DAY, DEMO_LAST_DAY, demoFindings, type DemoDraft } from "../prisma/demo-data";
 
 // Account ids are simply the account codes here, so lines are easy to read.
 const shops = ["S1", "S2", "S3", "S4"].map((code) => ({ id: code, code }));
@@ -92,5 +93,71 @@ describe("things for a demo to find", () => {
     const food = (m: string) => ratiosFor((d) => month(d) === m).foodCostBps!;
     expect(food("2026-08") - food("2026-07")).toBeGreaterThan(300); // up more than 3 points
     expect(Math.abs(food("2026-09") - food("2026-07"))).toBeLessThan(100);
+  });
+});
+
+describe("the 2026 budget", () => {
+  const budget = buildDemoBudget(["S1", "S2", "S3", "S4"]);
+  const amounts = (shop?: string) =>
+    budget
+      .filter((l) => shop === undefined || l.shopCode === shop)
+      .map((l) => ({ code: l.code, name: l.code, type: typeOf(l.code), group: groupOf(l.code), month: `2026-${String(l.month).padStart(2, "0")}`, amount: l.amount }));
+  /** Budget vs actual for whole months, one shop or (undefined) everything. */
+  const compare = (from: string, to: string, shop?: string) => {
+    const report = budgetVsActual(
+      budgetForPeriod(amounts(shop), `${from}-01`, `${to}-${new Date(Date.UTC(2026, Number(to.slice(5)), 0)).getUTCDate()}`),
+      totals((d) => month(d) >= from && month(d) <= to, shop),
+    );
+    return (code: string) => budgetRows(report).find((r) => r.code === code)!;
+  };
+
+  test("is the same every time, in whole dollars, for every month of 2026", () => {
+    expect(buildDemoBudget(["S1", "S2", "S3", "S4"])).toEqual(budget);
+    expect(budget.every((l) => l.amount > 0n && l.amount % 100n === 0n || l.code === "7000")).toBe(true);
+    expect(new Set(budget.map((l) => l.month)).size).toBe(12);
+    expect(new Set(budget.filter((l) => l.shopCode === null).map((l) => l.code))).toEqual(new Set(["6310", "6600", "6500", "6800", "6900", "6910", "7000"]));
+  });
+
+  test("each shop's sales land within 5% of budget for January to November", () => {
+    for (const shop of ["S1", "S2", "S3", "S4"]) {
+      expect(Math.abs(compare("2026-01", "2026-11", shop)("4000").differenceBps!)).toBeLessThan(500);
+    }
+  });
+
+  test("Lakeside's hourly wages run about 35% over budget; the other shops are close", () => {
+    const lakeside = compare("2026-01", "2026-11", "S4")("6000");
+    expect(lakeside.favorable).toBe(false);
+    expect(lakeside.differenceBps!).toBeGreaterThan(2500);
+    expect(lakeside.differenceBps!).toBeLessThan(4500);
+    for (const shop of ["S1", "S2", "S3"]) {
+      expect(Math.abs(compare("2026-01", "2026-11", shop)("6000").differenceBps!)).toBeLessThan(600);
+    }
+  });
+
+  test("August's food cost is well over budget; July's is close", () => {
+    expect(compare("2026-08", "2026-08")("5000").differenceBps!).toBeGreaterThan(1500);
+    expect(Math.abs(compare("2026-07", "2026-07")("5000").differenceBps!)).toBeLessThan(600);
+  });
+
+  test("Riverside's missing July royalty shows as the whole budget unspent", () => {
+    const royalty = compare("2026-07", "2026-07", "S2")("6100");
+    expect(royalty.actual).toBe(0n);
+    expect(royalty.differenceBps).toBe(-10000);
+    expect(Math.abs(compare("2026-06", "2026-06", "S2")("6100").differenceBps!)).toBeLessThan(600);
+  });
+
+  test("the Mall's July compressor repair is far over its small repairs budget", () => {
+    const repairs = compare("2026-07", "2026-07", "S3")("6400");
+    expect(repairs.budget).toBe(100_00n);
+    expect(repairs.difference).toBe(2350_00n);
+  });
+
+  test("loan interest is exactly on budget every month", () => {
+    for (let m = 1; m <= 11; m++) {
+      const key = `2026-${String(m).padStart(2, "0")}`;
+      const actual = drafts.filter((d) => month(d) === key).flatMap((d) => d.lines).filter((l) => l.accountId === "7000").reduce((s, l) => s + l.debit, 0n);
+      const planned = budget.find((l) => l.code === "7000" && l.month === m)!.amount;
+      expect(planned).toBe(actual);
+    }
   });
 });

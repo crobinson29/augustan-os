@@ -239,3 +239,67 @@ export function buildDemoYear(account: (code: string) => string, shops: readonly
     .sort((x, y) => x.d.date.getTime() - y.d.date.getTime() || x.i - y.i)
     .map(({ d }) => d);
 }
+
+// ─── The 2026 budget ─────────────────────────────────────────────────────────
+
+export const DEMO_BUDGET_YEAR = 2026;
+
+/** One budget amount: account code, shop code (null = whole company), month 1–12, cents. */
+export type DemoBudgetLine = { code: string; shopCode: string | null; month: number; amount: bigint };
+
+/**
+ * The owner's budget for 2026, made from the same plan as the demo year but without
+ * knowing what went wrong: sales follow the seasons with no ups and downs, food cost is
+ * 22% of sales, Lakeside is staffed like the others, and every royalty is paid. So
+ * budget vs actual shows the three findings by itself: Lakeside's labor runs about 35%
+ * over budget, August's food cost about 20% over, and Riverside's July royalty is missing
+ * (its royalty line is 100% under budget). The Mall's July compressor repair was not
+ * planned either. December 2026 has a budget but no actuals yet. Same numbers every run.
+ */
+export function buildDemoBudget(shopCodes: readonly string[]): DemoBudgetLine[] {
+  const lines: DemoBudgetLine[] = [];
+  const add = (code: string, shopCode: string | null, month: number, amount: bigint) => {
+    if (amount !== 0n) lines.push({ code, shopCode, month, amount });
+  };
+  const hundreds = (n: number) => BigInt(Math.round(n / 100)) * 10000n; // to the nearest $100
+  const share = (amount: bigint, bps: bigint) => ((amount * bps + 5000n) / 10000n / 100n) * 100n; // whole dollars
+
+  for (const code of shopCodes) {
+    const size = shopSize[code] ?? 1;
+    for (let m = 1; m <= 12; m++) {
+      const busy = season[m - 1];
+      const days = new Date(Date.UTC(DEMO_BUDGET_YEAR, m, 0)).getUTCDate();
+      const sales = hundreds(8000 * size * busy * (days / 7)); // card $6,900 + cash $1,100 a week
+      const hourly = hundreds(6300 * size * (0.2 + 0.8 * busy));
+      const manager = dollars(3800);
+      add("4000", code, m, sales);
+      add("5000", code, m, share(sales, 2200n));
+      add("5100", code, m, share(sales, 550n));
+      add("6000", code, m, hourly);
+      add("6010", code, m, manager);
+      add("6050", code, m, share(hourly + manager, 765n));
+      add("6100", code, m, share(sales, 600n));
+      add("6110", code, m, share(sales, 200n));
+      if (m === 4) add("6120", code, m, dollars(900 * size));
+      add("6200", code, m, dollars(3200 * size));
+      add("6210", code, m, dollars(420 * size));
+      add("6220", code, m, hundreds(600 * size * (0.6 + 0.4 * busy)));
+      add("6300", code, m, share(sales, 250n)); // 2.9% of card sales, which are 86% of sales
+      add("6400", code, m, dollars(100)); // a little for small repairs
+    }
+  }
+
+  // Whole company: subscriptions, bookkeeping, insurance, bank fees, depreciation and
+  // the loan interest on the payment schedule (balance $118,200 after January's payment).
+  for (let m = 1; m <= 12; m++) {
+    add("6310", null, m, dollars(549));
+    add("6600", null, m, dollars(450));
+    add("6500", null, m, dollars(1120));
+    add("6800", null, m, dollars(35));
+    add("6900", null, m, dollars(2140));
+    add("6910", null, m, dollars(500));
+    const balance = dollars(120000 - 1800 * m);
+    add("7000", null, m, (balance * 75n + 6000n) / 12000n);
+  }
+  return lines;
+}

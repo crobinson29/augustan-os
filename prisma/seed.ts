@@ -14,7 +14,7 @@ import { recordAudit } from "../src/lib/audit";
 import { createDefaultChart } from "../src/modules/finance/default-chart";
 import { postEntry, saveOpeningBalances } from "../src/modules/finance/post-entry";
 import { recordInvoice, recordPayment, saveDraft } from "../src/modules/operations/invoice-posting";
-import { buildDemoYear, DEMO_FIRST_DAY, DEMO_OPENING_DATE } from "./demo-data";
+import { buildDemoBudget, buildDemoYear, DEMO_BUDGET_YEAR, DEMO_FIRST_DAY, DEMO_OPENING_DATE } from "./demo-data";
 
 const db = new PrismaClient({
   adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL! }),
@@ -64,6 +64,7 @@ async function main() {
   await ensureDemoOpeningBalances();
   await ensureDemoTransactions();
   await ensureDemoInvoices();
+  await ensureDemoBudget();
 }
 
 /** True if the demo company has activity but none from the year that starts in December 2025. */
@@ -94,6 +95,7 @@ async function deleteDemoOrganization() {
   await db.$transaction([
     // Invoices and bills point at their entries, so they go first.
     db.invoice.deleteMany({ where: { entity: { organizationId: org.id } } }),
+    db.budget.deleteMany({ where: { entity: { organizationId: org.id } } }),
     db.journalEntry.deleteMany({ where: { entity: { organizationId: org.id } } }),
     db.organization.delete({ where: { id: org.id } }),
   ]);
@@ -370,4 +372,42 @@ async function ensureDemoInvoices() {
     { timeout: 60_000 },
   );
   console.log("Added demo customers, vendors, invoices and bills.");
+}
+
+/** The owner's 2026 budget for each shop and the whole company (see buildDemoBudget). */
+async function ensureDemoBudget() {
+  const entity = await db.entity.findFirst({
+    where: { organization: { slug: DEMO_SLUG } },
+    include: { accounts: true, locations: true },
+  });
+  if (!entity) return;
+  if (await db.budget.findUnique({ where: { entityId_year: { entityId: entity.id, year: DEMO_BUDGET_YEAR } } })) return;
+
+  const account = (code: string) => {
+    const found = entity.accounts.find((a) => a.code === code);
+    if (!found) throw new Error(`The demo budget needs account ${code}.`);
+    return found.id;
+  };
+  const shop = (code: string | null) => {
+    if (code === null) return null;
+    const found = entity.locations.find((l) => l.code === code);
+    if (!found) throw new Error(`The demo budget needs shop ${code}.`);
+    return found.id;
+  };
+  const lines = buildDemoBudget(entity.locations.flatMap((l) => (l.code ? [l.code] : [])));
+  await db.$transaction(async (tx) => {
+    const budget = await tx.budget.create({ data: { entityId: entity.id, year: DEMO_BUDGET_YEAR } });
+    await tx.budgetLine.createMany({
+      data: lines.map((l) => ({ budgetId: budget.id, accountId: account(l.code), locationId: shop(l.shopCode), month: l.month, amount: l.amount })),
+    });
+    await recordAudit(tx, {
+      organizationId: entity.organizationId,
+      actorId: null,
+      action: "create",
+      objectType: "budget",
+      objectId: budget.id,
+      after: { year: DEMO_BUDGET_YEAR, lines: lines.length, source: "demo seed" },
+    });
+  });
+  console.log(`Added the demo ${DEMO_BUDGET_YEAR} budget (${lines.length} amounts).`);
 }

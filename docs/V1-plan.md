@@ -134,7 +134,8 @@ Each milestone ends with something you can open and use.
       credit notes and discounts
 
 ### M5: Financial modeling
-- [ ] Budgets and budget-vs-actual
+- [x] Budgets and budget-vs-actual: a budget per company, year, shop, account and month
+      (Reports → Budget vs actual → Edit budget), compared with the books for any period
 - [ ] Forecasts and "what if" scenarios
 
 ## After V1
