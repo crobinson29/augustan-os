@@ -26,7 +26,7 @@ const secondaryClass =
   "rounded-md border border-zinc-300 px-4 py-2 text-sm hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800";
 
 /** Remounting with a new key clears both steps, for "start over" and after an import. */
-export function BankImport(props: Common) {
+export function BankImport(props: Common & { startAccountId?: string }) {
   const [round, setRound] = useState(0);
   return <BankImportSteps key={round} {...props} onRestart={() => setRound((n) => n + 1)} />;
 }
@@ -36,10 +36,19 @@ export function ToastImport(props: Common) {
   return <ToastImportSteps key={round} {...props} onRestart={() => setRound((n) => n + 1)} />;
 }
 
-function BankImportSteps({ entityId, currency, accounts, locations, onRestart }: Common & { onRestart: () => void }) {
+function BankImportSteps({
+  entityId,
+  currency,
+  accounts,
+  locations,
+  startAccountId,
+  onRestart,
+}: Common & { startAccountId?: string; onRestart: () => void }) {
   const [preview, previewAction, previewing] = useActionState<ImportState, FormData>(previewBankImport, {});
   const [result, commitAction, committing] = useActionState<ImportState, FormData>(commitBankImport, {});
-  const [bankAccountId, setBankAccountId] = useState(accounts.find((a) => a.code === "1010")?.id ?? "");
+  const [bankAccountId, setBankAccountId] = useState(
+    accounts.find((a) => a.id === startAccountId)?.id ?? accounts.find((a) => a.code === "1010")?.id ?? "",
+  );
   const [locationId, setLocationId] = useState("");
   const fmt = (cents: string) => formatMoney(money(BigInt(cents), currency));
 
@@ -82,8 +91,11 @@ function BankImportSteps({ entityId, currency, accounts, locations, onRestart }:
           </select>
         </Field>
         {rows ? null : (
-          <Field label="CSV file" hint="Download it from your bank's website (often called “Export” or “CSV”).">
-            <input name="file" type="file" accept=".csv,text/csv" required className={`${inputClass} py-1.5`} />
+          <Field
+            label="Bank file"
+            hint="Download it from your bank's website: CSV, or the Quicken / QuickBooks file (.qfx, .ofx, .qbo). Stick to one kind per account."
+          >
+            <input name="file" type="file" accept=".csv,.txt,.ofx,.qfx,.qbo,text/csv" required className={`${inputClass} py-1.5`} />
           </Field>
         )}
         {rows ? null : (
@@ -110,6 +122,7 @@ function BankImportSteps({ entityId, currency, accounts, locations, onRestart }:
             <strong>{preview.fileName}</strong>: {rows.length} lines. Check each category; Augustan guessed where it
             could. Lines left on “Leave out” are not recorded.
           </p>
+          {preview.balanceCheck ? <BalanceCheck check={preview.balanceCheck} fmt={fmt} /> : null}
           <FormError message={result.error} />
           <div className="overflow-x-auto rounded-lg border border-zinc-200 dark:border-zinc-800">
             <table className="w-full text-sm">
@@ -490,5 +503,27 @@ function Done({ message, entityId, onRestart }: { message: string; entityId: str
         </button>
       </div>
     </div>
+  );
+}
+
+/** The bank's balance from an OFX file next to what the books say for the same day. */
+function BalanceCheck({
+  check,
+  fmt,
+}: {
+  check: NonNullable<ImportState["balanceCheck"]>;
+  fmt: (cents: string) => string;
+}) {
+  const gap = BigInt(check.bank) - BigInt(check.books);
+  return (
+    <p
+      className={`rounded-md border px-3 py-2 text-sm ${gap === 0n ? "border-good/40 bg-good-soft" : "border-warn/40 bg-warn-soft"}`}
+    >
+      The bank says the balance on {check.date} was <strong>{fmt(check.bank)}</strong>; the books say{" "}
+      <strong>{fmt(check.books)}</strong> before this import.{" "}
+      {gap === 0n
+        ? "They match."
+        : `A gap of ${fmt((gap < 0n ? -gap : gap).toString())}: importing the new lines below may close it.`}
+    </p>
   );
 }

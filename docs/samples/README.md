@@ -23,3 +23,10 @@ export from a shop, the importer will be adjusted to read it exactly.
   choosing the account for each. The income and expense lines go into retained earnings.
   Its round numbers are made up; they no longer match the demo, whose books now start a
   year earlier (opening balances on Nov 30, 2024). Try it on a new company, not the demo.
+- `bank-statement-sample.qfx`: the same 17 bank lines as the CSV, as the Quicken file (OFX)
+  many banks offer. It ends with the bank's balance on Dec 10 ($299,994.13), so the preview
+  shows a balance check against the books. After importing every line (pick a category for the freezer repair), a $645.25 gap
+  is left on purpose:
+  the demo books have December customer payments that this file leaves out. Use
+  either the CSV or the QFX, not both: the QFX lines carry the bank's own ids, so importing
+  both would record every line twice.

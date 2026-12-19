@@ -17,7 +17,7 @@ import {
 } from "@/modules/finance/toast-summary";
 import {
   matchLocation,
-  parseBankCsv,
+  parseBankFile,
   parseToastCsv,
   toastAccounts,
   toastLines,
@@ -82,6 +82,8 @@ export type ImportState = {
   toastRows?: PreviewToastRow[];
   monthRows?: PreviewToastMonth[];
   done?: string;
+  /** From an OFX file: the bank's balance and the books' balance on the same day (cents as text). */
+  balanceCheck?: { date: string; bank: string; books: string };
 };
 
 type Ctx = Awaited<ReturnType<typeof requireRole>>;
@@ -97,7 +99,7 @@ async function loadEntity(ctx: Ctx, form: FormData) {
 }
 type LoadedEntity = NonNullable<Awaited<ReturnType<typeof loadEntity>>>;
 
-async function readFile(form: FormData): Promise<{ csv: string; fileName: string } | { error: string }> {
+async function readFile(form: FormData, bankFile = false): Promise<{ csv: string; fileName: string } | { error: string }> {
   const csvField = form.get("csv");
   if (typeof csvField === "string" && csvField) {
     return { csv: csvField, fileName: String(form.get("fileName") ?? "file") };
@@ -105,7 +107,11 @@ async function readFile(form: FormData): Promise<{ csv: string; fileName: string
   const file = form.get("file");
   if (!(file instanceof File) || file.size === 0) return { error: "Choose a CSV file to import." };
   if (file.size > MAX_FILE_BYTES) return { error: "That file is too big. Split it into smaller files." };
-  if (!/\.(csv|txt)$/i.test(file.name)) return { error: "The file must be a .csv file." };
+  if (bankFile) {
+    if (!/\.(csv|txt|ofx|qfx|qbo)$/i.test(file.name)) return { error: "The file must be a .csv, .ofx or .qfx file." };
+  } else if (!/\.(csv|txt)$/i.test(file.name)) {
+    return { error: "The file must be a .csv file." };
+  }
   return { csv: await file.text(), fileName: file.name };
 }
 
@@ -137,16 +143,28 @@ export async function previewBankImport(_prev: ImportState, form: FormData): Pro
   if (!entity) return { error: "Company not found." };
   const { bankAccount } = bankSetup(entity, form);
   if (!bankAccount) return { error: "Choose which account this statement is for." };
-  const file = await readFile(form);
+  const file = await readFile(form, true);
   if ("error" in file) return { error: file.error };
 
-  const parsed = parseBankCsv(file.csv, entity.currency);
+  const parsed = parseBankFile(file.csv, entity.currency);
   if ("error" in parsed) return { error: parsed.error };
   if (parsed.rows.length === 0) return { error: "No lines could be read.", problems: parsed.problems };
 
   const done = await existingRefs(entity.id, parsed.rows.map((r) => bankRef(bankAccount.id, r)));
   const byCode = new Map(entity.accounts.map((a) => [a.code, a.id]));
+  let balanceCheck: ImportState["balanceCheck"];
+  if (parsed.balance) {
+    const end = new Date(parseEntryDate(parsed.balance.date)!.getTime() + 86_400_000);
+    const sum = await db.journalLine.aggregate({
+      where: { accountId: bankAccount.id, entry: { date: { lt: end } } },
+      _sum: { debit: true, credit: true },
+    });
+    // Debits minus credits: a card statement shows what is owed as a negative, like this.
+    const books = (sum._sum.debit ?? 0n) - (sum._sum.credit ?? 0n);
+    balanceCheck = { date: parsed.balance.date, bank: parsed.balance.amount.toString(), books: books.toString() };
+  }
   return {
+    balanceCheck,
     csv: file.csv,
     fileName: file.fileName,
     problems: parsed.problems,
@@ -167,9 +185,9 @@ export async function commitBankImport(_prev: ImportState, form: FormData): Prom
   if (!entity) return { error: "Company not found." };
   const { bankAccount, location } = bankSetup(entity, form);
   if (!bankAccount) return { error: "Choose which account this statement is for." };
-  const file = await readFile(form);
+  const file = await readFile(form, true);
   if ("error" in file) return { error: file.error };
-  const parsed = parseBankCsv(file.csv, entity.currency);
+  const parsed = parseBankFile(file.csv, entity.currency);
   if ("error" in parsed) return { error: parsed.error };
 
   const accountIds = new Set(entity.accounts.map((a) => a.id));

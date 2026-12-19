@@ -15,6 +15,7 @@ const sections: { title: string; items: NavItem[] }[] = [
       { href: "/command", label: "Ask Augustan" },
       { href: "/accounts", label: "Chart of accounts" },
       { href: "/transactions", label: "Transactions" },
+      { href: "/bank", label: "Bank" },
       { href: "/franchise-fees", label: "Franchise fees" },
       { href: "/reports", label: "Reports" },
       { href: "/tools", label: "Calculators" },
@@ -26,6 +27,7 @@ const sections: { title: string; items: NavItem[] }[] = [
       { href: "/customers", label: "Customers & vendors" },
       { href: "/invoices", label: "Invoices" },
       { href: "/bills", label: "Bills" },
+      { href: "/payroll", label: "Payroll" },
     ],
   },
   {

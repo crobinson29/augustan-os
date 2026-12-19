@@ -334,8 +334,10 @@ export function YearCompareChart({
  */
 export function BarList({
   rows,
+  linkTitle = "Open the profit & loss",
 }: {
   rows: { key: string; label: string; value: number; display: string; href?: string; note?: string }[];
+  linkTitle?: string;
 }) {
   const max = Math.max(1, ...rows.map((r) => Math.abs(r.value)));
   const hasNegative = rows.some((r) => r.value < 0);
@@ -368,7 +370,7 @@ export function BarList({
         return (
           <li key={r.key}>
             {r.href ? (
-              <Link href={r.href} className="block rounded-md hover:bg-zinc-50 dark:hover:bg-zinc-900" title="Open the profit & loss">
+              <Link href={r.href} className="block rounded-md hover:bg-zinc-50 dark:hover:bg-zinc-900" title={linkTitle}>
                 {bar}
               </Link>
             ) : (

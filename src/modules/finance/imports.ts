@@ -147,6 +147,97 @@ export function parseBankCsv(text: string, currency: string): ParseResult<BankRo
 
 const abs = (n: bigint) => (n < 0n ? -n : n);
 
+// ─── OFX / QFX bank files ───────────────────────────────────────────────────
+
+/** The balance the bank printed in the file, to check against the books. */
+export type StatementBalance = { date: string; amount: bigint };
+
+/** True when the text is an OFX file (QFX, QBO and OFX downloads all are). */
+export function looksLikeOfx(text: string): boolean {
+  return /OFXHEADER|<OFX>/i.test(text.slice(0, 2000));
+}
+
+/** The value after <TAG>, up to the next tag or line end (OFX 1 leaves tags unclosed). */
+function ofxValue(block: string, tag: string): string {
+  const match = new RegExp(`<${tag}>([^<\\r\\n]*)`, "i").exec(block);
+  return match ? match[1].trim().replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">") : "";
+}
+
+/** OFX dates look like 20261103 or 20261103120000.000[-5:EST]. */
+function ofxDate(value: string): string | null {
+  const match = /^(\d{4})(\d{2})(\d{2})/.exec(value);
+  return match ? parseImportDate(`${match[1]}-${match[2]}-${match[3]}`) : null;
+}
+
+/**
+ * Reads an OFX / QFX / QBO statement (the "Quicken" or "QuickBooks" download most
+ * banks offer). Each <STMTTRN> is one line; the bank's own id (FITID) makes the
+ * fingerprint, so downloading overlapping months never imports a line twice.
+ */
+export function parseOfx(
+  text: string,
+  currency: string,
+): ({ rows: BankRow[]; problems: string[]; balance: StatementBalance | null }) | { error: string } {
+  if (!looksLikeOfx(text)) return { error: "This isn't an OFX or QFX file." };
+  const accounts = new Set([...text.matchAll(/<ACCTID>([^<\r\n]*)/gi)].map((m) => m[1].trim()));
+  if (accounts.size > 1) {
+    return { error: "This file holds more than one account. Download one account at a time." };
+  }
+  const blocks = [...text.matchAll(/<STMTTRN>([\s\S]*?)(?=<\/STMTTRN>|<STMTTRN>|<\/BANKTRANLIST>)/gi)].map((m) => m[1]);
+  if (blocks.length === 0) return { error: "The file has no transactions to import." };
+  if (blocks.length > MAX_IMPORT_ROWS) {
+    return { error: `The file has more than ${MAX_IMPORT_ROWS} lines. Download a shorter date range.` };
+  }
+
+  const rows: BankRow[] = [];
+  const problems: string[] = [];
+  const seen = new Map<string, number>();
+  blocks.forEach((block, i) => {
+    const line = i + 1;
+    const date = ofxDate(ofxValue(block, "DTPOSTED"));
+    const amount = parseImportAmount(ofxValue(block, "TRNAMT"), currency);
+    const name = ofxValue(block, "NAME") || ofxValue(block, "PAYEE");
+    const memo = ofxValue(block, "MEMO");
+    const description = (name && memo && !name.toLowerCase().includes(memo.toLowerCase()) ? `${name} · ${memo}` : name || memo)
+      .replace(/\s+/g, " ")
+      .slice(0, 200);
+    const fitid = ofxValue(block, "FITID");
+    if (!date) return problems.push(`Line ${line}: couldn't read the date.`);
+    if (amount === null) return problems.push(`Line ${line}: couldn't read the amount.`);
+    if (amount === 0n) return problems.push(`Line ${line}: the amount is zero, so it was left out.`);
+    if (description.length < 2) return problems.push(`Line ${line}: the description is empty.`);
+
+    // Without the bank's id, fall back to the same fingerprint a CSV line gets.
+    const key = fitid ? `ofx:${fitid}` : `bank:${date}|${amount}|${description.toLowerCase()}`;
+    const n = (seen.get(key) ?? 0) + 1;
+    seen.set(key, n);
+    rows.push({
+      line,
+      date,
+      description,
+      amount,
+      ref: fitid ? (n === 1 ? key : `${key}|${n}`) : `${key}|${n}`,
+      suggestedCode: suggestCategory(description, amount),
+    });
+  });
+
+  const ledger = /<LEDGERBAL>([\s\S]*?)(?=<\/LEDGERBAL>|<AVAILBAL>|<\/STMTRS>|<\/CCSTMTRS>|$)/i.exec(text)?.[1] ?? "";
+  const balanceAmount = ledger ? parseImportAmount(ofxValue(ledger, "BALAMT"), currency) : null;
+  const balanceDate = ledger ? ofxDate(ofxValue(ledger, "DTASOF")) : null;
+  const balance = balanceAmount !== null && balanceDate ? { date: balanceDate, amount: balanceAmount } : null;
+  return { rows, problems, balance };
+}
+
+/** Reads a bank download of either kind: OFX / QFX, or CSV. */
+export function parseBankFile(
+  text: string,
+  currency: string,
+): ({ rows: BankRow[]; problems: string[]; balance: StatementBalance | null }) | { error: string } {
+  if (looksLikeOfx(text)) return parseOfx(text, currency);
+  const parsed = parseBankCsv(text, currency);
+  return "error" in parsed ? parsed : { ...parsed, balance: null };
+}
+
 /**
  * Simple word rules that guess the category for a bank line. The person always sees
  * the guess and can change it before anything is recorded.

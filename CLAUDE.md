@@ -116,7 +116,7 @@ Shared test code lives in `tests/support/`.)
 
 ## Status: what's built and what's missing
 
-_Checked 2026-12-19: 356 tests passing._
+_Checked 2026-12-19: 370 tests passing._
 
 ### 1. Dashboard: mostly built
 
@@ -336,6 +336,20 @@ PDFs come from our own small writer ([src/lib/pdf.ts](src/lib/pdf.ts)), no packa
     demo). There is **no QuickBooks trial balance**: opening balances (bank, loans, equipment
     as of the day before the first Toast month) must be typed in on Opening balances, from
     bank statements or the accountant's balance sheet / tax return.
+16. ~~Bank page~~ (pilot request 5, Plaid-like, **no Plaid**: Plaid is paid). Done: **Bank**
+    (`/bank`, sidebar under Finance) shows the books, not a live feed. Account cards for bank and
+    cash (assets 1000–1099) and credit cards (liabilities 2100–2199, shown as "Owed") with the
+    balance and change over the dates; click one for its running balance. Money in / out (transfers
+    between own accounts kept apart), net change (everything), "Where the money went / came from"
+    (`byCategory`, split entries shared out by `shareOut`), and a newest-first feed with search,
+    in/out and category filters, each line linking to its transaction. Pure parts in
+    [bank.ts](src/modules/finance/bank.ts) (tests in `tests/bank.test.ts`). The bank import now
+    reads **OFX / QFX / QBO** too (`parseOfx`, `parseBankFile` in imports.ts): refs `ofx:<FITID>`,
+    so a CSV and a QFX of the same lines would both import (one kind per account); the file's
+    LEDGERBAL is shown next to the books' balance in the preview. Sample
+    `docs/samples/bank-statement-sample.qfx`. **Payroll** (`/payroll`, sidebar under Business)
+    is a placeholder listing what's still needed; staffing per shop is known (10–15 hourly staff:
+    about half at minimum wage, the rest minimum + $2, one manager minimum + $8).
 
 ## Known out-of-date docs (fix when touching them)
 
