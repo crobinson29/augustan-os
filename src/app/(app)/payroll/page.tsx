@@ -20,16 +20,17 @@ async function PayrollView() {
   return (
     <div className="mt-6 flex flex-col gap-4">
       <section className="rounded-[10px] border border-dashed border-line bg-panel p-6 text-sm">
-        <p className="font-medium text-ink">Coming soon</p>
+        <p className="font-medium text-ink">Being built</p>
         <p className="mt-1 text-muted">
-          Payroll will record each pay run (wages, tips, taxes withheld and the employer&apos;s share) per shop, so
-          labor cost on the dashboard comes straight from payroll. Before it can be built we need to know:
+          Payroll will <strong>calculate</strong> each pay run: wages, overtime, tips, withholding and the
+          employer&apos;s taxes, with pay stubs, the journal entry, and an export for the tax deposits and filings.
+          It does not pay anyone or file anything: that stays with your payroll service or accountant.
         </p>
         <ul className="mt-3 list-disc space-y-1 pl-5 text-muted">
-          <li>Which state&apos;s minimum wage applies (each shop has 10–15 hourly staff: about half at minimum wage, the rest at minimum + $2, and a manager at minimum + $8)</li>
-          <li>How often they are paid (weekly, every two weeks, twice a month)</li>
-          <li>Whether staff earn tips, and how tips are paid out</li>
-          <li>Who runs payroll and files payroll taxes today (a payroll service, the accountant, or you)</li>
+          <li>Paid every two weeks, hourly</li>
+          <li>Card tips come through the POS and are paid with payroll; cash tips are kept after each shift and reported</li>
+          <li>The demo uses Mississippi&apos;s minimum wage (the federal $7.25 an hour)</li>
+          <li>Tax rates live in one file, checked and updated each December</li>
         </ul>
       </section>
       <p className="text-sm text-muted">

@@ -24,19 +24,19 @@ export const posAccounts = {
 export const MAX_OVER_SHORT_CENTS = 100n;
 
 export const posFields = [
-  { key: "date", label: "Date", required: true, names: ["date", "business date", "day", "order date", "transaction date", "payment date", "sale date", "created date", "closed date"] },
-  { key: "location", label: "Shop", names: ["location", "location name", "restaurant", "store", "store name", "shop", "site", "merchant name"] },
-  { key: "netSales", label: "Net sales", required: true, names: ["net sales", "net sales amount", "net amount", "sales net", "subtotal", "sales"] },
+  { key: "date", label: "Date", required: true, names: ["date", "business date", "day", "order date", "transaction date", "payment date", "sale date", "created date", "closed date", "order created", "created", "paid at", "created at", "date/time"] },
+  { key: "location", label: "Shop", names: ["location", "location name", "restaurant", "store", "store name", "shop", "site", "merchant name", "outlet", "store location", "register location"] },
+  { key: "netSales", label: "Net sales", required: true, names: ["net sales", "net sales amount", "net amount", "sales net", "subtotal", "sales", "net sales (excl. tax)", "net revenue", "net total sales", "sales (net)", "item sales"] },
   { key: "serviceCharges", label: "Service charges", names: ["service charges", "service charge", "service fees"] },
   { key: "refunds", label: "Refunds", names: ["partial refunds", "refunds", "refund", "refund amount", "returns"] },
-  { key: "tax", label: "Tax", required: true, names: ["tax", "taxes", "tax amount", "sales tax", "total tax"] },
-  { key: "tips", label: "Tips", names: ["tip", "tips", "tip amount", "tips collected", "gratuity", "tips and gratuity"] },
+  { key: "tax", label: "Tax", required: true, names: ["tax", "taxes", "tax amount", "sales tax", "total tax", "tax collected", "total taxes", "taxes collected", "tax total"] },
+  { key: "tips", label: "Tips", names: ["tip", "tips", "tip amount", "tips collected", "gratuity", "tips and gratuity", "total tips", "tip total", "tips amount"] },
   { key: "giftCardSales", label: "Gift cards sold", names: ["gift card sales", "gift cards sold", "gift card sold"] },
-  { key: "card", label: "Card payments", names: ["card", "credit/debit", "credit debit", "credit card", "card payments", "credit card payments", "card amount", "credit"] },
-  { key: "cash", label: "Cash payments", names: ["cash", "cash payments", "cash amount"] },
-  { key: "giftRedeemed", label: "Gift cards used", names: ["gift card", "gift cards", "square gift card", "gift card redemptions", "gift card payments", "gift card redeemed", "gift card amount"] },
+  { key: "card", label: "Card payments", names: ["card", "credit/debit", "credit debit", "credit card", "card payments", "credit card payments", "card amount", "credit", "credit card total", "card total", "cards", "credit and debit"] },
+  { key: "cash", label: "Cash payments", names: ["cash", "cash payments", "cash amount", "cash total", "total cash"] },
+  { key: "giftRedeemed", label: "Gift cards used", names: ["gift card", "gift cards", "square gift card", "gift card redemptions", "gift card payments", "gift card redeemed", "gift card amount", "gift card total", "gift certificate"] },
   { key: "otherPayments", label: "Other payments", names: ["other tender", "other tenders", "other payments", "other", "cash app"] },
-  { key: "fees", label: "Card fees kept back", names: ["fees", "processing fees", "card fees", "fee"] },
+  { key: "fees", label: "Card fees kept back", names: ["fees", "processing fees", "card fees", "fee", "processing fee", "card processing fees", "fees total"] },
 ] as const;
 
 export type PosField = (typeof posFields)[number]["key"];

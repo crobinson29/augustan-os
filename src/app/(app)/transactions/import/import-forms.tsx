@@ -431,7 +431,7 @@ function ToastMonthImportSteps({ entityId, currency, locations, onRestart }: Com
         <div className="sm:col-span-2">
           <Field
             label="Sales Summary files"
-            hint="In Toast: Reports → Sales summary, one month and one shop, then Export as Excel. Choose as many files as you like."
+            hint="Reads Toast's monthly Sales Summary (.xlsx) for now. In Toast: Reports → Sales summary, one month and one shop, then Export as Excel. Choose as many files as you like. Another POS's monthly totals can go through POS Daily Summary, one row per shop dated the month's last day."
           >
             <input
               name="files"

@@ -116,7 +116,7 @@ Shared test code lives in `tests/support/`.)
 
 ## Status: what's built and what's missing
 
-_Checked 2026-12-19: 375 tests passing._
+_Checked 2026-12-19: 390 tests passing._
 
 ### 1. Dashboard: mostly built
 
@@ -350,7 +350,7 @@ PDFs come from our own small writer ([src/lib/pdf.ts](src/lib/pdf.ts)), no packa
     `docs/samples/bank-statement-sample.qfx`. **Payroll** (`/payroll`, sidebar under Business)
     is a placeholder listing what's still needed; staffing per shop is known (10–15 hourly staff:
     about half at minimum wage, the rest minimum + $2, one manager minimum + $8).
-17. ~~Any-POS file import~~ (pilot request 4, first half). Done: Import → **POS daily sales**
+17. ~~Any-POS file import~~ (pilot request 4, first half). Done: Import → **POS Daily Summary**
     (replaces "Toast daily sales"; `?type=toast` still opens it) reads a CSV from any POS.
     [pos-import.ts](src/modules/finance/pos-import.ts) (tests in `tests/pos-import.test.ts`):
     `guessMapping` finds each field's column by name (Toast, Square's Transactions CSV, Clover,
@@ -369,6 +369,23 @@ PDFs come from our own small writer ([src/lib/pdf.ts](src/lib/pdf.ts)), no packa
 18. **Payroll** decision (2026-12-19): **calculate only**: wages, hours, tips, withholding, pay
     stubs, journal entries, and an export for tax deposits and filings. No direct deposit and
     no automatic filing. All tax rates in **one file**, updated each year. Run tests after each step.
+    **Step 1 done** (calculation only, no screens yet): [tax-rates.ts](src/modules/payroll/tax-rates.ts)
+    holds every rate per year (2026: IRS Pub. 15-T tables, Social Security $184,500, Medicare,
+    FUTA, Illinois IL-700-T, and all 50 states + DC: minimum and tipped wages from the US DOL,
+    income tax brackets from the Tax Foundation; states other than Illinois are labelled
+    **estimates** until checked against their own withholding tables; local taxes not included;
+    state unemployment needs the employer's own rate and wage base, except Illinois's placeholder).
+    [paycheck.ts](src/modules/payroll/paycheck.ts) (tests in `tests/paycheck.test.ts`):
+    `calculatePaycheck` → pay, overtime ×1.5, card and cash tips, federal (Worksheet 1A), Social
+    Security, Medicare (+0.9% over $200,000), state tax, employer taxes, warnings (below the
+    state's minimum wage, estimate, taxes more than the check). Employer settings to come: the
+    **state** (`workState`) and how **card tips** are paid (`CardTipPayout`: PAYCHECK = with the
+    biweekly direct deposit; CASH_DEPOSIT = from the day's cash, taxed but not paid again).
+    Pilot facts: biweekly, hourly; cash tips kept after each shift, card tips through the POS; a
+    payroll service files today; the demo uses Mississippi's (federal $7.25) minimum wage.
+    **Step 2 next**: employee records (with pay history; Terminate, Promote / Demote by an amount),
+    payroll settings, then pay runs, stubs, journal entries, tax export. **2027 rates must be
+    added before January pay runs.**
 
 ## Known out-of-date docs (fix when touching them)
 
