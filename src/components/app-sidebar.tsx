@@ -42,7 +42,7 @@ function isActive(pathname: string | null, href: string): boolean {
 /** The navy sidebar: name, a way back to the divisions, the menu, and who is signed in. */
 export function AppSidebar({ footer }: { footer?: React.ReactNode }) {
   return (
-    <aside className="flex w-full shrink-0 flex-col bg-navy text-[#c9d1df] md:sticky md:top-0 md:h-screen md:w-62 md:overflow-y-auto">
+    <aside className="flex w-full shrink-0 flex-col bg-navy text-[#c9d1df] md:sticky md:top-0 md:h-screen md:w-62 md:overflow-y-auto [scrollbar-color:#243049_transparent] [scrollbar-width:thin]">
       <div className="px-5 pt-5 pb-3">
         <Link href="/" className="block">
           <Wordmark onDark className="text-[17px]" />

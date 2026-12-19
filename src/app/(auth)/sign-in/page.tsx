@@ -1,10 +1,10 @@
 "use client";
 
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { Field, FormError, SubmitButton, inputClass } from "@/components/form";
+import { Field, FormError, SubmitButton, largeInputClass } from "@/components/form";
 import { authClient } from "@/lib/auth-client";
+import { AuthCard, AuthTabs } from "../auth-ui";
 import { signInAsDemo } from "./actions";
 
 export default function SignInPage() {
@@ -31,41 +31,46 @@ export default function SignInPage() {
   }
 
   return (
-    <div className="flex flex-col gap-4">
-    <form onSubmit={onSubmit} className="flex flex-col gap-4">
-      <h1 className="text-lg font-semibold">Sign in</h1>
-      <FormError message={error} />
-      <Field label="Email">
-        <input name="email" type="email" autoComplete="email" required className={inputClass} />
-      </Field>
-      <Field label="Password">
-        <input
-          name="password"
-          type="password"
-          autoComplete="current-password"
-          required
-          className={inputClass}
-        />
-      </Field>
-      <SubmitButton pending={pending}>{pending ? "Signing in…" : "Sign in"}</SubmitButton>
-      <p className="text-center text-sm text-zinc-500">
-        New to Augustan?{" "}
-        <Link href="/sign-up" className="font-medium text-zinc-900 underline dark:text-zinc-100">
-          Create an account
-        </Link>
-      </p>
-    </form>
-      {process.env.NODE_ENV !== "production" ? (
-        <form action={signInAsDemo} className="border-t border-zinc-200 pt-4 dark:border-zinc-800">
-          <button
-            type="submit"
-            className="w-full rounded-md border border-zinc-300 px-3 py-2 text-sm hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800"
-          >
-            Try the demo (no password needed)
-          </button>
-          <p className="mt-1 text-center text-xs text-zinc-500">Signs in as demo@augustan.test · only on this computer</p>
+    <>
+      <AuthCard>
+        <AuthTabs active="sign-in" />
+        <form onSubmit={onSubmit} className="flex flex-col gap-3">
+          <h1 className="sr-only">Sign in</h1>
+          <FormError message={error} />
+          <Field label="Email">
+            <input name="email" type="email" autoComplete="email" required className={largeInputClass} />
+          </Field>
+          <Field label="Password">
+            <input
+              name="password"
+              type="password"
+              autoComplete="current-password"
+              required
+              className={largeInputClass}
+            />
+          </Field>
+          <div className="mt-2">
+            <SubmitButton pending={pending} large>
+              {pending ? "Signing in…" : "Sign in"}
+            </SubmitButton>
+          </div>
         </form>
+        {process.env.NODE_ENV !== "production" ? (
+          <form action={signInAsDemo} className="mt-4 border-t border-line pt-4">
+            <button
+              type="submit"
+              className="min-h-11 w-full rounded-lg border border-line bg-panel px-4 text-[15px] font-medium text-ink hover:bg-page"
+            >
+              Try the demo (no password needed)
+            </button>
+          </form>
+        ) : null}
+      </AuthCard>
+      {process.env.NODE_ENV !== "production" ? (
+        <p className="mt-3.5 text-center text-[13px] text-muted">
+          The demo signs in as demo@augustan.test. It only works on this computer.
+        </p>
       ) : null}
-    </div>
+    </>
   );
 }

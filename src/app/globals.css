@@ -3,7 +3,7 @@
 /*
  * Augustan's colors, from the approved design (docs/design/augustan-finance-prototype.html).
  * Each has a light and a dark value; Tailwind classes use them by name, e.g. bg-page,
- * bg-panel, border-line, text-ink, text-muted, text-accent, bg-navy.
+ * bg-panel, border-line, text-ink, text-muted, text-accent, bg-navy, text-bad, bg-good-soft.
  * Blue (accent) is only for buttons, links, the active menu item and the main chart series.
  */
 :root {
@@ -13,6 +13,12 @@
   --ink: #101828;
   --muted: #667085;
   --accent-soft: #e8f0ff;
+  --bad: #c4320a;
+  --bad-soft: #fff1ec;
+  --warn: #b54708;
+  --warn-soft: #fffaeb;
+  --good: #067647;
+  --good-soft: #ecfdf3;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -23,6 +29,12 @@
     --ink: #e7eaf0;
     --muted: #98a2b3;
     --accent-soft: #16264a;
+    --bad: #ff7a59;
+    --bad-soft: #3a1d16;
+    --warn: #fdb022;
+    --warn-soft: #3a2a0c;
+    --good: #47cd89;
+    --good-soft: #0f2e20;
   }
 }
 
@@ -34,6 +46,13 @@
   --color-muted: var(--muted);
   --color-accent: #1e6bff;
   --color-accent-soft: var(--accent-soft);
+  /* Red, amber and green only for bad, warning and good. */
+  --color-bad: var(--bad);
+  --color-bad-soft: var(--bad-soft);
+  --color-warn: var(--warn);
+  --color-warn-soft: var(--warn-soft);
+  --color-good: var(--good);
+  --color-good-soft: var(--good-soft);
   /* The sidebar, the same in light and dark mode. */
   --color-navy: #0b1220;
   --font-sans: var(--font-inter), system-ui, -apple-system, sans-serif;

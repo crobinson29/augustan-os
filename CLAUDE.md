@@ -293,8 +293,10 @@ PDFs come from our own small writer ([src/lib/pdf.ts](src/lib/pdf.ts)), no packa
     way round). Entries typed by hand or from the demo data are not detected. Upload limit
     raised to 4 MB (`experimental.serverActions.bodySizeLimit`). Checked against the pilot's
     48 real files (they stay in Downloads, never in git or AI mode): all read and balance.
-13. Next, from the pilot: a QuickBooks trial balance (ideally as of the day before the first
-    Toast month) for opening balances, and whether the shops are one company or an LLC each.
+13. Pilot set-up: the four shops are **one LLC**, so one company with four shops (like the
+    demo). There is **no QuickBooks trial balance**: opening balances (bank, loans, equipment
+    as of the day before the first Toast month) must be typed in on Opening balances, from
+    bank statements or the accountant's balance sheet / tax return.
 
 ## Known out-of-date docs (fix when touching them)
 

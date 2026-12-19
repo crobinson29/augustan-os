@@ -1,9 +1,8 @@
 "use client";
 
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { Field, FormError, SubmitButton, inputClass } from "@/components/form";
+import { Field, FormError, SubmitButton, largeInputClass } from "@/components/form";
 import { authClient } from "@/lib/auth-client";
 
 export function SignUpForm() {
@@ -31,14 +30,14 @@ export function SignUpForm() {
   }
 
   return (
-    <form onSubmit={onSubmit} className="flex flex-col gap-4">
-      <h1 className="text-lg font-semibold">Create your account</h1>
+    <form onSubmit={onSubmit} className="flex flex-col gap-3">
+      <h1 className="sr-only">Create your account</h1>
       <FormError message={error} />
-      <Field label="Your name">
-        <input name="name" autoComplete="name" required className={inputClass} />
+      <Field label="Full name">
+        <input name="name" autoComplete="name" required className={largeInputClass} />
       </Field>
       <Field label="Email">
-        <input name="email" type="email" autoComplete="email" required className={inputClass} />
+        <input name="email" type="email" autoComplete="email" required className={largeInputClass} />
       </Field>
       <Field label="Password" hint="At least 10 characters.">
         <input
@@ -47,16 +46,14 @@ export function SignUpForm() {
           autoComplete="new-password"
           minLength={10}
           required
-          className={inputClass}
+          className={largeInputClass}
         />
       </Field>
-      <SubmitButton pending={pending}>{pending ? "Creating account…" : "Create account"}</SubmitButton>
-      <p className="text-center text-sm text-zinc-500">
-        Already have an account?{" "}
-        <Link href="/sign-in" className="font-medium text-zinc-900 underline dark:text-zinc-100">
-          Sign in
-        </Link>
-      </p>
+      <div className="mt-2">
+        <SubmitButton pending={pending} large>
+          {pending ? "Creating account…" : "Create account"}
+        </SubmitButton>
+      </div>
     </form>
   );
 }
