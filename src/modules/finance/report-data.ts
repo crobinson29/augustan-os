@@ -166,6 +166,43 @@ export async function cashEntries(scope: ReportScope, from: string, to: string) 
   );
 }
 
+/**
+ * Income and expense totals per account for each of the last `months` months up to `to`
+ * (oldest first, one total per account, no columns), in one query. Give a month's
+ * totals to costBreakdown() or profitAndLoss() to get any figure month by month.
+ * Year-end closes are left out, as in every profit & loss figure.
+ */
+export async function monthlyAccountTotals(
+  scope: ReportScope,
+  to: string,
+  months: number,
+): Promise<{ month: string; totals: AccountTotal[] }[]> {
+  const end = parseEntryDate(to)!;
+  const start = new Date(Date.UTC(end.getUTCFullYear(), end.getUTCMonth() - (months - 1), 1));
+  const rows = await db.$queryRaw<
+    { month: Date; code: string; name: string; type: AccountTotal["type"]; grp: AccountGroup; debit: bigint; credit: bigint }[]
+  >`
+    SELECT date_trunc('month', e.date)::date AS month, a.code, MIN(a.name) AS name, a.type::text AS type,
+           a."group"::text AS grp,
+           COALESCE(SUM(l.debit), 0)::bigint AS debit, COALESCE(SUM(l.credit), 0)::bigint AS credit
+    FROM journal_lines l
+    JOIN journal_entries e ON e.id = l.entry_id
+    JOIN ledger_accounts a ON a.id = l.account_id
+    LEFT JOIN journal_entries r ON r.id = e.reverses_id
+    WHERE e.kind <> 'YEAR_END_CLOSE' AND (r.kind IS NULL OR r.kind <> 'YEAR_END_CLOSE')
+      AND e.entity_id = ANY(${scope.entityIds}::uuid[])
+      AND a.type IN ('INCOME', 'EXPENSE')
+      AND e.date >= ${start} AND e.date < ${nextDay(to)}
+    GROUP BY 1, a.code, a.type, a."group"`;
+  return Array.from({ length: months }, (_, i) => {
+    const month = new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth() + i, 1)).toISOString().slice(0, 7);
+    const totals = rows
+      .filter((r) => r.month.toISOString().slice(0, 7) === month)
+      .map((r): AccountTotal => ({ code: r.code, name: r.name, type: r.type, group: r.grp, column: null, debit: r.debit, credit: r.credit }));
+    return { month, totals };
+  });
+}
+
 export type MonthTotals = { month: string; netSales: bigint; expenses: bigint; profit: bigint };
 
 /** Net sales, all costs and net profit per month, for the last `months` months up to `to`. */

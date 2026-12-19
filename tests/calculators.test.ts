@@ -13,11 +13,13 @@ import {
   isWholeMonth,
   percentChange,
   previousPeriod,
+  priorYearPeriod,
   ratioBps,
   scaleBy,
   seasonalForecast,
   shiftMonth,
   shopRatios,
+  yearEarlier,
   trailingAverageForecast,
   whatIf,
 } from "@/modules/finance/calculators";
@@ -222,6 +224,37 @@ describe("comparing only with recorded days", () => {
   test("no comparison without any entries, or for an invalid period", () => {
     expect(comparisonPeriod("2026-11-01", "2026-11-30", null)).toBeNull();
     expect(comparisonPeriod("2026-11-30", "2026-11-01", start)).toBeNull();
+  });
+});
+
+describe("comparing with last year", () => {
+  // The demo's books start with opening balances on 2024-11-30.
+  const start = "2024-11-30";
+
+  test("the same day a year earlier, keeping a month's last day the last day", () => {
+    expect(yearEarlier("2026-07-15")).toBe("2025-07-15");
+    expect(yearEarlier("2025-02-28")).toBe("2024-02-29");
+    expect(yearEarlier("2024-02-29")).toBe("2023-02-28");
+    expect(yearEarlier("2026-01-01")).toBe("2025-01-01");
+    expect(yearEarlier("not a day")).toBeNull();
+  });
+
+  test("a whole month is compared with the same whole month last year", () => {
+    expect(priorYearPeriod("2026-07-01", "2026-07-31", start)).toEqual({ from: "2025-07-01", to: "2025-07-31" });
+    expect(priorYearPeriod("2025-02-01", "2025-02-28", "2020-01-01")).toEqual({ from: "2024-02-01", to: "2024-02-29" });
+  });
+
+  test("any other period is compared with the same days last year", () => {
+    expect(priorYearPeriod("2026-12-01", "2026-12-18", start)).toEqual({ from: "2025-12-01", to: "2025-12-18" });
+    expect(priorYearPeriod("2026-01-01", "2026-11-30", start)).toEqual({ from: "2025-01-01", to: "2025-11-30" });
+  });
+
+  test("nothing to compare when the books don't reach back a year", () => {
+    expect(priorYearPeriod("2025-11-01", "2025-11-30", start)).toBeNull();
+    // Starting exactly on the first day counts.
+    expect(priorYearPeriod("2025-11-30", "2025-12-31", start)).toEqual({ from: "2024-11-30", to: "2024-12-31" });
+    expect(priorYearPeriod("2026-07-01", "2026-07-31", null)).toBeNull();
+    expect(priorYearPeriod("2026-07-31", "2026-07-01", start)).toBeNull();
   });
 });
 

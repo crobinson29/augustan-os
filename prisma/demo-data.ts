@@ -1,31 +1,34 @@
 /**
- * A year of made-up activity for the demo company's four ice cream shops,
- * December 2025 to November 2026. Used by prisma/seed.ts; tested in tests/demo-data.test.ts.
+ * Two years of made-up activity for the demo company's four ice cream shops,
+ * December 2024 to November 2026. Used by prisma/seed.ts; tested in tests/demo-data.test.ts.
  *
  * Pure code (no database): it returns the entries, and the seed saves them. The numbers
  * vary, but follow a fixed pattern, so every run gives exactly the same books.
  *
- * What the year shows:
+ * What the years show:
+ * - Growth: the first year (Dec 2024 – Nov 2025) sells about 8% less than the second, so
+ *   "compare with last year" has something to show.
  * - Seasons: busy summers, slow winters (sales in July are about 4× January's).
  * - Card and cash sales per shop for each week of the month, food bought each week,
  *   payroll on the 15th and last day, monthly rent, utilities, card fees and franchise
  *   fees; company-wide insurance, software, loan payments, depreciation and owner's draws.
  * - Three things for a demo to find (see `demoFindings`):
  *   1. Riverside's July 2026 royalty was never recorded.
- *   2. Lakeside is overstaffed: its hourly labor runs about 35% above the others.
+ *   2. Lakeside is overstaffed: its hourly labor runs about 35% above the others (about
+ *      15% in the first year, so it got worse).
  *   3. Food costs jumped in August 2026 (a dairy price spike).
  */
 import { feeOn } from "../src/modules/finance/franchise-fees";
 import { moneyInLines, moneyOutLines, transferLines, type LineDraft } from "../src/modules/finance/journal";
 
 /** The demo's opening balances are on this day; activity starts the next day. */
-export const DEMO_OPENING_DATE = new Date(Date.UTC(2025, 10, 30));
-export const DEMO_FIRST_DAY = "2025-12-01";
+export const DEMO_OPENING_DATE = new Date(Date.UTC(2024, 10, 30));
+export const DEMO_FIRST_DAY = "2024-12-01";
 export const DEMO_LAST_DAY = "2026-11-30";
 
 export const demoFindings = {
   missedRoyalty: { shopCode: "S2", month: "2026-07" },
-  overstaffedShop: { shopCode: "S4", laborFactor: 1.35 },
+  overstaffedShop: { shopCode: "S4", laborFactor: 1.35, firstYearLaborFactor: 1.15 },
   foodCostSpike: { month: "2026-08", factor: 1.2 },
 } as const;
 
@@ -41,6 +44,16 @@ export type DemoDraft = {
 /** How busy each month is compared with an average month (index 0 = January). */
 const season = [0.45, 0.55, 0.75, 0.95, 1.25, 1.6, 1.75, 1.6, 1.15, 0.85, 0.65, 0.55];
 
+/**
+ * The two demo years. The second (Dec 2025 – Nov 2026) is built first with the original
+ * seed, so its numbers, the findings and the 2026 budget are exactly as before the first
+ * year was added. `scale` is how busy the year is; the first year sold about 8% less.
+ */
+const demoYears = [
+  { startYear: 2025, seed: 20251201, scale: 1, drawFactor: 1 },
+  { startYear: 2024, seed: 20241201, scale: 0.92, drawFactor: 0.8 },
+] as const;
+
 /** Bigger shops sell more; the mall shop sells most. */
 const shopSize: Record<string, number> = { S1: 1.0, S2: 0.8, S3: 1.3, S4: 0.9 };
 
@@ -51,7 +64,7 @@ const shortDate = (d: Date) => d.toLocaleDateString("en-US", { month: "short", d
 const monthName = (d: Date) => d.toLocaleDateString("en-US", { month: "long", year: "numeric", timeZone: "UTC" });
 
 /**
- * Builds the year's entries, oldest first.
+ * Builds both years' entries, oldest first.
  * `account(code)` turns an account code like "1010" into that account's id.
  */
 export function buildDemoYear(account: (code: string) => string, shops: readonly DemoShop[]): DemoDraft[] {
@@ -69,7 +82,7 @@ export function buildDemoYear(account: (code: string) => string, shops: readonly
   };
 
   // Small fixed "random" generator: amounts vary, but are the same on every run.
-  let state = 20251201;
+  let state = 0;
   const wobble = (spread: number) => {
     state = (state * 1103515245 + 12345) % 2147483648;
     return 1 - spread + (state / 2147483648) * spread * 2;
@@ -86,82 +99,91 @@ export function buildDemoYear(account: (code: string) => string, shops: readonly
     cardCharges.set(monthOf(date), (cardCharges.get(monthOf(date)) ?? 0n) + amount);
   };
 
-  // ── Each shop ──────────────────────────────────────────────────────────────
-  for (const shop of shops) {
-    const code = shop.code ?? "";
-    const size = shopSize[code] ?? 1;
-    const at = shop.id;
-    const laborFactor = code === demoFindings.overstaffedShop.shopCode ? demoFindings.overstaffedShop.laborFactor : 1;
+  // ── Each shop, one year at a time ────────────────────────────────────────────
+  for (const year of demoYears) {
+    state = year.seed;
+    const firstYear = year.startYear === 2024;
+    for (const shop of shops) {
+      const code = shop.code ?? "";
+      const size = shopSize[code] ?? 1;
+      const at = shop.id;
+      const overstaffed = code === demoFindings.overstaffedShop.shopCode;
+      const laborFactor = !overstaffed
+        ? 1
+        : firstYear
+          ? demoFindings.overstaffedShop.firstYearLaborFactor
+          : demoFindings.overstaffedShop.laborFactor;
 
-    for (let m = 0; m < 12; m++) {
-      const first = utc(2025, 11 + m, 1);
-      const last = utc(2025, 12 + m, 0);
-      const day = (d: number) => utc(2025, 11 + m, d);
-      const lastDay = last.getUTCDate();
-      const month = monthOf(first);
-      const busy = season[first.getUTCMonth()];
-      const label = monthName(first);
-      const spike = month === demoFindings.foodCostSpike.month;
+      for (let m = 0; m < 12; m++) {
+        const first = utc(year.startYear, 11 + m, 1);
+        const last = utc(year.startYear, 12 + m, 0);
+        const day = (d: number) => utc(year.startYear, 11 + m, d);
+        const lastDay = last.getUTCDate();
+        const month = monthOf(first);
+        const busy = season[first.getUTCMonth()] * year.scale;
+        const label = monthName(first);
+        const spike = month === demoFindings.foodCostSpike.month;
 
-      // Sales are recorded for each stretch of the month (1–7, 8–14, 15–21, 22–28,
-      // 29–end), so every sale and every purchase belongs to its own month.
-      let sales = 0n;
-      let cardSales = 0n;
-      let firstHalfSales = 0n;
-      for (const [start, end] of [[1, 7], [8, 14], [15, 21], [22, 28], [29, lastDay]]) {
-        if (start > lastDay) continue;
-        const share = (end - start + 1) / 7;
-        const card = dollars(6900 * size * busy * share * wobble(0.12));
-        const cash = dollars(1100 * size * busy * share * wobble(0.15));
-        const stretch = card + cash;
-        sales += stretch;
-        cardSales += card;
-        if (end <= 14) firstHalfSales += stretch;
-        const range = start === end ? `${shortDate(day(start))}` : `${shortDate(day(start))}–${end}`;
-        drafts.push(
-          { date: day(end), memo: `Card sales, ${range}`, kind: "MONEY_IN", lines: moneyInLines({ locationId: at, amount: card, depositAccountId: a.bank, categoryAccountId: a.sales }) },
-          { date: day(end), memo: `Cash sales, ${range}`, kind: "MONEY_IN", lines: moneyInLines({ locationId: at, amount: cash, depositAccountId: a.cash, categoryAccountId: a.sales }) },
-          { date: day(Math.min(end + 1, lastDay)), memo: "Cash deposit to bank", kind: "TRANSFER", lines: transferLines({ locationId: at, amount: cash, fromAccountId: a.cash, toAccountId: a.bank }) },
-        );
-        // Food is bought during each stretch: about 22% of its sales.
-        const foodBps = Math.round(2200 * wobble(0.04) * (spike ? demoFindings.foodCostSpike.factor : 1));
-        onCard(
-          day(Math.min(start + 2, end)),
-          spike ? "Ice cream mix & toppings (Sysco), dairy price surcharge" : "Ice cream mix & toppings (Sysco)",
-          at,
-          (stretch * BigInt(foodBps)) / 10000n,
-          a.food,
-        );
+        // Sales are recorded for each stretch of the month (1–7, 8–14, 15–21, 22–28,
+        // 29–end), so every sale and every purchase belongs to its own month.
+        let sales = 0n;
+        let cardSales = 0n;
+        let firstHalfSales = 0n;
+        for (const [start, end] of [[1, 7], [8, 14], [15, 21], [22, 28], [29, lastDay]]) {
+          if (start > lastDay) continue;
+          const share = (end - start + 1) / 7;
+          const card = dollars(6900 * size * busy * share * wobble(0.12));
+          const cash = dollars(1100 * size * busy * share * wobble(0.15));
+          const stretch = card + cash;
+          sales += stretch;
+          cardSales += card;
+          if (end <= 14) firstHalfSales += stretch;
+          const range = start === end ? `${shortDate(day(start))}` : `${shortDate(day(start))}–${end}`;
+          drafts.push(
+            { date: day(end), memo: `Card sales, ${range}`, kind: "MONEY_IN", lines: moneyInLines({ locationId: at, amount: card, depositAccountId: a.bank, categoryAccountId: a.sales }) },
+            { date: day(end), memo: `Cash sales, ${range}`, kind: "MONEY_IN", lines: moneyInLines({ locationId: at, amount: cash, depositAccountId: a.cash, categoryAccountId: a.sales }) },
+            { date: day(Math.min(end + 1, lastDay)), memo: "Cash deposit to bank", kind: "TRANSFER", lines: transferLines({ locationId: at, amount: cash, fromAccountId: a.cash, toAccountId: a.bank }) },
+          );
+          // Food is bought during each stretch: about 22% of its sales.
+          const foodBps = Math.round(2200 * wobble(0.04) * (spike ? demoFindings.foodCostSpike.factor : 1));
+          onCard(
+            day(Math.min(start + 2, end)),
+            spike ? "Ice cream mix & toppings (Sysco), dairy price surcharge" : "Ice cream mix & toppings (Sysco)",
+            at,
+            (stretch * BigInt(foodBps)) / 10000n,
+            a.food,
+          );
+        }
+
+        // Cups, cones and napkins twice a month: about 5.5% of sales.
+        onCard(day(14), "Cups, cones & napkins", at, (firstHalfSales * 550n) / 10000n, a.packaging);
+        onCard(last, "Cups, cones & napkins", at, ((sales - firstHalfSales) * 550n) / 10000n, a.packaging);
+
+        // Hourly payroll on the 15th and the last day. Hours follow the seasons, but not
+        // all the way: someone has to open every day.
+        const monthHourly = 6300 * size * (0.2 + 0.8 * busy) * laborFactor;
+        for (const payday of [day(15), last]) {
+          const hourly = dollars((monthHourly / 2) * wobble(0.04));
+          out(payday, `Payroll, hourly staff (${shortDate(payday)})`, at, hourly, a.bank, a.wages);
+          out(payday, "Employer payroll taxes, hourly staff", at, (hourly * 765n) / 10000n, a.bank, a.payrollTax);
+        }
+
+        out(first, `${label} rent`, at, dollars(3200 * size), a.bank, a.rent);
+        out(first, `${label} common area charges`, at, dollars(420 * size * wobble(0.05)), a.bank, a.cam);
+        // Freezers and air conditioning work harder in summer.
+        out(day(12), `${label} electricity & water`, at, dollars(600 * size * (0.6 + 0.4 * busy) * wobble(0.08)), a.bank, a.utilities);
+        const salary = dollars(3800);
+        out(last, `Shop manager salary, ${label}`, at, salary, a.bank, a.managers);
+        out(last, "Employer payroll taxes, manager", at, (salary * 765n) / 10000n, a.bank, a.payrollTax);
+        out(last, `Card processing fees, ${label}`, at, (cardSales * 290n) / 10000n, a.bank, a.cardFees);
+        const missed = code === demoFindings.missedRoyalty.shopCode && month === demoFindings.missedRoyalty.month;
+        if (!missed) out(last, `Franchise royalty (6% of ${label} sales)`, at, feeOn(sales, 600), a.bank, a.royalties);
+        out(last, `Brand marketing fund (2% of ${label} sales)`, at, feeOn(sales, 200), a.bank, a.brandFund);
       }
 
-      // Cups, cones and napkins twice a month: about 5.5% of sales.
-      onCard(day(14), "Cups, cones & napkins", at, (firstHalfSales * 550n) / 10000n, a.packaging);
-      onCard(last, "Cups, cones & napkins", at, ((sales - firstHalfSales) * 550n) / 10000n, a.packaging);
-
-      // Hourly payroll on the 15th and the last day. Hours follow the seasons, but not
-      // all the way: someone has to open every day.
-      const monthHourly = 6300 * size * (0.2 + 0.8 * busy) * laborFactor;
-      for (const payday of [day(15), last]) {
-        const hourly = dollars((monthHourly / 2) * wobble(0.04));
-        out(payday, `Payroll, hourly staff (${shortDate(payday)})`, at, hourly, a.bank, a.wages);
-        out(payday, "Employer payroll taxes, hourly staff", at, (hourly * 765n) / 10000n, a.bank, a.payrollTax);
-      }
-
-      out(first, `${label} rent`, at, dollars(3200 * size), a.bank, a.rent);
-      out(first, `${label} common area charges`, at, dollars(420 * size * wobble(0.05)), a.bank, a.cam);
-      // Freezers and air conditioning work harder in summer.
-      out(day(12), `${label} electricity & water`, at, dollars(600 * size * (0.6 + 0.4 * busy) * wobble(0.08)), a.bank, a.utilities);
-      const salary = dollars(3800);
-      out(last, `Shop manager salary, ${label}`, at, salary, a.bank, a.managers);
-      out(last, "Employer payroll taxes, manager", at, (salary * 765n) / 10000n, a.bank, a.payrollTax);
-      out(last, `Card processing fees, ${label}`, at, (cardSales * 290n) / 10000n, a.bank, a.cardFees);
-      const missed = code === demoFindings.missedRoyalty.shopCode && month === demoFindings.missedRoyalty.month;
-      if (!missed) out(last, `Franchise royalty (6% of ${label} sales)`, at, feeOn(sales, 600), a.bank, a.royalties);
-      out(last, `Brand marketing fund (2% of ${label} sales)`, at, feeOn(sales, 200), a.bank, a.brandFund);
+      // Spring local marketing before the busy season.
+      onCard(utc(year.startYear + 1, 3, 8), "Spring flyers & local sponsorship", at, dollars(900 * size), a.localMarketing);
     }
-
-    // Spring local marketing before the busy season.
-    onCard(utc(2026, 3, 8), "Spring flyers & local sponsorship", at, dollars(900 * size), a.localMarketing);
   }
 
   // One-off repair at the Mall shop in the middle of summer.
@@ -169,13 +191,14 @@ export function buildDemoYear(account: (code: string) => string, shops: readonly
   if (mall) out(utc(2026, 6, 16), "Dipping cabinet compressor repair", mall.id, dollars(2450), a.bank, a.repairs);
 
   // ── Whole company (no shop) ────────────────────────────────────────────────
-  // The SBA loan: $120,000 at 7.5% a year, $1,800 of principal each month plus interest.
-  let loanBalance = dollars(120000);
-  for (let m = 0; m < 12; m++) {
-    const first = utc(2025, 11 + m, 1);
-    const last = utc(2025, 12 + m, 0);
+  // The SBA loan: $141,600 at 7.5% a year, $1,800 of principal each month plus interest
+  // ($120,000 left when the second year starts).
+  let loanBalance = dollars(141600);
+  for (let m = 0; m < 24; m++) {
+    const first = utc(2024, 11 + m, 1);
+    const last = utc(2024, 12 + m, 0);
     const label = monthName(first);
-    const day = (d: number) => utc(2025, 11 + m, d);
+    const day = (d: number) => utc(2024, 11 + m, d);
 
     onCard(day(5), "POS & software subscriptions", null, dollars(549), a.software);
     out(day(10), "Bookkeeping & payroll service", null, dollars(450), a.bank, a.accounting);
@@ -183,7 +206,8 @@ export function buildDemoYear(account: (code: string) => string, shops: readonly
 
     // Owner's draws follow the cash: nothing in winter, more in summer.
     const month = first.getUTCMonth();
-    const draw = [0, 0, 0, 6000, 10000, 18000, 22000, 22000, 14000, 8000, 4000, 0][month];
+    const drawFactor = m < 12 ? demoYears[1].drawFactor : demoYears[0].drawFactor;
+    const draw = [0, 0, 0, 6000, 10000, 18000, 22000, 22000, 14000, 8000, 4000, 0][month] * drawFactor;
     if (draw > 0) out(day(15), "Owner's draw", null, dollars(draw), a.bank, a.draws);
 
     const interest = (loanBalance * 75n + 6000n) / 12000n; // 7.5% ÷ 12, to the nearest cent
@@ -200,8 +224,8 @@ export function buildDemoYear(account: (code: string) => string, shops: readonly
     });
     loanBalance -= principal;
 
-    // Pay last month's card bill in full (December pays the $8,000 carried in).
-    const previous = monthOf(utc(2025, 10 + m, 1));
+    // Pay last month's card bill in full (the first December pays the $8,000 carried in).
+    const previous = monthOf(utc(2024, 10 + m, 1));
     const bill = m === 0 ? dollars(8000) : (cardCharges.get(previous) ?? 0n);
     if (bill > 0n) {
       drafts.push({ date: day(25), memo: "Pay credit card balance", kind: "TRANSFER", lines: transferLines({ locationId: null, amount: bill, fromAccountId: a.bank, toAccountId: a.card }) });
@@ -230,8 +254,8 @@ export function buildDemoYear(account: (code: string) => string, shops: readonly
     );
   }
 
-  // Sales tax owed at the start, paid in December.
-  out(utc(2025, 11, 20), "Sales tax payment (November 2025)", null, dollars(3100), a.bank, a.salesTax);
+  // Sales tax owed at the start, paid in the first December.
+  out(utc(2024, 11, 20), "Sales tax payment (November 2024)", null, dollars(3100), a.bank, a.salesTax);
 
   // Oldest first; entries on the same day keep the order they were made in.
   return drafts

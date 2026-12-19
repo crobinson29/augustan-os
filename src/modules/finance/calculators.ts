@@ -208,6 +208,29 @@ export function comparisonPeriod(from: string, to: string, booksStart: string | 
   return before;
 }
 
+/**
+ * The same day one year earlier (YYYY-MM-DD). A month's last day stays the last day, so
+ * 2025-02-28 becomes 2024-02-29 and 2024-02-29 becomes 2023-02-28. Null for a bad date.
+ */
+export function yearEarlier(day: string): string | null {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || daysInclusive(day, day) === null) return null;
+  const [y, m, d] = day.split("-").map(Number);
+  const lastOf = (year: number) => new Date(Date.UTC(year, m, 0)).getUTCDate();
+  const day2 = d === lastOf(y) ? lastOf(y - 1) : Math.min(d, lastOf(y - 1));
+  return dayText(Date.UTC(y - 1, m - 1, day2));
+}
+
+/**
+ * The same period one year earlier, for "compare with last year": July 2026 → July 2025,
+ * Dec 1–18, 2026 → Dec 1–18, 2025. Null for an invalid period, and when the books don't
+ * cover all of it (`booksStart`: the first day with any entry; null = no entries).
+ */
+export function priorYearPeriod(from: string, to: string, booksStart: string | null): { from: string; to: string } | null {
+  if (daysInclusive(from, to) === null || booksStart === null) return null;
+  const earlier = { from: yearEarlier(from)!, to: yearEarlier(to)! };
+  return earlier.from < booksStart ? null : earlier;
+}
+
 /** An amount spread evenly over the days of a period, e.g. average daily sales. */
 export function averagePerDay(total: bigint, from: string, to: string): bigint | null {
   const days = daysInclusive(from, to);

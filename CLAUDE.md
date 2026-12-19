@@ -109,12 +109,13 @@ npm run db:studio      # browse the database in the browser
 After editing `prisma/schema.prisma`: `npm run db:migrate -- --name what_changed`, then restart
 `npm run dev`. Before saying a change is done, run `npm test`, `npm run lint` and `npm run build`.
 (Vitest's disk cache is off in `vitest.config.mts` (`fsModuleCache: false`): a stale copy
-made every test file fail with "reading 'config'". Keep it off. The same error also comes
-from a folder named `tests/helpers`: shared test code lives in `tests/support/`.)
+made every test file fail with "reading 'config'". Keep it off. The same error still shows up
+now and then on the first run after files change; running `npm test` again clears it.
+Shared test code lives in `tests/support/`.)
 
 ## Status: what's built and what's missing
 
-_Checked 2026-12-19: 319 tests passing._
+_Checked 2026-12-19: 325 tests passing._
 
 ### 1. Dashboard: mostly built
 
@@ -136,6 +137,14 @@ Missing:
       (`budgetStandout`; profit compared in dollars, since a slow month's small profit
       budget makes percentages meaningless); stops at the end of last month when the period
       runs into the current one; one plain line when there's no budget
+- [x] **Compare with last year** (asked for by the pilot): each money and ratio tile has a
+      drop-down with the same days a year earlier (`priorYearPeriod`, `yearEarlier` in
+      calculators.ts; "No records for the same days last year" when the books don't reach
+      back), the change (profit in dollars, ratios in points) and a 12-month this year vs
+      last year chart (`YearCompareChart`, data from `monthlyAccountTotals`). Cash compares
+      with the same day last year. Budget tiles have none.
+- [x] Restyled to the design: white cards, a **Needs attention** card (the
+      `needs_attention` tool's findings, last 12 finished months, each linking to its source)
 
 ### 2. Chat command center: command mode and optional AI mode built
 
@@ -234,8 +243,10 @@ Built ([prisma/seed.ts](prisma/seed.ts) saves what [prisma/demo-data.ts](prisma/
 builds; tests in `tests/demo-data.test.ts`): **Demo Creamery Group** (fictional), one company
 "Demo Creamery LLC", four ice cream shops (Downtown S1, Riverside S2, Mall S3, Lakeside S4),
 food-franchise chart of accounts, 6% royalty + 2% brand fund, opening balances on
-2025-11-30, and about 1,700 transactions from December 2025 to November 2026 with seasons
-(July sells about 4× January). Planted findings (`demoFindings`): Riverside's July 2026
+2024-11-30, and about 3,450 transactions over **two years**, December 2024 to November 2026,
+with seasons (July sells about 4× January). The first year (`demoYears`) sells about 8% less
+and is built after the second from its own seed, so 2026's numbers stayed exactly the same;
+Lakeside was already overstaffed then, but less. Planted findings (`demoFindings`): Riverside's July 2026
 royalty is missing, Lakeside is overstaffed (labor about 39% vs 28–34%), and food cost
 jumps in August 2026. A 2026 budget (`buildDemoBudget`, 712 amounts) is made from the same
 plan without knowing the findings, so Budget vs actual shows them: Lakeside's hourly wages

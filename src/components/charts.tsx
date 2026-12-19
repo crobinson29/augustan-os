@@ -4,9 +4,9 @@
 import Link from "next/link";
 
 const chartStyles = `
-.augustan-chart { --series-1:#257de0; --series-2:#f47230; --grid:#e4e4e7; --axis:#71717a; --text:#18181b; --surface:#ffffff; }
+.augustan-chart { --series-1:#257de0; --series-2:#f47230; --grid:var(--line); --axis:var(--muted); --text:var(--ink); --surface:var(--panel); }
 @media (prefers-color-scheme: dark) {
-  .augustan-chart { --series-1:#338ced; --series-2:#e76624; --grid:#27272a; --axis:#a1a1aa; --text:#f4f4f5; --surface:#09090b; }
+  .augustan-chart { --series-1:#338ced; --series-2:#e76624; }
 }
 .augustan-chart .bar { transition: opacity .1s; }
 .augustan-chart g.hit:hover .bar { opacity: .8; }
@@ -155,6 +155,170 @@ export function GroupedBarChart({
                     {format(v)}
                   </td>
                 ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </details>
+    </figure>
+  );
+}
+
+export type YearCompareDatum = {
+  /** This year's month, e.g. "Jul 26", and the same month last year, e.g. "Jul 25". */
+  label: string;
+  lastLabel: string;
+  /** Null where there is nothing to show (before the books start). */
+  thisYear: number | null;
+  lastYear: number | null;
+};
+
+/**
+ * This year against last year, month by month: two lines on one axis (series 1 solid for
+ * this year, series 2 dashed for last year). Small enough for a dashboard tile. Hovering a
+ * month shows both values; losses go below the zero line; a table view is underneath.
+ */
+export function YearCompareChart({
+  data,
+  format,
+  title,
+  axisFormat = format,
+}: {
+  data: YearCompareDatum[];
+  format: (n: number) => string;
+  title: string;
+  /** Shorter numbers for the axis, e.g. "$40k". */
+  axisFormat?: (n: number) => string;
+}) {
+  const names = ["This year", "Last year"] as const;
+  const width = 260;
+  const height = 140;
+  const pad = { top: 10, right: 14, bottom: 22, left: 42 };
+  const plotW = width - pad.left - pad.right;
+  const plotH = height - pad.top - pad.bottom;
+  const values = data.flatMap((d) => [d.thisYear, d.lastYear]).filter((v): v is number => v !== null);
+  const hi = niceMax(Math.max(0, ...values));
+  const lowest = Math.min(0, ...values);
+  const lo = lowest < 0 ? -niceMax(-lowest) : 0;
+  const y = (v: number) => pad.top + ((hi - v) / (hi - lo)) * plotH;
+  const slot = plotW / Math.max(1, data.length);
+  const x = (i: number) => pad.left + slot * i + slot / 2;
+  const ticks = lo < 0 ? [lo, 0, hi] : [0, hi / 2, hi];
+
+  /** Line pieces between the gaps (nulls); a lone point becomes a dot. */
+  const pieces = (pick: (d: YearCompareDatum) => number | null) => {
+    const out: { i: number; v: number }[][] = [[]];
+    data.forEach((d, i) => {
+      const v = pick(d);
+      if (v === null) out.push([]);
+      else out.at(-1)!.push({ i, v });
+    });
+    return out.filter((p) => p.length > 0);
+  };
+  const series = [
+    { name: names[0], pick: (d: YearCompareDatum) => d.thisYear, color: "var(--series-1)", dash: undefined },
+    { name: names[1], pick: (d: YearCompareDatum) => d.lastYear, color: "var(--series-2)", dash: "5 3" },
+  ];
+  // Month names under every third month, always including the last one.
+  const labelled = (i: number) => (data.length - 1 - i) % 3 === 0;
+  const tipW = 140;
+
+  return (
+    <figure className="augustan-chart">
+      <ChartStyles />
+      <div className="mb-1 flex flex-wrap gap-3 text-xs text-muted" aria-hidden>
+        {series.map((s) => (
+          <span key={s.name} className="flex items-center gap-1.5">
+            <svg width="18" height="6" aria-hidden>
+              <line x1="1" x2="17" y1="3" y2="3" stroke={s.color} strokeWidth={2} strokeDasharray={s.dash} strokeLinecap="round" />
+            </svg>
+            {s.name}
+          </span>
+        ))}
+      </div>
+      <svg viewBox={`0 0 ${width} ${height}`} className="h-auto w-full" role="img" aria-label={title}>
+        {ticks.map((t) => (
+          <g key={t}>
+            <line
+              x1={pad.left}
+              x2={width - pad.right}
+              y1={y(t)}
+              y2={y(t)}
+              stroke={t === 0 ? "var(--axis)" : "var(--grid)"}
+              strokeWidth={1}
+            />
+            <text x={pad.left - 6} y={y(t)} dy="0.32em" textAnchor="end" fontSize={11} fill="var(--axis)">
+              {axisFormat(t)}
+            </text>
+          </g>
+        ))}
+        {data.map((d, i) =>
+          labelled(i) ? (
+            <text key={d.label} x={x(i)} y={height - 6} textAnchor="middle" fontSize={11} fill="var(--axis)">
+              {d.label}
+            </text>
+          ) : null,
+        )}
+        {series.map((s) =>
+          pieces(s.pick).map((p) =>
+            p.length === 1 ? (
+              <circle key={`${s.name}-${p[0].i}`} cx={x(p[0].i)} cy={y(p[0].v)} r={2.5} fill={s.color} />
+            ) : (
+              <polyline
+                key={`${s.name}-${p[0].i}`}
+                points={p.map((pt) => `${x(pt.i)},${y(pt.v)}`).join(" ")}
+                fill="none"
+                stroke={s.color}
+                strokeWidth={2}
+                strokeDasharray={s.dash}
+                strokeLinejoin="round"
+                strokeLinecap="round"
+              />
+            ),
+          ),
+        )}
+        {data.map((d, i) => {
+          const tipX = Math.min(Math.max(x(i) - tipW / 2, pad.left), width - pad.right - tipW);
+          return (
+            <g key={d.label} className="hit">
+              {/* The whole month's column is the hover target, not just the line. */}
+              <rect x={x(i) - slot / 2} y={pad.top} width={slot} height={plotH} fill="transparent" />
+              <g className="tip">
+                <line x1={x(i)} x2={x(i)} y1={pad.top} y2={pad.top + plotH} stroke="var(--axis)" strokeWidth={1} />
+                {series.map((s) => {
+                  const v = s.pick(d);
+                  return v === null ? null : (
+                    <circle key={s.name} cx={x(i)} cy={y(v)} r={4} fill={s.color} stroke="var(--surface)" strokeWidth={2} />
+                  );
+                })}
+                <rect x={tipX} y={pad.top} width={tipW} height={36} rx={4} fill="var(--surface)" stroke="var(--grid)" />
+                <text x={tipX + 8} y={pad.top + 15} fontSize={11} fill="var(--text)">
+                  {d.label}: {d.thisYear === null ? "–" : format(d.thisYear)}
+                </text>
+                <text x={tipX + 8} y={pad.top + 29} fontSize={11} fill="var(--text)">
+                  {d.lastLabel}: {d.lastYear === null ? "–" : format(d.lastYear)}
+                </text>
+              </g>
+            </g>
+          );
+        })}
+      </svg>
+      <details className="mt-1 text-xs text-muted">
+        <summary className="cursor-pointer">Show as a table</summary>
+        <table className="mt-2 w-full tabular-nums">
+          <thead>
+            <tr>
+              <th className="text-left font-medium">Month</th>
+              <th className="text-right font-medium">{names[0]}</th>
+              <th className="text-right font-medium">{names[1]}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {data.map((d) => (
+              <tr key={d.label}>
+                <td>{d.label.split(" ")[0]}</td>
+                <td className="text-right">{d.thisYear === null ? "–" : format(d.thisYear)}</td>
+                <td className="text-right">{d.lastYear === null ? "–" : format(d.lastYear)}</td>
               </tr>
             ))}
           </tbody>

@@ -6,12 +6,12 @@ export function PageHeader({
   description?: string;
 }) {
   return (
-    <header className="border-b border-zinc-200 pb-4 dark:border-zinc-800">
-      <h1 className="text-2xl font-semibold tracking-tight text-zinc-950 dark:text-zinc-50">
+    <header className="border-b border-line pb-4">
+      <h1 className="text-2xl font-semibold tracking-tight text-ink">
         {title}
       </h1>
       {description ? (
-        <p className="mt-1 text-sm text-zinc-600 dark:text-zinc-400">{description}</p>
+        <p className="mt-1 text-sm text-muted">{description}</p>
       ) : null}
     </header>
   );

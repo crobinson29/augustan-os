@@ -21,4 +21,5 @@ export from a shop, the importer will be adjusted to read it exactly.
   for Chart of accounts → Opening balances → Fill from QuickBooks. Some names don't match
   Augustan accounts on purpose (Checking, Petty Cash, Inventory Asset, SBA Loan), to show
   choosing the account for each. The income and expense lines go into retained earnings.
-  It gives the same balances the demo already has.
+  Its round numbers are made up; they no longer match the demo, whose books now start a
+  year earlier (opening balances on Nov 30, 2024). Try it on a new company, not the demo.

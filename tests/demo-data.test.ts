@@ -9,6 +9,8 @@ import { buildDemoBudget, buildDemoYear, DEMO_FIRST_DAY, DEMO_LAST_DAY, demoFind
 // Account ids are simply the account codes here, so lines are easy to read.
 const shops = ["S1", "S2", "S3", "S4"].map((code) => ({ id: code, code }));
 const drafts = buildDemoYear((code) => code, shops);
+/** Riverside's July 2026 net sales in cents (unchanged since the demo was one year long). */
+const RIVERSIDE_JULY_2026_SALES = 4_915_167n;
 
 const typeOf = (code: string): AccountType =>
   (({ "1": "ASSET", "2": "LIABILITY", "3": "EQUITY", "4": "INCOME" }) as Record<string, AccountType>)[code[0]] ?? "EXPENSE";
@@ -33,11 +35,28 @@ describe("demo year", () => {
     for (const d of drafts) expect(checkBalanced(d.lines), d.memo).toBeNull();
   });
 
-  test("covers December 2025 to November 2026 and nothing else", () => {
+  test("covers December 2024 to November 2026 and nothing else", () => {
     const days = drafts.map((d) => d.date.toISOString().slice(0, 10)).sort();
     expect(days[0]).toBe(DEMO_FIRST_DAY);
     expect(days.at(-1)).toBe(DEMO_LAST_DAY);
-    expect(new Set(drafts.map(month)).size).toBe(12);
+    expect(new Set(drafts.map(month)).size).toBe(24);
+  });
+
+  test("the first year sold about 8% less than the second", () => {
+    const yearSales = (fromMonth: string, toMonth: string) =>
+      costBreakdown(totals((d) => month(d) >= fromMonth && month(d) <= toMonth)).netSales;
+    const first = yearSales("2024-12", "2025-11");
+    const second = yearSales("2025-12", "2026-11");
+    const growthBps = Number(((second - first) * 10000n) / first);
+    expect(growthBps).toBeGreaterThan(600);
+    expect(growthBps).toBeLessThan(1100);
+  });
+
+  test("adding the first year left the second year exactly as it was", () => {
+    // Riverside's July 2026 sales, fixed since the demo had one year: 6% of them is the
+    // $2,949.10 royalty that "What needs attention?" finds missing.
+    const riversideJuly = costBreakdown(totals((d) => month(d) === "2026-07", "S2")).netSales;
+    expect(riversideJuly).toBe(RIVERSIDE_JULY_2026_SALES);
   });
 
   test("is in date order and exactly the same every time", () => {
@@ -51,7 +70,7 @@ describe("demo year", () => {
   });
 
   test("the bank account never goes below zero", () => {
-    let bank = 8_500_000n; // $85,000 opening balance, as in the seed
+    let bank = 7_000_000n; // $70,000 opening balance, as in the seed
     let lowest = bank;
     for (const d of drafts) {
       for (const l of d.lines) if (l.accountId === "1010") bank += l.debit - l.credit;
@@ -78,11 +97,13 @@ describe("things for a demo to find", () => {
     const royalties = drafts.filter((d) => d.lines.some((l) => l.accountId === "6100"));
     const riversideJuly = royalties.filter((d) => month(d) === demoFindings.missedRoyalty.month && d.lines[0].locationId === "S2");
     expect(riversideJuly).toHaveLength(0);
-    expect(royalties).toHaveLength(4 * 12 - 1);
+    expect(royalties).toHaveLength(4 * 24 - 1);
   });
 
-  test("Lakeside's labor is well above the other shops", () => {
-    const all = () => true;
+  test("Lakeside's labor is well above the other shops, and worse than a year before", () => {
+    const all = (d: DemoDraft) => month(d) >= "2025-12";
+    const firstYear = (d: DemoDraft) => month(d) < "2025-12";
+    expect(ratiosFor(all, "S4").laborBps! - ratiosFor(firstYear, "S4").laborBps!).toBeGreaterThan(200); // 2+ points worse
     const lakeside = ratiosFor(all, "S4").laborBps!;
     for (const shop of ["S1", "S2", "S3"]) {
       expect(lakeside - ratiosFor(all, shop).laborBps!).toBeGreaterThan(400); // more than 4 points

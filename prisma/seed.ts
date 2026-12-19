@@ -57,8 +57,8 @@ async function main() {
   if (process.argv.includes("--reset-demo")) await deleteDemoOrganization();
   else if (await hasOldDemo()) {
     console.log(
-      "The demo company still has the old one-month data (November 2026 only).\n" +
-        "To replace it with the full year, run:  npm run db:reset-demo\n" +
+      "The demo company still has older data (it starts after December 2024).\n" +
+        "To replace it with the two full years, run:  npm run db:reset-demo\n" +
         "(This deletes the demo company only. Your own companies are not touched.)",
     );
     return;
@@ -73,14 +73,14 @@ async function main() {
   await ensureDemoBudget();
 }
 
-/** True if the demo company has activity but none from the year that starts in December 2025. */
+/** True if the demo company has activity but none from its first year (December 2024 – November 2025). */
 async function hasOldDemo(): Promise<boolean> {
   const entity = await db.entity.findFirst({ where: { organization: { slug: DEMO_SLUG } }, select: { id: true } });
   if (!entity) return false;
   const activity = { entityId: entity.id, kind: { not: "OPENING_BALANCE" as const } };
   const [any, early] = await Promise.all([
     db.journalEntry.count({ where: activity }),
-    db.journalEntry.count({ where: { ...activity, date: { lt: new Date("2026-11-01") } } }),
+    db.journalEntry.count({ where: { ...activity, date: { lt: new Date("2025-11-01") } } }),
   ]);
   return any > 0 && early === 0;
 }
@@ -109,8 +109,8 @@ async function deleteDemoOrganization() {
 }
 
 /**
- * Where the demo books stood on Nov 30, 2025, the day before the demo year starts.
- * Matches docs/samples/quickbooks-trial-balance-sample.csv.
+ * Where the demo books stood on Nov 30, 2024, the day before the first demo year starts.
+ * (docs/samples/quickbooks-trial-balance-sample.csv shows Nov 30, 2025 in round numbers.)
  */
 async function ensureDemoOpeningBalances() {
   const entity = await db.entity.findFirst({
@@ -122,15 +122,15 @@ async function ensureDemoOpeningBalances() {
   if (existing > 0) return;
   const dollars: Record<string, number> = {
     "1000": 1200, // register floats and safe
-    "1010": 85000, // cash built up over the summer
+    "1010": 70000, // cash built up over the summer
     "1300": 4500,
     "1500": 180000,
-    "1590": -40000, // accumulated depreciation reduces equipment
+    "1590": -14320, // accumulated depreciation reduces equipment ($2,140 a month)
     "1700": 60000, // franchise fees paid to open the shops
-    "1790": -12000,
+    "1790": -6000,
     "2100": 8000,
     "2200": 3100,
-    "2700": 120000,
+    "2700": 141600,
     "3000": 50000,
   };
   const balances = Object.entries(dollars).map(([code, amount]) => {
@@ -148,7 +148,7 @@ async function ensureDemoOpeningBalances() {
       source: "SEED",
     }),
   );
-  console.log("Added demo opening balances as of 2025-11-30.");
+  console.log("Added demo opening balances as of 2024-11-30.");
 }
 
 /** The demo brand charges a 6% royalty and a 2% brand marketing fund. */
@@ -182,7 +182,7 @@ async function ensureDemoChart() {
 }
 
 /**
- * A year (December 2025 to November 2026) of activity for the four demo shops, built
+ * Two years (December 2024 to November 2026) of activity for the four demo shops, built
  * by prisma/demo-data.ts. Runs only if the demo company has no activity yet (opening
  * balances don't count). Saved in one go: if anything fails, nothing is saved.
  */
@@ -213,7 +213,7 @@ async function ensureDemoTransactions() {
     },
     { timeout: 600_000, maxWait: 10_000 },
   );
-  console.log(`Added ${drafts.length} demo transactions, December 2025 to November 2026.`);
+  console.log(`Added ${drafts.length} demo transactions, December 2024 to November 2026.`);
 }
 
 async function createDemoOrganization() {
