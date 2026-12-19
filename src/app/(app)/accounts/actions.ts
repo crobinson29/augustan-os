@@ -96,7 +96,7 @@ export async function updateAccount(
   if (!result.ok) return { error: result.error, values };
 
   if (before.isSystem && (result.account.code !== before.code || result.account.type !== before.type)) {
-    return { error: "This account is used by ATLAS itself, so its code and type can't change.", values };
+    return { error: "This account is used by Augustan itself, so its code and type can't change.", values };
   }
   // Changing the type would silently change every report it appears in.
   if (result.account.type !== before.type) {
@@ -145,7 +145,7 @@ export async function setAccountArchived(form: FormData): Promise<void> {
   if (!before) throw new Error("Account not found.");
   const archive = form.get("archive") === "true";
   if (archive && before.isSystem) {
-    throw new Error("This account is used by ATLAS itself and can't be archived.");
+    throw new Error("This account is used by Augustan itself and can't be archived.");
   }
 
   await db.$transaction(async (tx) => {

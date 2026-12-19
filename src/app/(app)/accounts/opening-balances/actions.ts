@@ -66,7 +66,7 @@ export type TrialBalanceState = {
   asOf?: string | null;
   /** Account id → amount in the account's natural direction, as text. */
   values?: Record<string, string>;
-  /** Rows that matched an ATLAS account, for showing what was filled in. */
+  /** Rows that matched an Augustan account, for showing what was filled in. */
   matched?: { name: string; account: string }[];
   /** Rows with no matching account: debit minus credit, as text (cents). */
   unmatched?: { name: string; debitMinusCredit: string }[];
@@ -74,7 +74,7 @@ export type TrialBalanceState = {
   profitInFile?: string;
 };
 
-/** Reads a QuickBooks trial balance and works out the amount for each ATLAS account. */
+/** Reads a QuickBooks trial balance and works out the amount for each Augustan account. */
 export async function readTrialBalance(_prev: TrialBalanceState, form: FormData): Promise<TrialBalanceState> {
   const ctx = await requireRole("ADMIN");
   const entity = await db.entity.findFirst({

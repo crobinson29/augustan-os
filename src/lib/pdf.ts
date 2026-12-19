@@ -155,7 +155,7 @@ export class PdfDocument {
     );
     object(3, ascii("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>"));
     object(4, ascii("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>"));
-    object(5, [...ascii("<< /Producer (ATLAS OS) /Title "), ...pdfString(meta.title), ...ascii(" >>")]);
+    object(5, [...ascii("<< /Producer (Augustan OS) /Title "), ...pdfString(meta.title), ...ascii(" >>")]);
     this.pages.forEach((ops, i) => {
       const content = pageContent(ops);
       object(

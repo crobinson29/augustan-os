@@ -4,14 +4,14 @@
 import Link from "next/link";
 
 const chartStyles = `
-.atlas-chart { --series-1:#257de0; --series-2:#f47230; --grid:#e4e4e7; --axis:#71717a; --text:#18181b; --surface:#ffffff; }
+.augustan-chart { --series-1:#257de0; --series-2:#f47230; --grid:#e4e4e7; --axis:#71717a; --text:#18181b; --surface:#ffffff; }
 @media (prefers-color-scheme: dark) {
-  .atlas-chart { --series-1:#338ced; --series-2:#e76624; --grid:#27272a; --axis:#a1a1aa; --text:#f4f4f5; --surface:#09090b; }
+  .augustan-chart { --series-1:#338ced; --series-2:#e76624; --grid:#27272a; --axis:#a1a1aa; --text:#f4f4f5; --surface:#09090b; }
 }
-.atlas-chart .bar { transition: opacity .1s; }
-.atlas-chart g.hit:hover .bar { opacity: .8; }
-.atlas-chart g.hit:hover .tip { visibility: visible; }
-.atlas-chart .tip { visibility: hidden; pointer-events: none; }
+.augustan-chart .bar { transition: opacity .1s; }
+.augustan-chart g.hit:hover .bar { opacity: .8; }
+.augustan-chart g.hit:hover .tip { visibility: visible; }
+.augustan-chart .tip { visibility: hidden; pointer-events: none; }
 `;
 
 export function ChartStyles() {
@@ -62,7 +62,7 @@ export function GroupedBarChart({
   const ticks = [0, 0.25, 0.5, 0.75, 1].map((f) => f * max);
 
   return (
-    <figure className="atlas-chart">
+    <figure className="augustan-chart">
       <ChartStyles />
       <div className="mb-2 flex flex-wrap gap-4 text-xs text-zinc-600 dark:text-zinc-400" aria-hidden>
         {seriesNames.map((name, i) => (
@@ -176,7 +176,7 @@ export function BarList({
   const max = Math.max(1, ...rows.map((r) => Math.abs(r.value)));
   const hasNegative = rows.some((r) => r.value < 0);
   return (
-    <ul className="atlas-chart flex flex-col gap-2">
+    <ul className="augustan-chart flex flex-col gap-2">
       <ChartStyles />
       {rows.map((r) => {
         const share = (Math.abs(r.value) / max) * (hasNegative ? 50 : 100);

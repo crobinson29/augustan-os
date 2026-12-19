@@ -143,7 +143,7 @@ async function BalanceSheetView({ searchParams }: { searchParams: PageProps<"/re
       {openingCount < scope.entityIds.length ? (
         <p className="text-xs text-zinc-500">
           {scope.entityIds.length > 1 ? "Some companies have" : "This company has"} no opening balances yet, so
-          balances only count what was recorded in ATLAS. Add them in{" "}
+          balances only count what was recorded in Augustan. Add them in{" "}
           <Link href={`/accounts/opening-balances?entity=${scope.entityIds[0]}`} className="underline">
             Chart of accounts → Opening balances
           </Link>

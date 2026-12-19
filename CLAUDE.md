@@ -1,8 +1,8 @@
 @AGENTS.md
 
-# ATLAS Financial Intelligence V1: instructions for Claude
+# Augustan Financial Intelligence V1: instructions for Claude
 
-ATLAS OS is an AI-powered business operating system. **V1 is financial intelligence** for a
+Augustan OS is an AI-powered business operating system. **V1 is financial intelligence** for a
 small multi-location business, built so it can grow into an enterprise product later.
 The full product plan is in [docs/V1-plan.md](docs/V1-plan.md); this file is the working brief.
 
@@ -112,7 +112,7 @@ Missing:
       shop that stands out (or "All shops 8.0%" when none does)
 - [x] Any date range (same picker as Reports; default last month), compared with the
       period before; 12-month chart
-- [x] A question box that opens Ask ATLAS
+- [x] A question box that opens Ask Augustan
 - [x] "Against budget" row: net sales, food & packaging, labor and net profit against
       budget (green better, red worse), each naming the shop that stands out
       (`budgetStandout`; profit compared in dollars, since a slow month's small profit
@@ -121,7 +121,7 @@ Missing:
 
 ### 2. Chat command center: command mode and optional AI mode built
 
-**Ask ATLAS** (`/command`, sidebar under Finance):
+**Ask Augustan** (`/command`, sidebar under Finance):
 - [x] **Command mode, free.** [command.ts](src/modules/finance/command.ts) (tests in
       `tests/command.test.ts`) reads a question with simple rules: picks the tool by
       keywords, finds the period ("in July", "last 3 months", "Q3"), the shop (full name or
@@ -140,7 +140,7 @@ Missing:
       part (settings, tool definitions, the tool-use loop; tests in `tests/ai-chat.test.ts`
       use a fake Claude, so they cost nothing). [ai-assistant.ts](src/modules/finance/ai-assistant.ts)
       connects it to `@anthropic-ai/sdk` and `runTool`. Off unless `ANTHROPIC_API_KEY` is
-      in `.env`; model from `ATLAS_AI_MODEL` (default `claude-haiku-5-5`, $0.10 / $0.50 per
+      in `.env`; model from `AUGUSTAN_AI_MODEL` (default `claude-haiku-5-5`, $0.10 / $0.50 per
       million tokens; `claude-opus-5-5` is $4 / $20). Effort "low", prompt caching on.
       "Ask" uses the free rules and calls the AI only when they can't place a question;
       "Ask AI" always uses it. Each AI answer lists the tool results it used (`toolCalls`),
@@ -212,7 +212,7 @@ jumps in August 2026. A 2026 budget (`buildDemoBudget`, 712 amounts) is made fro
 plan without knowing the findings, so Budget vs actual shows them: Lakeside's hourly wages
 about 35% over, August food cost about 22% over, Riverside's July royalty 100% under, and
 the Mall's July repair over. `npm run db:reset-demo` deletes only the demo organization and
-builds it again. Login `demo@atlas.test` (password from `.env`),
+builds it again. Login `demo@augustan.test` (password from `.env`),
 or **Try the demo** on your own computer. Sample import files are in
 [docs/samples/](docs/samples/).
 
@@ -243,7 +243,7 @@ PDFs come from our own small writer ([src/lib/pdf.ts](src/lib/pdf.ts)), no packa
 5. ~~Seasonal sales forecast.~~ ~~Chat history and follow-up questions.~~ Done.
 6. ~~Optional AI mode (approved, Haiku).~~ Done.
 7. ~~Budgets and budget vs actual (M5).~~ Done.
-8. ~~Budget tool for Ask ATLAS.~~ Done: `budget_vs_actual` (budget words such as "budget",
+8. ~~Budget tool for Ask Augustan.~~ Done: `budget_vs_actual` (budget words such as "budget",
    "on track", "against plan", "targets" pick it in command mode; AI mode gets it from the
    tool list). Its answer comes from `budgetAnswer`; a period running into the unfinished
    current month stops at the end of last month (`completedPeriod`), and costs of at least

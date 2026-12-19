@@ -1,7 +1,7 @@
-# ATLAS OS
+# Augustan OS
 
 **Advanced Technology & Logistics Automation System**: an AI-powered business operating system.
-The current goal is **ATLAS V1**, a financial intelligence and business management app.
+The current goal is **Augustan V1**, a financial intelligence and business management app.
 
 ## Run it on your computer
 
@@ -16,9 +16,9 @@ npm run db:seed
 npm run dev
 ```
 
-Then open http://localhost:3000 in your browser. To show ATLAS to someone, click
+Then open http://localhost:3000 in your browser. To show Augustan to someone, click
 **Try the demo** on the sign-in page (no password needed; only on your own computer).
-You can also create an account, or sign in as `demo@atlas.test` with the
+You can also create an account, or sign in as `demo@augustan.test` with the
 `DEMO_USER_PASSWORD` from your `.env`.
 
 ## Database commands

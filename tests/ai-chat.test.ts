@@ -63,7 +63,7 @@ describe("aiSettings", () => {
   });
   test("on for the demo company, with Haiku by default", () => {
     expect(aiSettings({ ANTHROPIC_API_KEY: "k" }, "demo-creamery")).toEqual({ on: true, model: "claude-haiku-5-5" });
-    expect(aiSettings({ ANTHROPIC_API_KEY: "k", ATLAS_AI_MODEL: "claude-opus-5-5" }, "demo-creamery")).toEqual({ on: true, model: "claude-opus-5-5" });
+    expect(aiSettings({ ANTHROPIC_API_KEY: "k", AUGUSTAN_AI_MODEL: "claude-opus-5-5" }, "demo-creamery")).toEqual({ on: true, model: "claude-opus-5-5" });
   });
   test("other companies only when listed in AI_ALLOWED_ORGS", () => {
     expect(aiSettings({ ANTHROPIC_API_KEY: "k" }, "real-shop")).toEqual({ on: false, why: "not_allowed" });

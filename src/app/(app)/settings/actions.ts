@@ -39,7 +39,7 @@ export async function addMember(_prev: AddMemberState, form: FormData): Promise<
   if (existing?.memberships.length) return fail("That person is already a member.");
 
   const added = await db.$transaction(async (tx) => {
-    // Someone who already has an ATLAS login keeps their password.
+    // Someone who already has an Augustan login keeps their password.
     const created = existing ? null : await createPasswordUser(tx, { name: values.name, email: values.email });
     const userId = existing?.id ?? created!.user.id;
     const membership = await tx.membership.create({

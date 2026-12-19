@@ -1,5 +1,5 @@
 /**
- * Reading bank statements and Toast sales exports into rows ATLAS can record.
+ * Reading bank statements and Toast sales exports into rows Augustan can record.
  * Pure functions (no database), tested in tests/imports.test.ts.
  */
 import { findColumn, parseCsv } from "@/lib/csv";
@@ -80,7 +80,7 @@ export type BankRow = {
   amount: bigint;
   /** A fingerprint of the row, so the same row is never imported twice. */
   ref: string;
-  /** Account code ATLAS suggests, or null if it has no idea. */
+  /** Account code Augustan suggests, or null if it has no idea. */
   suggestedCode: string | null;
 };
 

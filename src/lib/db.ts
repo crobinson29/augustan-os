@@ -20,10 +20,10 @@ function createClient() {
 
 // In development, Next.js reloads code on every save; reuse one client so we don't
 // open a new set of database connections each time.
-const globalForDb = globalThis as unknown as { atlasDb?: PrismaClient };
+const globalForDb = globalThis as unknown as { augustanDb?: PrismaClient };
 
-export const db = globalForDb.atlasDb ?? createClient();
+export const db = globalForDb.augustanDb ?? createClient();
 
 if (process.env.NODE_ENV !== "production") {
-  globalForDb.atlasDb = db;
+  globalForDb.augustanDb = db;
 }

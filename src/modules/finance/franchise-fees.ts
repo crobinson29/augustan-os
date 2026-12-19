@@ -1,7 +1,7 @@
 /**
  * Franchise fees: a franchisee pays the brand a share of each shop's net sales,
  * usually a royalty (e.g. 6%) and a brand marketing fund (e.g. 2%).
- * ATLAS works out what each shop should owe and compares it with what was recorded,
+ * Augustan works out what each shop should owe and compares it with what was recorded,
  * so overcharges or missed payments stand out.
  */
 

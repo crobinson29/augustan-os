@@ -14,7 +14,7 @@ export default function OpeningBalancesPage({ searchParams }: PageProps<"/accoun
     <>
       <PageHeader
         title="Opening balances"
-        description="Where the books stood when ATLAS took over: cash, equipment, loans, cards and the owners' money."
+        description="Where the books stood when Augustan took over: cash, equipment, loans, cards and the owners' money."
       />
       <Suspense fallback={<p className="mt-6 text-sm text-zinc-500">Loading…</p>}>
         <OpeningView searchParams={searchParams} />
@@ -103,7 +103,7 @@ async function OpeningView({ searchParams }: { searchParams: PageProps<"/account
       {tooLate ? (
         <p className="rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-200">
           Some transactions are dated on or before the opening date, so they are counted in both the old books and
-          ATLAS. Usually the opening date should be the day before the first transaction in ATLAS.
+          Augustan. Usually the opening date should be the day before the first transaction in Augustan.
         </p>
       ) : null}
       <OpeningForm

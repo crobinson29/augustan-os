@@ -1,4 +1,4 @@
-// ATLAS OS database layout.
+// Augustan OS database layout.
 // Each `model` below becomes a table in PostgreSQL. After changing this file, run:
 //   npm run db:migrate -- --name describe_your_change
 // Docs: https://pris.ly/d/prisma-schema
@@ -90,7 +90,7 @@ model Verification {
   @@map("verifications")
 }
 
-/// A customer of ATLAS: a whole business or group, e.g. a franchisee with four shops.
+/// A customer of Augustan: a whole business or group, e.g. a franchisee with four shops.
 /// Every piece of business data belongs to exactly one organization, and data from
 /// different organizations is never mixed.
 model Organization {
@@ -232,7 +232,7 @@ model LedgerAccount {
   type        AccountType
   group       AccountGroup
   description String?
-  /// Needed by ATLAS itself (e.g. retained earnings); cannot be archived.
+  /// Needed by Augustan itself (e.g. retained earnings); cannot be archived.
   isSystem    Boolean      @default(false) @map("is_system")
   /// Archived accounts are hidden from forms but kept, with their history.
   archivedAt  DateTime?    @map("archived_at")
@@ -531,9 +531,9 @@ model AuditLog {
   @@map("audit_logs")
 }
 
-// ─── Ask ATLAS ──────────────────────────────────────────────────────────────
+// ─── Ask Augustan ──────────────────────────────────────────────────────────────
 
-/// One question asked in Ask ATLAS and the answer given, so answers can be looked back on
+/// One question asked in Ask Augustan and the answer given, so answers can be looked back on
 /// and follow-up questions ("and in August?") know what came before. Each person sees only
 /// their own, per organization.
 model ChatMessage {

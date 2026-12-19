@@ -1,11 +1,11 @@
-# ATLAS V1 Plan
+# Augustan V1 Plan
 
 _Last updated: 2026-12-18_
 
 ## Goal
 
-ATLAS V1 is a **financial intelligence and business management** application: the
-foundation the rest of ATLAS OS (AI research, company knowledge, agents, workflows,
+Augustan V1 is a **financial intelligence and business management** application: the
+foundation the rest of Augustan OS (AI research, company knowledge, agents, workflows,
 enterprise integrations) will be built on.
 
 ## Who it is for
@@ -18,9 +18,9 @@ enterprise integrations) will be built on.
 one system: a small company is just an organization with one entity, one currency and
 basic roles.
 
-## How ATLAS is different
+## How Augustan is different
 
-ATLAS takes inspiration from data platforms like Palantir (a connected model of the
+Augustan takes inspiration from data platforms like Palantir (a connected model of the
 whole business, strong security, AI on top of real company data) but stands apart on:
 
 1. **Finance-native, with nothing hidden.** Built around the company's books. Every number
@@ -35,7 +35,7 @@ whole business, strong security, AI on top of real company data) but stands apar
 A franchisee running **4 ice cream shops** (franchise locations of a brand he doesn't own).
 
 - **Today:** QuickBooks for the books, Toast as the register (POS).
-- **Trial approach:** run ATLAS alongside QuickBooks and check the numbers match before relying on it.
+- **Trial approach:** run Augustan alongside QuickBooks and check the numbers match before relying on it.
 - **What matters most for him:**
   - profit & loss per shop and for all four combined
   - daily sales imported from Toast exports (an automatic Toast connection comes later)
@@ -58,7 +58,7 @@ Users don't need to think in debits and credits; the screens ask simple question
   wrong. We use whole cents or an exact decimal type.
 - **Audit trail:** every change records who, what and when.
 - **Linked records:** an invoice links to its customer, payments and journal entries,
-  the early form of the ATLAS "object model" that later AI features will use.
+  the early form of the Augustan "object model" that later AI features will use.
 - **Organizations → entities:** each organization has one or more legal entities, and
   every record belongs to one. Customers' data is strictly separated.
 - **Multi-currency ready:** every amount stores its currency.
@@ -130,7 +130,7 @@ Each milestone ends with something you can open and use.
 - [x] Invoices: drafts, recording (receivable and income), PDF download, full or partial
       payments, undoing a payment, voiding; overdue and due-soon totals
 - [x] Bills: the same flow for what vendors charge you (costs and accounts payable)
-- [ ] Later: emailing invoices from ATLAS (needs an email service), repeating invoices,
+- [ ] Later: emailing invoices from Augustan (needs an email service), repeating invoices,
       credit notes and discounts
 
 ### M5: Financial modeling

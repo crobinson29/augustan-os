@@ -14,7 +14,7 @@ import { isToolName, runTool, type ToolInput } from "@/modules/finance/tools";
 const AI_HISTORY = 6;
 
 /**
- * Answers a question in Ask ATLAS and keeps it in the person's history. Anyone in the
+ * Answers a question in Ask Augustan and keeps it in the person's history. Anyone in the
  * organization can ask (viewers too): questions only read the books, and each person's
  * history is their own.
  *
@@ -83,7 +83,7 @@ export async function ask(form: FormData): Promise<void> {
   redirect("/command");
 }
 
-/** Deletes the signed-in person's Ask ATLAS history in this organization (nobody else's). */
+/** Deletes the signed-in person's Ask Augustan history in this organization (nobody else's). */
 export async function clearHistory(): Promise<void> {
   const { user, organization } = await requireMember();
   await db.chatMessage.deleteMany({ where: { userId: user.id, organizationId: organization.id } });

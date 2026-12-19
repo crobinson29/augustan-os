@@ -1,5 +1,5 @@
 /**
- * Exact money math for ATLAS.
+ * Exact money math for Augustan.
  *
  * Amounts are stored as whole "minor units" (cents for USD, yen for JPY, fils for BHD)
  * in a `bigint`, so there is never any rounding error. `0.1 + 0.2` is not exactly `0.3`

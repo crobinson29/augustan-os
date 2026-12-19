@@ -11,7 +11,7 @@ const sections: { title: string; items: NavItem[] }[] = [
     title: "Finance",
     items: [
       { href: "/", label: "Dashboard" },
-      { href: "/command", label: "Ask ATLAS" },
+      { href: "/command", label: "Ask Augustan" },
       { href: "/accounts", label: "Chart of accounts" },
       { href: "/transactions", label: "Transactions" },
       { href: "/franchise-fees", label: "Franchise fees" },
@@ -44,7 +44,7 @@ export function AppSidebar({ footer }: { footer?: React.ReactNode }) {
       <div className="px-5 py-5">
         <Link href="/" className="block">
           <span className="text-lg font-semibold tracking-tight text-zinc-950 dark:text-zinc-50">
-            ATLAS OS
+            Augustan OS
           </span>
           <span className="block text-xs text-zinc-500">Financial intelligence</span>
         </Link>

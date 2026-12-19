@@ -279,7 +279,7 @@ export function biggestMisses(report: BudgetReport, count = 3): (BudgetRow & { s
     .slice(0, count);
 }
 
-// ─── Saying it in words (the report page and Ask ATLAS share these) ───────────
+// ─── Saying it in words (the report page and Ask Augustan share these) ───────────
 
 /** "+8.0%" / "-9.1%" / "" when there is no budget to compare with. */
 export function signedBps(bps: number | null): string {

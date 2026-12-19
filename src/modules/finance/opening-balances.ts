@@ -1,5 +1,5 @@
 /**
- * Opening balances: what each account held on the day before ATLAS takes over the books,
+ * Opening balances: what each account held on the day before Augustan takes over the books,
  * e.g. the last day in QuickBooks. They become one balanced entry; whatever is needed to
  * balance it goes to retained earnings (the profit the business built up before).
  * Pure functions, tested in tests/opening-balances.test.ts.
@@ -140,7 +140,7 @@ export function plainName(name: string): string {
     .toLowerCase();
 }
 
-/** Finds the ATLAS account for a trial balance row: by number first, then by name. */
+/** Finds the Augustan account for a trial balance row: by number first, then by name. */
 export function matchTrialBalanceRow<T extends { id: string; code: string; name: string }>(
   row: TrialBalanceRow,
   accounts: readonly T[],

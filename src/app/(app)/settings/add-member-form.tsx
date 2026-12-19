@@ -34,7 +34,7 @@ export function AddMemberForm({ canAddOwner }: { canAddOwner: boolean }) {
               <p className="mt-2">They should change it after signing in (Change password, at the bottom of the menu).</p>
             </>
           ) : (
-            <p className="mt-1">They already had an ATLAS login, so they sign in with their own password.</p>
+            <p className="mt-1">They already had an Augustan login, so they sign in with their own password.</p>
           )}
         </div>
       ) : null}

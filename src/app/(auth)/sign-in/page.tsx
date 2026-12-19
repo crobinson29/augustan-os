@@ -49,7 +49,7 @@ export default function SignInPage() {
       </Field>
       <SubmitButton pending={pending}>{pending ? "Signing in…" : "Sign in"}</SubmitButton>
       <p className="text-center text-sm text-zinc-500">
-        New to ATLAS?{" "}
+        New to Augustan?{" "}
         <Link href="/sign-up" className="font-medium text-zinc-900 underline dark:text-zinc-100">
           Create an account
         </Link>
@@ -63,7 +63,7 @@ export default function SignInPage() {
           >
             Try the demo (no password needed)
           </button>
-          <p className="mt-1 text-center text-xs text-zinc-500">Signs in as demo@atlas.test · only on this computer</p>
+          <p className="mt-1 text-center text-xs text-zinc-500">Signs in as demo@augustan.test · only on this computer</p>
         </form>
       ) : null}
     </div>

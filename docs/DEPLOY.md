@@ -1,4 +1,4 @@
-# Putting ATLAS online (Vercel + Neon)
+# Putting Augustan online (Vercel + Neon)
 
 About an hour, once. You create the accounts and enter payment details; everything else is
 already set up in the code. Steps marked **(you)** happen in a web browser.
@@ -12,7 +12,7 @@ already set up in the code. Steps marked **(you)** happen in a web browser.
 ## What's already done in the code
 
 - **Invite only.** Open sign-up is off unless `ALLOW_SIGNUP="true"` (only set on your computer).
-  Admins add people in **Settings → Add a person**; ATLAS shows a temporary password once.
+  Admins add people in **Settings → Add a person**; Augustan shows a temporary password once.
 - **Change password** link at the bottom of the menu.
 - **Database updates run by themselves.** Each production deploy runs `prisma migrate deploy`
   first (`scripts/vercel-build.mjs`); preview deploys never touch the database.
@@ -21,11 +21,11 @@ already set up in the code. Steps marked **(you)** happen in a web browser.
 
 ## 1. Put the code on GitHub (you, ~10 min)
 
-1. On github.com, click **New repository**. Name: `atlas-os`. Choose **Private**. Don't add a README.
+1. On github.com, click **New repository**. Name: `augustan-os`. Choose **Private**. Don't add a README.
 2. In a terminal in the project folder, run these (use the address GitHub shows you):
 
 ```powershell
-git remote add origin https://github.com/crobinson29/atlas-os.git
+git remote add origin https://github.com/crobinson29/augustan-os.git
 ```
 
 ```powershell
@@ -38,7 +38,7 @@ never uploaded: it's in `.gitignore`.
 ## 2. Create the database on Neon (you, ~10 min)
 
 1. Sign up at **neon.tech** (signing in with GitHub is easiest).
-2. **Create project**: name `atlas`, Postgres version **17 or newer**, region **AWS US East (N. Virginia)**
+2. **Create project**: name `augustan`, Postgres version **17 or newer**, region **AWS US East (N. Virginia)**
    (next to Vercel's servers, so pages load fast).
 3. On the project dashboard, click **Connect**. You need two addresses:
    - **Pooled** (the host name contains `-pooler`): this is `DATABASE_URL`.
@@ -48,7 +48,7 @@ never uploaded: it's in `.gitignore`.
 
 ## 3. Create the app on Vercel (you, ~15 min)
 
-1. Sign up at **vercel.com** with GitHub. Click **Add New → Project** and import `atlas-os`.
+1. Sign up at **vercel.com** with GitHub. Click **Add New → Project** and import `augustan-os`.
 2. Before clicking Deploy, open **Environment Variables** and add these (Production + Preview):
 
 | Name | Value |
@@ -56,7 +56,7 @@ never uploaded: it's in `.gitignore`.
 | `DATABASE_URL` | Neon's **pooled** address |
 | `DIRECT_URL` | Neon's **direct** address |
 | `BETTER_AUTH_SECRET` | A **new** random secret (see below). Don't reuse the one in your `.env`. |
-| `BETTER_AUTH_URL` | `https://atlas-os.vercel.app` (the address Vercel gives the project; fix it after step 3 if it differs) |
+| `BETTER_AUTH_URL` | `https://augustan-os.vercel.app` (the address Vercel gives the project; fix it after step 3 if it differs) |
 | `DEMO_USER_PASSWORD` | Only if you want the demo online: a **new** long password, different from your computer's |
 
 Make a new secret by running this and copying what it prints:
@@ -94,7 +94,7 @@ password in person or by phone, not by email.
 
 ## 5. Optional: the demo company online
 
-Lets you show ATLAS to people with fake data. It's a separate organization, so it never sees
+Lets you show Augustan to people with fake data. It's a separate organization, so it never sees
 real companies. In a **new** terminal, with the direct address and the same demo password you
 put in Vercel:
 
@@ -106,7 +106,7 @@ $env:DATABASE_URL = "PASTE-NEON-DIRECT-ADDRESS-HERE"; $env:DEMO_USER_PASSWORD = 
 npm run db:seed
 ```
 
-The demo login is `demo@atlas.test` with that password. Don't give it to anyone you wouldn't
+The demo login is `demo@augustan.test` with that password. Don't give it to anyone you wouldn't
 show the demo to: they can change the demo company's data.
 
 ## Day to day
@@ -121,6 +121,6 @@ show the demo to: they can change the demo company's data.
 
 - **Password reset by email** (needs an email service such as Resend; free for low volumes).
   Until then, an admin can't reset a password, so keep a second owner on every organization.
-- **Your own address** (e.g. `app.atlas-os.com`, about $12/year): add it in Vercel → Domains,
+- **Your own address** (e.g. `app.augustan-os.com`, about $12/year): add it in Vercel → Domains,
   then update `BETTER_AUTH_URL`.
 - Removing people and changing their roles from Settings.

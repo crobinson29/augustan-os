@@ -46,7 +46,7 @@ async function EditAccount({ params }: { params: PageProps<"/accounts/[id]">["pa
       <p className="text-sm text-zinc-600 dark:text-zinc-400">
         {account.entity.legalName ?? account.entity.name} · currently {account.code}{" "}
         {account.name} ({accountGroupLabels[account.group]})
-        {account.isSystem ? " · used by ATLAS, so its code and type are locked" : ""}
+        {account.isSystem ? " · used by Augustan, so its code and type are locked" : ""}
       </p>
       <div className="rounded-lg border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-950">
         <AccountForm

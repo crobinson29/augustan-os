@@ -93,7 +93,7 @@ async function EntryDetail({ params }: { params: PageProps<"/transactions/[id]">
           <dd>{entry.entity.legalName ?? entry.entity.name}</dd>
           <dt className="text-zinc-500">Recorded</dt>
           <dd>
-            {entry.createdAt.toLocaleString("en-US")} by {entry.createdBy?.name ?? "ATLAS"} ·{" "}
+            {entry.createdAt.toLocaleString("en-US")} by {entry.createdBy?.name ?? "Augustan"} ·{" "}
             {sourceLabels[entry.source]}
           </dd>
           {entry.reverses ? (

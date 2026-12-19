@@ -1,4 +1,4 @@
-// Small building blocks for forms, so every form in ATLAS looks the same.
+// Small building blocks for forms, so every form in Augustan looks the same.
 
 export const inputClass =
   "mt-1 block w-full rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm shadow-sm outline-none focus:border-zinc-900 focus:ring-1 focus:ring-zinc-900 dark:border-zinc-700 dark:bg-zinc-900 dark:focus:border-zinc-100 dark:focus:ring-zinc-100";

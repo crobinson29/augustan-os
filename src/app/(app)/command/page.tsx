@@ -15,7 +15,7 @@ export default function CommandPage({ searchParams }: PageProps<"/command">) {
   return (
     <>
       <PageHeader
-        title="Ask ATLAS"
+        title="Ask Augustan"
         description="Ask about sales, costs, profit, cash or franchise fees in your own words, then follow up (“and in August?”). Every answer shows how it was worked out."
       />
       <Suspense fallback={<p className="mt-6 text-sm text-zinc-500">Loading…</p>}>

@@ -1,5 +1,5 @@
 /**
- * AI mode for Ask ATLAS: the optional, paid assistant that uses the Claude API.
+ * AI mode for Ask Augustan: the optional, paid assistant that uses the Claude API.
  *
  * How it works: Claude gets the question and a description of our financial tools. It
  * picks which tools to run (and with which period, shop or changes); we run them, with
@@ -25,13 +25,13 @@ export type AiSettings = { on: true; model: string } | { on: false; why: "no_key
 /**
  * Whether AI mode is on for an organization. Off unless ANTHROPIC_API_KEY is set, and
  * only for the demo company, or companies whose owner agreed, listed by slug in
- * AI_ALLOWED_ORGS (comma separated). The model comes from ATLAS_AI_MODEL (default Haiku).
+ * AI_ALLOWED_ORGS (comma separated). The model comes from AUGUSTAN_AI_MODEL (default Haiku).
  */
 export function aiSettings(env: Record<string, string | undefined>, orgSlug: string): AiSettings {
   if (!env.ANTHROPIC_API_KEY?.trim()) return { on: false, why: "no_key" };
   const allowed = (env.AI_ALLOWED_ORGS ?? "").split(",").map((s) => s.trim()).filter(Boolean);
   if (orgSlug !== DEMO_ORG_SLUG && !allowed.includes(orgSlug)) return { on: false, why: "not_allowed" };
-  return { on: true, model: env.ATLAS_AI_MODEL?.trim() || DEFAULT_AI_MODEL };
+  return { on: true, model: env.AUGUSTAN_AI_MODEL?.trim() || DEFAULT_AI_MODEL };
 }
 
 /** Prices per token in billionths of a dollar (nano-dollars), from the Claude API price list. */
@@ -84,7 +84,7 @@ export function aiToolDefinitions(tools: readonly ToolInfo[]): Anthropic.Tool[] 
 export function aiSystemPrompt(orgName: string, shops: readonly ShopOption[]): string {
   const shopList = shops.length ? shops.map((s) => (s.code ? `${s.name} (${s.code})` : s.name)).join(", ") : "none set up";
   return [
-    `You are ATLAS, the financial assistant in ATLAS OS for ${orgName}. Its shops: ${shopList}.`,
+    `You are Augustan, the financial assistant in Augustan OS for ${orgName}. Its shops: ${shopList}.`,
     "Answer questions about this business's books by calling the tools. Rules:",
     "- Every number in your answer must come from a tool result in this conversation. Don't estimate, guess or work out new figures yourself.",
     "- Call as many tools as you need. To compare shops, use compare_shops.",

@@ -12,7 +12,7 @@ export type TemplateAccount = {
   name: string;
   group: AccountGroup;
   description?: string;
-  /** Needed by ATLAS itself (e.g. for year-end close); cannot be archived. */
+  /** Needed by Augustan itself (e.g. for year-end close); cannot be archived. */
   system?: boolean;
 };
 

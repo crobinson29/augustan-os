@@ -105,7 +105,7 @@ function BankImportSteps({ entityId, currency, accounts, locations, onRestart }:
           <input type="hidden" name="csv" value={preview.csv} />
           <input type="hidden" name="fileName" value={preview.fileName} />
           <p className="text-sm text-zinc-600 dark:text-zinc-400">
-            <strong>{preview.fileName}</strong>: {rows.length} lines. Check each category; ATLAS guessed where it
+            <strong>{preview.fileName}</strong>: {rows.length} lines. Check each category; Augustan guessed where it
             could. Lines left on “Leave out” are not recorded.
           </p>
           <FormError message={result.error} />

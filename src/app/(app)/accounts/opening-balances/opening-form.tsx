@@ -82,7 +82,7 @@ export function OpeningForm({
         <h2 className="text-sm font-semibold">Fill from QuickBooks (optional)</h2>
         <p className="mb-3 text-xs text-zinc-500">
           In QuickBooks: Reports → Trial Balance → set the date to your last day in QuickBooks → Export → CSV.
-          ATLAS matches each line to an account by number or name; you check the result before saving.
+          Augustan matches each line to an account by number or name; you check the result before saving.
         </p>
         <form action={readAction} className="flex flex-wrap items-end gap-3">
           <input type="hidden" name="entityId" value={entityId} />
@@ -163,7 +163,7 @@ export function OpeningForm({
       <form action={saveAction} className="flex flex-col gap-4">
         <input type="hidden" name="entityId" value={entityId} />
         <div className="flex flex-wrap items-end gap-4">
-          <Field label="Balances as of" hint="Your last day in the old books. ATLAS records everything after it.">
+          <Field label="Balances as of" hint="Your last day in the old books. Augustan records everything after it.">
             <input
               name="asOf"
               type="date"
@@ -239,7 +239,7 @@ export function OpeningForm({
           </button>
         </div>
         <p className="text-xs text-zinc-500">
-          Retained earnings is the profit built up before ATLAS. It is worked out as owned − owed − owners&apos; money, so
+          Retained earnings is the profit built up before Augustan. It is worked out as owned − owed − owners&apos; money, so
           the books always balance. Compare it with the retained earnings plus this year&apos;s profit in QuickBooks.
         </p>
       </form>

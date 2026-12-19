@@ -22,7 +22,7 @@ const db = new PrismaClient({
 
 const DEMO_SLUG = "demo-creamery";
 
-const DEMO_EMAIL = "demo@atlas.test";
+const DEMO_EMAIL = "demo@augustan.test";
 
 /** Lets the demo user sign in with DEMO_USER_PASSWORD from .env. */
 async function ensureDemoLogin() {
@@ -47,7 +47,13 @@ async function ensureDemoLogin() {
   console.log(`Demo login ready: ${DEMO_EMAIL} (password is DEMO_USER_PASSWORD in .env).`);
 }
 
+/** The demo login's email before the product was renamed (December 2026). */
+const RENAMED_DEMO_EMAIL = "demo@atlas.test";
+
 async function main() {
+  // Moves a demo user made before the rename to the new email, so the demo login keeps working.
+  const renamed = await db.user.updateMany({ where: { email: RENAMED_DEMO_EMAIL }, data: { email: DEMO_EMAIL } });
+  if (renamed.count > 0) console.log(`Demo user's email changed to ${DEMO_EMAIL}.`);
   if (process.argv.includes("--reset-demo")) await deleteDemoOrganization();
   else if (await hasOldDemo()) {
     console.log(

@@ -147,7 +147,7 @@ async function DashboardView({ searchParams }: { searchParams: PageProps<"/">["s
   ];
 
   // Against budget: the same period, but stopping at the end of last month when it runs
-  // into the current month, which isn't finished (as Ask ATLAS does).
+  // into the current month, which isn't finished (as Ask Augustan does).
   const bp = completedPeriod(from, to, today);
   const [budgetLines, budgetActual] = await Promise.all([
     budgetAmountsFor({ entityIds: scope.entityIds, from: bp.from, to: bp.to }),
@@ -224,7 +224,7 @@ async function DashboardView({ searchParams }: { searchParams: PageProps<"/">["s
       <form action={ask} className="flex max-w-xl gap-2">
         <input
           name="q"
-          aria-label="Ask ATLAS a question"
+          aria-label="Ask Augustan a question"
           placeholder="Ask a question, e.g. labor at Lakeside in July"
           className={`${inputClass} flex-1`}
           autoComplete="off"

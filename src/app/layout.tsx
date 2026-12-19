@@ -13,7 +13,7 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "ATLAS OS",
+  title: "Augustan OS",
   description: "Advanced Technology & Logistics Automation System",
 };
 
