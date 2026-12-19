@@ -116,7 +116,7 @@ Shared test code lives in `tests/support/`.)
 
 ## Status: what's built and what's missing
 
-_Checked 2026-12-19: 370 tests passing._
+_Checked 2026-12-19: 375 tests passing._
 
 ### 1. Dashboard: mostly built
 
@@ -350,6 +350,25 @@ PDFs come from our own small writer ([src/lib/pdf.ts](src/lib/pdf.ts)), no packa
     `docs/samples/bank-statement-sample.qfx`. **Payroll** (`/payroll`, sidebar under Business)
     is a placeholder listing what's still needed; staffing per shop is known (10–15 hourly staff:
     about half at minimum wage, the rest minimum + $2, one manager minimum + $8).
+17. ~~Any-POS file import~~ (pilot request 4, first half). Done: Import → **POS daily sales**
+    (replaces "Toast daily sales"; `?type=toast` still opens it) reads a CSV from any POS.
+    [pos-import.ts](src/modules/finance/pos-import.ts) (tests in `tests/pos-import.test.ts`):
+    `guessMapping` finds each field's column by name (Toast, Square's Transactions CSV, Clover,
+    generic), the preview shows the guesses under **Columns** and "Read again with these
+    columns" re-reads with the person's choices (`map_<field>` form values, `readMapping`).
+    Rows (one per day or one per payment) are added up per shop per day (`readPosFile`);
+    refunds and card fees count as money out with or without a minus; a day off by up to $1.00
+    goes to 6950 Cash over/short (created with an audit entry if missing, admins only), more is
+    left out with the reason. Entry per shop-day (`posDayLines`): card + other less fees to
+    1100, cash 1000, gift cards used/sold 2400, fees 6300, sales 4000 (net + service charges −
+    refunds), tax 2200, tips 2310. Refs `pos:<shop>:<date>`; the old `toast:` refs and monthly
+    summaries count as already in (and the monthly import checks both). POS files up to 3 MB.
+    The bank import's guess for Square and Clover payouts is 1100. Sample
+    `docs/samples/square-transactions-sample.csv`. **Next: Square live** (check Square's API
+    costs first; needs an app the owner registers), **then payroll**.
+18. **Payroll** decision (2026-12-19): **calculate only**: wages, hours, tips, withholding, pay
+    stubs, journal entries, and an export for tax deposits and filings. No direct deposit and
+    no automatic filing. All tax rates in **one file**, updated each year. Run tests after each step.
 
 ## Known out-of-date docs (fix when touching them)
 

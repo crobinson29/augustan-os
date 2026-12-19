@@ -4,14 +4,14 @@ import { PageHeader } from "@/components/page-header";
 import { db } from "@/lib/db";
 import { hasRole } from "@/lib/roles";
 import { requireMember } from "@/lib/session";
-import { BankImport, ToastImport, ToastMonthImport } from "./import-forms";
+import { BankImport, PosImport, ToastMonthImport } from "./import-forms";
 
 export default function ImportPage({ searchParams }: PageProps<"/transactions/import">) {
   return (
     <>
       <PageHeader
         title="Import"
-        description="Bring in bank statements and Toast sales instead of typing them. Importing the same file twice never records anything twice."
+        description="Bring in bank statements and sales from your POS (Toast, Square, Clover…) instead of typing them. Importing the same file twice never records anything twice."
       />
       <Suspense fallback={<p className="mt-6 text-sm text-zinc-500">Loading…</p>}>
         <ImportView searchParams={searchParams} />
@@ -28,7 +28,8 @@ async function ImportView({ searchParams }: { searchParams: PageProps<"/transact
   const params = await searchParams;
   const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?? "";
   const asked = one(params.type);
-  const type = asked === "toast" || asked === "toast-month" ? asked : "bank";
+  // "toast" was the old name of the POS daily tab; old links still open it.
+  const type = asked === "pos" || asked === "toast" ? "pos" : asked === "toast-month" ? asked : "bank";
 
   const entities = await db.entity.findMany({
     where: { organizationId: organization.id, archivedAt: null },
@@ -84,22 +85,22 @@ async function ImportView({ searchParams }: { searchParams: PageProps<"/transact
       ) : null}
       <nav aria-label="Kind of file" className="flex gap-2">
         {tab("bank", "Bank statement")}
-        {tab("toast", "Toast daily sales")}
+        {tab("pos", "POS daily sales")}
         {tab("toast-month", "Toast monthly summary")}
       </nav>
       <section className="rounded-lg border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-950">
         {type === "bank" ? (
           <BankImport {...common} startAccountId={one(params.account)} />
-        ) : type === "toast" ? (
-          <ToastImport {...common} />
+        ) : type === "pos" ? (
+          <PosImport {...common} />
         ) : (
           <ToastMonthImport {...common} />
         )}
       </section>
       <p className="text-xs text-zinc-500">
-        Sample files to try: <code>docs/samples/bank-statement-sample.csv</code>,{" "}
-        <code>docs/samples/toast-daily-sales-sample.csv</code> and{" "}
-        <code>docs/samples/toast-monthly-summary-sample.xlsx</code> in the project folder.
+        Sample files to try, in <code>docs/samples/</code> in the project folder: <code>bank-statement-sample.csv</code>{" "}
+        or <code>.qfx</code>, <code>toast-daily-sales-sample.csv</code>, <code>square-transactions-sample.csv</code> and{" "}
+        <code>toast-monthly-summary-sample.xlsx</code>.
       </p>
     </div>
   );

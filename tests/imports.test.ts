@@ -6,11 +6,8 @@ import {
   parseBankCsv,
   parseImportAmount,
   parseImportDate,
-  parseToastCsv,
   suggestCategory,
-  toastLines,
 } from "@/modules/finance/imports";
-import { checkBalanced } from "@/modules/finance/journal";
 
 describe("parseCsv", () => {
   test("handles quotes, commas inside quotes, doubled quotes and Windows line endings", () => {
@@ -91,40 +88,12 @@ describe("bank statements", () => {
   test("direction matters for some suggestions", () => {
     expect(suggestCategory("TOAST INC", 100n)).toBe("1100");
     expect(suggestCategory("TOAST INC SUBSCRIPTION", -100n)).toBeNull();
+    expect(suggestCategory("SQUARE INC DEPOSIT", 100n)).toBe("1100");
     expect(suggestCategory("BRAND ROYALTY NOV", -100n)).toBe("2500");
   });
 });
 
-describe("Toast daily sales", () => {
-  const header = "Business Date,Location,Net Sales,Tax,Tips,Credit/Debit,Cash,Gift Card";
-
-  test("reads days that add up and turns each into balanced lines", () => {
-    const csv = `${header}\n12/01/2026,S1 Downtown,1000.00,80.00,45.00,950.00,150.00,25.00`;
-    const result = parseToastCsv(csv, "USD");
-    if ("error" in result) throw new Error(result.error);
-    expect(result.problems).toEqual([]);
-    const [row] = result.rows;
-    expect(row).toMatchObject({ date: "2026-12-01", locationName: "S1 Downtown", netSales: 100000n });
-    const lines = toastLines(row);
-    expect(lines).toHaveLength(6);
-    expect(checkBalanced(lines.map((l) => ({ ...l, accountId: l.code, locationId: null })))).toBeNull();
-  });
-
-  test("leaves out days that don't add up, with the reason", () => {
-    const csv = `${header}\n12/01/2026,S1,1000.00,80.00,0,900.00,100.00,0`;
-    const result = parseToastCsv(csv, "USD");
-    if ("error" in result) throw new Error(result.error);
-    expect(result.rows).toHaveLength(0);
-    expect(result.problems[0]).toMatch(/payments \(1000.00\) don't match sales \+ tax \+ tips \(1080.00\)/);
-  });
-
-  test("tips and gift card columns are optional; required ones are named when missing", () => {
-    const ok = parseToastCsv("Date,Net Sales,Tax,Card,Cash\n2026-12-01,100,8,108,0", "USD");
-    expect("rows" in ok && ok.rows).toHaveLength(1);
-    const bad = parseToastCsv("Date,Net Sales\n2026-12-01,100", "USD");
-    expect(bad).toEqual({ error: expect.stringContaining("Tax, Card, Cash") });
-  });
-
+describe("matching shops", () => {
   test("matches locations by name or code", () => {
     const shops = [
       { name: "Downtown", code: "S1" },

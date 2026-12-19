@@ -2,14 +2,21 @@
 
 Made-up files for trying the import page (Transactions → Import) with the demo company.
 
-- `toast-daily-sales-sample.csv`: Dec 1–7, 2026 for the four demo shops. One row per shop per
+- `toast-daily-sales-sample.csv` (tab **POS daily sales**): Dec 1–7, 2026 for the four demo shops. One row per shop per
   day; every row adds up (card + cash + gift cards = net sales + tax + tips).
 - `bank-statement-sample.csv`: Dec 1–10, 2026 for the operating bank account: Toast card
   payouts, rent, supplies, payroll, utilities, a cash deposit and fees. The last line
   ("FREEZER PRO REFRIGERATION") has no suggested category on purpose, to show choosing one.
 
-The Toast file's columns are a best guess at Toast's daily sales export. Once we have a real
-export from a shop, the importer will be adjusted to read it exactly.
+- `square-transactions-sample.csv` (tab **POS daily sales**): a made-up Square
+  "Transactions CSV" (Square Dashboard → Transactions → Export → Transactions CSV), with all of
+  Square's columns, one row per payment: 25 payments at Downtown and Lakeside on Dec 8–9, 2026,
+  with a discount, a gift card sold, a partial refund, a full refund and Square's card fees.
+  They add up to 4 shop-days. Real shops have hundreds of payments a day; that works the same.
+
+The POS daily sales tab guesses each column by its name and shows the guesses under
+**Columns**, so a file from another POS (Clover, or anything with a date, net sales, tax and
+payments) can be read by choosing its columns there.
 - `toast-monthly-summary-sample.xlsx`: a made-up Toast "Sales Summary" for the demo's Riverside
   shop, December 2026, laid out like a real Toast export (sheets "All data", "Revenue summary",
   "Net sales summary", "Payments summary", "Unpaid orders summary"…), for the **Toast monthly

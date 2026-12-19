@@ -6,12 +6,13 @@ import { Field, FormError, inputClass } from "@/components/form";
 import type { AccountType } from "@/generated/prisma/enums";
 import { formatMoney, money } from "@/lib/money";
 import { accountTypeLabels } from "@/modules/finance/accounts";
+import { posFields } from "@/modules/finance/pos-import";
 import {
   commitBankImport,
-  commitToastImport,
+  commitPosImport,
   commitToastMonthImport,
   previewBankImport,
-  previewToastImport,
+  previewPosImport,
   previewToastMonthImport,
   type ImportState,
 } from "./actions";
@@ -31,9 +32,9 @@ export function BankImport(props: Common & { startAccountId?: string }) {
   return <BankImportSteps key={round} {...props} onRestart={() => setRound((n) => n + 1)} />;
 }
 
-export function ToastImport(props: Common) {
+export function PosImport(props: Common) {
   const [round, setRound] = useState(0);
-  return <ToastImportSteps key={round} {...props} onRestart={() => setRound((n) => n + 1)} />;
+  return <PosImportSteps key={round} {...props} onRestart={() => setRound((n) => n + 1)} />;
 }
 
 function BankImportSteps({
@@ -181,27 +182,40 @@ function BankImportSteps({
   );
 }
 
-function ToastImportSteps({ entityId, currency, locations, onRestart }: Common & { onRestart: () => void }) {
-  const [preview, previewAction, previewing] = useActionState<ImportState, FormData>(previewToastImport, {});
-  const [result, commitAction, committing] = useActionState<ImportState, FormData>(commitToastImport, {});
+function PosImportSteps({ entityId, currency, locations, onRestart }: Common & { onRestart: () => void }) {
+  const [preview, previewAction, previewing] = useActionState<ImportState, FormData>(previewPosImport, {});
+  const [result, commitAction, committing] = useActionState<ImportState, FormData>(commitPosImport, {});
   const [locationId, setLocationId] = useState("");
   const fmt = (cents: string) => formatMoney(money(BigInt(cents), currency));
 
   if (result.done) return <Done message={result.done} entityId={entityId} onRestart={onRestart} />;
 
-  const rows = preview.toastRows;
+  const rows = preview.posDays;
+  const read = Boolean(preview.posHeaders);
   const fresh = rows?.filter((r) => !r.alreadyImported) ?? [];
-  const totalSales = fresh.reduce((t, r) => t + BigInt(r.netSales), 0n);
+  const totalSales = fresh.reduce((t, r) => t + BigInt(r.sales), 0n);
+  const showFees = rows?.some((r) => r.fees !== "0") ?? false;
+  const showGiftSold = rows?.some((r) => r.giftCardSales !== "0") ?? false;
+  const showOverShort = rows?.some((r) => r.overShort !== "0") ?? false;
+  const mapping = preview.posMapping;
+  const keep = (
+    <>
+      <input type="hidden" name="entityId" value={entityId} />
+      <input type="hidden" name="locationId" value={locationId} />
+      <input type="hidden" name="csv" value={preview.csv ?? ""} />
+      <input type="hidden" name="fileName" value={preview.fileName ?? ""} />
+    </>
+  );
   return (
     <div className="flex flex-col gap-4">
       <form action={previewAction} className="grid gap-4 sm:grid-cols-3">
         <input type="hidden" name="entityId" value={entityId} />
-        <Field label="Shop" hint="Used when the file has no Location column.">
+        <Field label="Shop" hint="Used when the file has no shop (Location) column, or its names don't match.">
           <select
             name="locationId"
             value={locationId}
             onChange={(e) => setLocationId(e.target.value)}
-            disabled={Boolean(rows)}
+            disabled={read}
             className={inputClass}
           >
             <option value="">From the file</option>
@@ -212,38 +226,81 @@ function ToastImportSteps({ entityId, currency, locations, onRestart }: Common &
             ))}
           </select>
         </Field>
-        {rows ? null : (
+        {read ? null : (
           <div className="sm:col-span-2">
             <Field
-              label="CSV file"
-              hint="One row per day: Date, Net sales, Tax, Tips, Card, Cash, and optionally Gift card and Location."
+              label="Sales file (CSV)"
+              hint="From any POS: Toast, Square (Transactions CSV), Clover or another. One row per day or one row per payment; Augustan adds them up per shop per day."
             >
-              <input name="file" type="file" accept=".csv,text/csv" required className={`${inputClass} py-1.5`} />
+              <input name="file" type="file" accept=".csv,.txt,text/csv" required className={`${inputClass} py-1.5`} />
             </Field>
           </div>
         )}
-        {rows ? null : (
+        {read ? null : (
           <div className="sm:col-span-3">
             <button type="submit" disabled={previewing} className={buttonClass}>
               {previewing ? "Reading…" : "Preview"}
             </button>
           </div>
         )}
-        <div className="sm:col-span-3">
-          <FormError message={preview.error} />
-        </div>
+        {read ? null : (
+          <div className="sm:col-span-3">
+            <FormError message={preview.error} />
+          </div>
+        )}
       </form>
+
+      {read && mapping && preview.posHeaders ? (
+        <details open={Boolean(preview.error)} className="rounded-lg border border-zinc-200 p-3 text-sm dark:border-zinc-800">
+          <summary className="cursor-pointer font-medium">
+            Columns{preview.posDetected ? `: looks like a ${preview.posDetected} file` : ""}. Check or change which column is
+            which.
+          </summary>
+          <form action={previewAction} key={JSON.stringify(mapping)} className="mt-3 flex flex-col gap-3">
+            {keep}
+            <div className="grid gap-3 sm:grid-cols-3 lg:grid-cols-4">
+              {posFields.map((f) => (
+                <label key={f.key} className="text-sm">
+                  <span className="font-medium">
+                    {f.label}
+                    {"required" in f && f.required ? " *" : ""}
+                  </span>
+                  <select name={`map_${f.key}`} defaultValue={String(mapping[f.key])} className={inputClass}>
+                    <option value="-1">Not in this file</option>
+                    {preview.posHeaders!.map((h, i) => (
+                      <option key={i} value={i}>
+                        {h || `Column ${i + 1}`}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              ))}
+            </div>
+            <p className="text-xs text-zinc-500">
+              * needed, plus card or cash payments. Refunds and card fees count as money out whether the file writes them
+              with a minus or not.
+            </p>
+            <div>
+              <button type="submit" disabled={previewing} className={secondaryClass}>
+                {previewing ? "Reading…" : "Read again with these columns"}
+              </button>
+            </div>
+          </form>
+        </details>
+      ) : null}
+      {read ? <FormError message={preview.error} /> : null}
       <Problems problems={preview.problems} />
 
-      {rows ? (
+      {rows && rows.length > 0 && mapping ? (
         <form action={commitAction} className="flex flex-col gap-3">
-          <input type="hidden" name="entityId" value={entityId} />
-          <input type="hidden" name="locationId" value={locationId} />
-          <input type="hidden" name="csv" value={preview.csv} />
-          <input type="hidden" name="fileName" value={preview.fileName} />
+          {keep}
+          {posFields.map((f) => (
+            <input key={f.key} type="hidden" name={`map_${f.key}`} value={String(mapping[f.key])} />
+          ))}
           <p className="text-sm text-zinc-600 dark:text-zinc-400">
-            <strong>{preview.fileName}</strong>: {rows.length} days, {fresh.length} new, net sales{" "}
-            {fmt(totalSales.toString())}. Each day becomes one entry: card and cash in, sales, sales tax and tips owed.
+            <strong>{preview.fileName}</strong>: {rows.length} shop-days, {fresh.length} new, sales{" "}
+            {fmt(totalSales.toString())}. Each shop&apos;s day becomes one entry: card and cash in, sales, sales tax and
+            tips owed{showFees ? ", and the card fees the POS kept back" : ""}.
           </p>
           <FormError message={result.error} />
           <div className="overflow-x-auto rounded-lg border border-zinc-200 dark:border-zinc-800">
@@ -252,12 +309,15 @@ function ToastImportSteps({ entityId, currency, locations, onRestart }: Common &
                 <tr>
                   <th className="px-3 py-2 font-medium">Date</th>
                   <th className="py-2 pr-3 font-medium">Shop</th>
-                  <th className="py-2 pr-3 text-right font-medium">Net sales</th>
+                  <th className="py-2 pr-3 text-right font-medium">Sales</th>
                   <th className="py-2 pr-3 text-right font-medium">Tax</th>
                   <th className="py-2 pr-3 text-right font-medium">Tips</th>
+                  {showGiftSold ? <th className="py-2 pr-3 text-right font-medium">Gift cards sold</th> : null}
                   <th className="py-2 pr-3 text-right font-medium">Card</th>
                   <th className="py-2 pr-3 text-right font-medium">Cash</th>
-                  <th className="py-2 pr-3 text-right font-medium">Gift cards</th>
+                  <th className="py-2 pr-3 text-right font-medium">Gift cards used</th>
+                  {showFees ? <th className="py-2 pr-3 text-right font-medium">Card fees</th> : null}
+                  {showOverShort ? <th className="py-2 pr-3 text-right font-medium">Over/short</th> : null}
                 </tr>
               </thead>
               <tbody>
@@ -269,9 +329,20 @@ function ToastImportSteps({ entityId, currency, locations, onRestart }: Common &
                     <td className="px-3 py-1.5 whitespace-nowrap">
                       {r.date}
                       {r.alreadyImported ? <span className="block text-xs">already imported</span> : null}
+                      {r.rows > 1 ? <span className="block text-xs text-zinc-500">{r.rows} rows</span> : null}
                     </td>
                     <td className="py-1.5 pr-3 font-sans">{r.locationName}</td>
-                    {[r.netSales, r.tax, r.tips, r.card, r.cash, r.giftRedeemed].map((v, j) => (
+                    {[
+                      r.sales,
+                      r.tax,
+                      r.tips,
+                      ...(showGiftSold ? [r.giftCardSales] : []),
+                      r.card,
+                      r.cash,
+                      r.giftRedeemed,
+                      ...(showFees ? [r.fees] : []),
+                      ...(showOverShort ? [r.overShort] : []),
+                    ].map((v, j) => (
                       <td key={j} className="py-1.5 pr-3 text-right whitespace-nowrap">
                         {fmt(v)}
                       </td>
@@ -283,13 +354,19 @@ function ToastImportSteps({ entityId, currency, locations, onRestart }: Common &
           </div>
           <div className="flex gap-3">
             <button type="submit" disabled={committing || fresh.length === 0} className={buttonClass}>
-              {committing ? "Importing…" : `Import ${fresh.length} days`}
+              {committing ? "Importing…" : `Import ${fresh.length} shop-${fresh.length === 1 ? "day" : "days"}`}
             </button>
             <button type="button" onClick={onRestart} className={secondaryClass}>
               Start over
             </button>
           </div>
         </form>
+      ) : read ? (
+        <div>
+          <button type="button" onClick={onRestart} className={secondaryClass}>
+            Start over
+          </button>
+        </div>
       ) : null}
     </div>
   );

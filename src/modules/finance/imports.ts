@@ -1,5 +1,5 @@
 /**
- * Reading bank statements and Toast sales exports into rows Augustan can record.
+ * Reading bank statements into rows Augustan can record (POS sales files: pos-import.ts).
  * Pure functions (no database), tested in tests/imports.test.ts.
  */
 import { findColumn, parseCsv } from "@/lib/csv";
@@ -243,7 +243,7 @@ export function parseBankFile(
  * the guess and can change it before anything is recorded.
  */
 const rules: { pattern: RegExp; code: string; when?: "in" | "out" }[] = [
-  { pattern: /\btoast\b/i, code: "1100", when: "in" }, // card payouts clear "deposits in transit"
+  { pattern: /\btoast\b|\bsquare\b|\bclover\b/i, code: "1100", when: "in" }, // POS payouts clear "deposits in transit"
   { pattern: /cash deposit|branch deposit|atm deposit/i, code: "1000", when: "in" },
   { pattern: /sysco|us ?foods|gordon food|restaurant depot|dairy/i, code: "5000" },
   { pattern: /webstaurant|packaging|paper goods|cups/i, code: "5100" },
@@ -264,117 +264,6 @@ export function suggestCategory(description: string, amount: bigint): string | n
   const direction = amount > 0n ? "in" : "out";
   const rule = rules.find((r) => r.pattern.test(description) && (!r.when || r.when === direction));
   return rule?.code ?? null;
-}
-
-// ─── Toast daily sales ──────────────────────────────────────────────────────
-
-/**
- * Account codes a Toast day is recorded to (food & beverage franchise chart).
- * Debits: where the money is. Credits: what it's for.
- */
-export const toastAccounts = {
-  card: "1100", // Card deposits in transit (Toast pays out to the bank a day or two later)
-  cash: "1000", // Cash on hand
-  giftRedeemed: "2400", // Gift cards outstanding (a redemption uses up what was owed)
-  netSales: "4000", // Food & beverage sales
-  tax: "2200", // Sales tax payable
-  tips: "2310", // Tips payable
-} as const;
-
-export type ToastRow = {
-  line: number;
-  date: string;
-  /** The Location column's text, if the file has one (matched to a shop later). */
-  locationName: string | null;
-  netSales: bigint;
-  tax: bigint;
-  tips: bigint;
-  card: bigint;
-  cash: bigint;
-  giftRedeemed: bigint;
-};
-
-/**
- * Reads a daily sales file: one row per day (and per shop, if there is a Location column).
- * Columns are found by name. Every row must add up: card + cash + gift cards redeemed =
- * net sales + tax + tips, or it is listed as a problem and left out.
- */
-export function parseToastCsv(text: string, currency: string): ParseResult<ToastRow> {
-  const table = readTable(text);
-  if (typeof table === "string") return { error: table };
-  const { headers, body } = table;
-  const col = {
-    date: findColumn(headers, ["date", "business date", "day", "order date"]),
-    location: findColumn(headers, ["location", "location name", "restaurant", "store"]),
-    netSales: findColumn(headers, ["net sales", "net amount", "net sales amount"]),
-    tax: findColumn(headers, ["tax", "tax amount", "sales tax", "taxes"]),
-    tips: findColumn(headers, ["tips", "tip", "tip amount", "tips collected"]),
-    card: findColumn(headers, ["card", "credit/debit", "credit debit", "credit card", "card payments", "credit"]),
-    cash: findColumn(headers, ["cash", "cash payments", "cash amount"]),
-    gift: findColumn(headers, ["gift card", "gift cards", "gift card redemptions", "gift card payments"]),
-  };
-  const missing = (["date", "netSales", "tax", "card", "cash"] as const).filter((k) => col[k] < 0);
-  if (missing.length > 0) {
-    const names = { date: "Date", netSales: "Net sales", tax: "Tax", card: "Card", cash: "Cash" };
-    return {
-      error:
-        `Couldn't find these columns: ${missing.map((k) => names[k]).join(", ")}. ` +
-        `This file has: ${headers.join(", ")}.`,
-    };
-  }
-
-  const rows: ToastRow[] = [];
-  const problems: string[] = [];
-  body.forEach((cells, i) => {
-    const line = i + 2;
-    const date = parseImportDate(cells[col.date] ?? "");
-    if (!date) return problems.push(`Row ${line}: couldn't read the date "${cells[col.date] ?? ""}".`);
-    const read = (index: number) => (index < 0 ? 0n : parseImportAmount(cells[index] ?? "", currency));
-    const values = {
-      netSales: read(col.netSales),
-      tax: read(col.tax),
-      tips: read(col.tips),
-      card: read(col.card),
-      cash: read(col.cash),
-      giftRedeemed: read(col.gift),
-    };
-    if (Object.values(values).some((v) => v === null)) {
-      return problems.push(`Row ${line}: one of the amounts couldn't be read.`);
-    }
-    const v = values as Record<keyof typeof values, bigint>;
-    if (Object.values(v).some((x) => x < 0n)) {
-      return problems.push(`Row ${line}: negative amounts (refunds) aren't supported yet.`);
-    }
-    const paid = v.card + v.cash + v.giftRedeemed;
-    const owed = v.netSales + v.tax + v.tips;
-    if (paid === 0n && owed === 0n) return problems.push(`Row ${line}: no sales that day, left out.`);
-    if (paid !== owed) {
-      const fmt = (n: bigint) => (Number(n) / 100).toFixed(2);
-      return problems.push(
-        `Row ${line} (${date}): payments (${fmt(paid)}) don't match sales + tax + tips (${fmt(owed)}).`,
-      );
-    }
-    rows.push({
-      line,
-      date,
-      locationName: col.location >= 0 ? (cells[col.location] ?? "").trim() || null : null,
-      ...v,
-    });
-  });
-  return { rows, problems };
-}
-
-/** The journal lines (by account code) for one Toast day. Always balanced. */
-export function toastLines(row: ToastRow): { code: string; debit: bigint; credit: bigint }[] {
-  const lines = [
-    { code: toastAccounts.card, debit: row.card, credit: 0n },
-    { code: toastAccounts.cash, debit: row.cash, credit: 0n },
-    { code: toastAccounts.giftRedeemed, debit: row.giftRedeemed, credit: 0n },
-    { code: toastAccounts.netSales, debit: 0n, credit: row.netSales },
-    { code: toastAccounts.tax, debit: 0n, credit: row.tax },
-    { code: toastAccounts.tips, debit: 0n, credit: row.tips },
-  ];
-  return lines.filter((l) => l.debit > 0n || l.credit > 0n);
 }
 
 /** Matches a file's location text to a shop by name or code (case ignored). */
