@@ -205,6 +205,14 @@ describe("settings", () => {
     });
   });
 
+  it("reads the federal deposit schedule, monthly when not given", () => {
+    const monthly = readPayrollSettings(text, rates);
+    expect("values" in monthly && monthly.values.depositSchedule).toBe("MONTHLY");
+    const semi = readPayrollSettings({ ...text, depositSchedule: "SEMIWEEKLY" }, rates);
+    expect("values" in semi && semi.values.depositSchedule).toBe("SEMIWEEKLY");
+    expect("error" in readPayrollSettings({ ...text, depositSchedule: "DAILY" }, rates)).toBe(true);
+  });
+
   it("refuses half an unemployment setting, bad EINs and unknown states", () => {
     expect("error" in readPayrollSettings({ ...text, stateUnemploymentWageBase: "" }, rates)).toBe(true);
     expect("error" in readPayrollSettings({ ...text, federalEin: "12-345" }, rates)).toBe(true);

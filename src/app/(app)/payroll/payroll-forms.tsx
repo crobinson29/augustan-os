@@ -344,6 +344,17 @@ export function SettingsForm({ entityId, initial, states }: { entityId: string; 
         </label>
       </fieldset>
       <div className="grid gap-3 sm:grid-cols-2">
+        <Field label="Federal tax deposits" hint="The IRS says which each year (Notice 931). New employers deposit monthly.">
+          <Select
+            name="depositSchedule"
+            value={t("depositSchedule") || "MONTHLY"}
+            options={[
+              { value: "MONTHLY", label: "Monthly (by the 15th of the next month)" },
+              { value: "SEMIWEEKLY", label: "Semiweekly (Wednesday or Friday after payday)" },
+            ]}
+          />
+        </Field>
+        <div className="hidden sm:block" />
         <Field label="State unemployment rate (%)" hint="From the state's yearly rate notice.">
           <input name="stateUnemploymentRate" inputMode="decimal" defaultValue={t("stateUnemploymentRate")} className={inputClass} placeholder="e.g. 1.2" />
         </Field>

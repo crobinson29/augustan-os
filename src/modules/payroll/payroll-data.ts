@@ -23,6 +23,7 @@ export async function loadPayrollSettings(entityId: string): Promise<PayrollSett
     workState: isStateCode(row.workState, rates) ? row.workState : "MS",
     payFrequency: row.payFrequency,
     cardTipPayout: row.cardTipPayout,
+    depositSchedule: row.depositSchedule,
     stateUnemploymentRateBps: row.stateUnemploymentRateBps,
     stateUnemploymentWageBase: row.stateUnemploymentWageBase,
     federalEin: row.federalEin,

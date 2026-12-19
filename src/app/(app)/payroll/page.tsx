@@ -101,6 +101,9 @@ async function PayrollView({ searchParams }: { searchParams: PageProps<"/payroll
           <Link href={`/payroll/settings${entities.length > 1 ? `?entity=${entity.id}` : ""}`} className="text-accent hover:underline">
             Change settings
           </Link>
+          <Link href={`/payroll/taxes${entities.length > 1 ? `?entity=${entity.id}` : ""}`} className="text-accent hover:underline">
+            Payroll taxes
+          </Link>
           <Link
             href={`/payroll/runs${entities.length > 1 ? `?entity=${entity.id}` : ""}`}
             className="rounded-lg bg-accent px-3 py-1.5 font-medium text-white hover:bg-accent/90"
@@ -202,8 +205,9 @@ async function PayrollView({ searchParams }: { searchParams: PageProps<"/payroll
       </section>
 
       <p className="text-sm text-muted">
-        Pay runs turn each period&apos;s hours and tips into paychecks. Still to come: pay stubs, the journal entry and the tax export. Payroll
-        calculates; paying people and filing stay with your payroll service for now.
+        Pay runs turn each period&apos;s hours and tips into paychecks, pay stubs and an entry in the books; Payroll taxes works out
+        the deposits, Form 941, Form 940, state figures and W-2s. Payroll calculates; paying people and filing stay with your payroll
+        service for now.
       </p>
     </div>
   );

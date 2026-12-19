@@ -232,6 +232,7 @@ export async function savePayrollSettings(_prev: PayrollFormState, form: FormDat
     workState: text(form, "workState"),
     payFrequency: text(form, "payFrequency"),
     cardTipPayout: text(form, "cardTipPayout"),
+    depositSchedule: text(form, "depositSchedule"),
     stateUnemploymentRate: text(form, "stateUnemploymentRate"),
     stateUnemploymentWageBase: text(form, "stateUnemploymentWageBase"),
     federalEin: text(form, "federalEin"),

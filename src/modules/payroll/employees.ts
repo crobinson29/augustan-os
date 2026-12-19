@@ -370,10 +370,14 @@ export function belowMinimum<T extends { hourlyRate: bigint; terminatedOn: strin
 
 // ─── Payroll settings ───────────────────────────────────────────────────────
 
+/** How often federal payroll taxes are deposited (the IRS sets it for each employer). */
+export type DepositSchedule = "MONTHLY" | "SEMIWEEKLY";
+
 export type PayrollSettingsValues = {
   workState: StateCode;
   payFrequency: PayFrequency;
   cardTipPayout: CardTipPayout;
+  depositSchedule: DepositSchedule;
   stateUnemploymentRateBps: number | null;
   stateUnemploymentWageBase: bigint | null;
   federalEin: string | null;
@@ -387,6 +391,7 @@ export const defaultPayrollSettings = (state: StateCode = "MS"): PayrollSettings
   workState: state,
   payFrequency: "BIWEEKLY",
   cardTipPayout: "PAYCHECK",
+  depositSchedule: "MONTHLY",
   stateUnemploymentRateBps: null,
   stateUnemploymentWageBase: null,
   federalEin: null,
@@ -409,6 +414,7 @@ export function readPayrollSettings(
     workState: string;
     payFrequency: string;
     cardTipPayout: string;
+    depositSchedule?: string;
     stateUnemploymentRate: string;
     stateUnemploymentWageBase: string;
     federalEin: string;
@@ -424,6 +430,8 @@ export function readPayrollSettings(
   if (!payFrequency) return { error: "Choose how often people are paid." };
   const cardTipPayout = (["PAYCHECK", "CASH_DEPOSIT"] as const).find((p) => p === text.cardTipPayout);
   if (!cardTipPayout) return { error: "Choose how card tips are paid." };
+  const depositSchedule = (["MONTHLY", "SEMIWEEKLY"] as const).find((p) => p === (text.depositSchedule || "MONTHLY"));
+  if (!depositSchedule) return { error: "Choose how often federal payroll taxes are deposited." };
   const rate = parsePercentBps(text.stateUnemploymentRate);
   if (rate === "bad") return { error: "Type the state unemployment rate as a percent, e.g. 2.7." };
   const baseText = text.stateUnemploymentWageBase.trim();
@@ -438,6 +446,7 @@ export function readPayrollSettings(
       workState,
       payFrequency,
       cardTipPayout,
+      depositSchedule,
       stateUnemploymentRateBps: rate,
       stateUnemploymentWageBase: base,
       federalEin: ein ? `${ein.replace("-", "").slice(0, 2)}-${ein.replace("-", "").slice(2)}` : null,

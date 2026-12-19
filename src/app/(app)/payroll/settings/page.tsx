@@ -45,6 +45,7 @@ async function SettingsView({ searchParams }: { searchParams: PageProps<"/payrol
             workState: settings.workState,
             payFrequency: settings.payFrequency,
             cardTipPayout: settings.cardTipPayout,
+            depositSchedule: settings.depositSchedule,
             stateUnemploymentRate: bps === null ? "" : `${Math.floor(bps / 100)}.${String(bps % 100).padStart(2, "0")}`,
             stateUnemploymentWageBase: amountText(settings.stateUnemploymentWageBase),
             federalEin: settings.federalEin ?? "",

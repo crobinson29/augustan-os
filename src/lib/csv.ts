@@ -49,3 +49,18 @@ export function findColumn(headers: readonly string[], names: readonly string[])
   const wanted = names.map(norm);
   return headers.findIndex((h) => wanted.includes(norm(h)));
 }
+
+/**
+ * Writes rows as CSV text (Windows line endings, which Excel expects). Cells with commas,
+ * quotes or line breaks are quoted. Text that starts like a formula (=, +, -, @) gets a
+ * leading apostrophe so a spreadsheet shows it instead of running it; plain numbers such
+ * as "-12.50" are left alone.
+ */
+export function toCsv(rows: readonly (readonly (string | number | bigint | null | undefined)[])[]): string {
+  const cell = (v: string | number | bigint | null | undefined) => {
+    let s = v === null || v === undefined ? "" : String(v);
+    if (/^[=+\-@\t\r]/.test(s) && !/^-?\d+(\.\d+)?$/.test(s)) s = `'${s}`;
+    return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  };
+  return rows.map((r) => r.map(cell).join(",")).join("\r\n") + "\r\n";
+}

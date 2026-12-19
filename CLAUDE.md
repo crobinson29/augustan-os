@@ -116,7 +116,7 @@ Shared test code lives in `tests/support/`.)
 
 ## Status: what's built and what's missing
 
-_Checked 2026-12-19: 446 tests passing._
+_Checked 2026-12-19: 467 tests passing._
 
 ### 1. Dashboard: mostly built
 
@@ -443,8 +443,25 @@ PDFs come from our own small writer ([src/lib/pdf.ts](src/lib/pdf.ts)), no packa
     `uncollectedSocialSecurity` / `uncollectedMedicare` (stored on the line, for W-2 box 12 A/B) and
     `incomeTaxNotWithheld`, with a warning. Demo runs (`demoPayRuns`): Nov 29–Dec 12 approved and in
     the books, Dec 13–26 draft; they start after demo-data.ts's payroll (ends Nov 30), so nothing is
-    counted twice. **Step 6 next**: tax export (deposits, 941, state withholding, unemployment, W-2
-    data). **2027 rates must be added before January pay runs.**
+    counted twice.
+    **Step 6 done**: **Payroll taxes** (`/payroll/taxes`, linked from Payroll; year and quarter
+    pills) from **approved** runs by **pay date** (drafts in the quarter are listed, not counted).
+    Pure logic in [tax-export.ts](src/modules/payroll/tax-export.ts) (tests in `tests/tax-export.test.ts`):
+    `taxChecks` re-works the yearly limits from the checks in pay-date order (wages count toward the
+    Social Security limit before tips), `federalDeposits`, `form941` (lines 1–12 and 16; line 7
+    fractions of cents, line 9 the uncollected Social Security/Medicare), `employeesOnThe12th`,
+    `form940` (quarters cut from the running total so they add up; deposit once over $500),
+    `stateQuarters`, `w2s` / `w3` (boxes 1–7, 12 A/B, 15–17). Due dates in
+    [tax-dates.ts](src/modules/payroll/tax-dates.ts): DC legal holidays, monthly (15th) or semiweekly
+    (3 business days after the Wed–Fri / Sat–Tue period), $100,000 next-day rule, 941 end of the
+    month after the quarter, 940 and W-2s Jan 31. New setting `PayrollSettings.depositSchedule`
+    (MONTHLY default / SEMIWEEKLY; migration `deposit_schedule`). Five CSV downloads
+    ([tax-files.ts](src/modules/payroll/tax-files.ts), route `/payroll/taxes/export?entity=&year=&quarter=&file=deposits|941|940|state|w2`,
+    admins and owners, each download audited as action "export"); `toCsv` in src/lib/csv.ts quotes
+    cells and defuses formulas. Not done: SSNs (W-2 file says to add them), lines 8/11 and 13+ (sick
+    pay, credits, deposits made), FUTA credit reduction, local taxes, allocated tips (box 8), state
+    return forms (only totals). The demo has pay runs only in December, so Q1–Q3 2026 are empty.
+    **Payroll's 6 steps are done.** **2027 rates must be added before January pay runs.**
 
 ## Known out-of-date docs (fix when touching them)
 

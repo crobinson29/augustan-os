@@ -659,6 +659,13 @@ enum PayChangeKind {
 }
 
 /// One company's payroll choices. A company without a row uses the defaults below.
+/// How often federal payroll taxes are deposited (the IRS tells each employer every year;
+/// new employers are monthly).
+enum DepositSchedule {
+  MONTHLY
+  SEMIWEEKLY
+}
+
 model PayrollSettings {
   id                        String        @id @default(uuid(7)) @db.Uuid
   entityId                  String        @unique @map("entity_id") @db.Uuid
@@ -666,6 +673,7 @@ model PayrollSettings {
   workState                 String        @default("MS") @map("work_state") @db.Char(2)
   payFrequency              PayFrequency  @default(BIWEEKLY) @map("pay_frequency")
   cardTipPayout             CardTipPayout @default(PAYCHECK) @map("card_tip_payout")
+  depositSchedule           DepositSchedule @default(MONTHLY) @map("deposit_schedule")
   /// The employer's own state unemployment rate (basis points) and wage base (cents),
   /// from the state's yearly notice. Empty = not set yet.
   stateUnemploymentRateBps  Int?          @map("state_unemployment_rate_bps")
