@@ -7,6 +7,7 @@ import { db } from "@/lib/db";
 import { formatMoney, money } from "@/lib/money";
 import { hasRole } from "@/lib/roles";
 import { requireMember } from "@/lib/session";
+import { whyNotEditable } from "@/modules/finance/corrections";
 import { formatEntryNumber, toDateInput, totals } from "@/modules/finance/journal";
 import { EntryForm } from "./entry-form";
 
@@ -36,6 +37,8 @@ async function TransactionsView({
   const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?? "";
   const q = one(params.q).trim().slice(0, 100);
   const locationFilter = one(params.location);
+  // Edits are kept as corrections; the replaced versions are hidden unless asked for.
+  const showHistory = one(params.history) === "1";
 
   const entities = await db.entity.findMany({
     where: { organizationId: organization.id, archivedAt: null },
@@ -60,6 +63,9 @@ async function TransactionsView({
     entityId: entity.id,
     ...(q ? { memo: { contains: q, mode: "insensitive" } } : {}),
     ...(location ? { lines: { some: { locationId: location.id } } } : {}),
+    ...(showHistory
+      ? {}
+      : { correctedBy: { is: null }, NOT: { reverses: { correctedBy: { isNot: null } } } }),
   };
   const [entries, count] = await Promise.all([
     db.journalEntry.findMany({
@@ -75,6 +81,8 @@ async function TransactionsView({
           },
         },
         reversedBy: { select: { id: true } },
+        correctedBy: { select: { id: true } },
+        reverses: { select: { correctedBy: { select: { id: true } } } },
       },
     }),
     db.journalEntry.count({ where }),
@@ -154,6 +162,13 @@ async function TransactionsView({
               Clear
             </Link>
           ) : null}
+          <Link
+            href={`/transactions?${new URLSearchParams({ entity: entity.id, ...(q ? { q } : {}), ...(location ? { location: location.id } : {}), ...(showHistory ? {} : { history: "1" }) })}`}
+            className="py-2 text-sm text-accent hover:underline"
+            title="Edits are recorded as corrections: the old version is cancelled and the new one saved"
+          >
+            {showHistory ? "Hide edit history" : "Show edit history"}
+          </Link>
           <p className="ml-auto py-2 text-xs text-zinc-500">
             {count === 0
               ? "No transactions"
@@ -174,6 +189,11 @@ async function TransactionsView({
                 <th className="hidden py-2 pr-4 font-medium md:table-cell">Accounts</th>
                 <th className="hidden py-2 pr-4 font-medium lg:table-cell">Location</th>
                 <th className="py-2 pr-4 text-right font-medium">Amount</th>
+                {canRecord ? (
+                  <th className="py-2 pr-4">
+                    <span className="sr-only">Edit</span>
+                  </th>
+                ) : null}
               </tr>
             </thead>
             <tbody>
@@ -191,8 +211,9 @@ async function TransactionsView({
                       <Link href={`/transactions/${e.id}`} className="underline-offset-2 hover:underline">
                         {e.memo}
                       </Link>
-                      {e.kind === "REVERSAL" ? <Badge>reversal</Badge> : null}
-                      {e.reversedBy ? <Badge>reversed</Badge> : null}
+                      {e.correctsId ? <Badge>edited</Badge> : null}
+                      {e.kind === "REVERSAL" ? <Badge>{e.reverses?.correctedBy ? "cancelled by an edit" : "reversal"}</Badge> : null}
+                      {e.correctedBy ? <Badge>old version</Badge> : e.reversedBy ? <Badge>reversed</Badge> : null}
                     </td>
                     <td className="hidden py-2 pr-4 text-xs text-zinc-600 md:table-cell dark:text-zinc-400">
                       {debits.map((l) => l.account.name).join(", ")}
@@ -205,6 +226,15 @@ async function TransactionsView({
                     <td className="py-2 pr-4 text-right whitespace-nowrap tabular-nums">
                       {fmt(totals(e.lines).debit)}
                     </td>
+                    {canRecord ? (
+                      <td className="py-2 pr-4 text-right text-xs">
+                        {whyNotEditable({ kind: e.kind, reversed: e.reversedBy !== null, corrected: e.correctedBy !== null }) === null ? (
+                          <Link href={`/transactions/${e.id}/edit`} className="text-accent hover:underline" aria-label={`Edit ${formatEntryNumber(e.number)}`}>
+                            Edit
+                          </Link>
+                        ) : null}
+                      </td>
+                    ) : null}
                   </tr>
                 );
               })}

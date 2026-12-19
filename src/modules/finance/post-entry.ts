@@ -6,6 +6,7 @@
 import type { Prisma } from "@/generated/prisma/client";
 import type { EntryKind, EntrySource } from "@/generated/prisma/enums";
 import { recordAudit } from "@/lib/audit";
+import { sameEntry, whyNotEditable } from "./corrections";
 import { checkBalanced, formatEntryNumber, reverseLines, type LineDraft } from "./journal";
 import { openingLines, RETAINED_EARNINGS_CODE, type OpeningBalance } from "./opening-balances";
 import { closingLines, isInClosedPeriod, yearEndDate } from "./year-end";
@@ -27,6 +28,8 @@ export type PostEntryInput = {
   lines: readonly LineDraft[];
   actorId: string | null;
   reversesId?: string;
+  /** Set on the new version of an edited entry: the entry it replaces. */
+  correctsId?: string;
   /** Fingerprint of an imported row; an entry with the same one is never saved twice. */
   externalRef?: string;
 };
@@ -91,6 +94,7 @@ export async function postEntry(tx: Prisma.TransactionClient, input: PostEntryIn
       source: input.source ?? "MANUAL",
       currency: entity.currency,
       reversesId: input.reversesId ?? null,
+      correctsId: input.correctsId ?? null,
       externalRef: input.externalRef ?? null,
       createdById: input.actorId,
       lines: {
@@ -146,6 +150,8 @@ export async function reverseEntry(
     allowClose?: boolean;
     /** Invoice, bill and payment entries are only undone from the invoice or bill. */
     allowDocument?: boolean;
+    /** The reversal is part of an edit (see correctEntry): said in its description. */
+    forCorrection?: boolean;
   },
 ) {
   const original = await tx.journalEntry.findFirst({
@@ -171,13 +177,74 @@ export async function reverseEntry(
     organizationId: input.organizationId,
     entityId: original.entityId,
     date,
-    memo: `Reversal of ${formatEntryNumber(original.number)}: ${original.memo}`.slice(0, 200),
+    memo: (input.forCorrection
+      ? `Edit of ${formatEntryNumber(original.number)} (cancels the original): ${original.memo}`
+      : `Reversal of ${formatEntryNumber(original.number)}: ${original.memo}`
+    ).slice(0, 200),
     kind: "REVERSAL",
     source: original.source,
     lines: reverseLines(original.lines),
     actorId: input.actorId,
     reversesId: original.id,
   });
+}
+
+/**
+ * Edits an entry the only way append-only books allow: reverses the original on its own
+ * date (so that period's reports show the corrected figures) and saves the new version,
+ * linked to the original with correctsId. Both steps happen in the caller's transaction,
+ * so either both are saved or neither. Refuses entries edited elsewhere (invoices,
+ * opening balances, year-end closes), ones already reversed or edited, and edits that
+ * change nothing. Closed periods are refused by postEntry.
+ */
+export async function correctEntry(
+  tx: Prisma.TransactionClient,
+  input: { organizationId: string; entryId: string; date: Date; memo: string; lines: readonly LineDraft[]; actorId: string | null },
+) {
+  const original = await tx.journalEntry.findFirst({
+    where: { id: input.entryId, entity: { organizationId: input.organizationId } },
+    include: { lines: { orderBy: { position: "asc" } }, reversedBy: { select: { id: true } }, correctedBy: { select: { id: true } } },
+  });
+  if (!original) throw new PostingError("Entry not found.");
+  const why = whyNotEditable({ kind: original.kind, reversed: original.reversedBy !== null, corrected: original.correctedBy !== null });
+  if (why) throw new PostingError(why);
+  const before = { date: original.date.toISOString().slice(0, 10), memo: original.memo, lines: original.lines };
+  const after = { date: input.date.toISOString().slice(0, 10), memo: input.memo, lines: input.lines };
+  if (sameEntry(before, after)) throw new PostingError("Nothing changed.");
+
+  const reversal = await reverseEntry(tx, {
+    organizationId: input.organizationId,
+    entryId: original.id,
+    date: original.date,
+    actorId: input.actorId,
+    forCorrection: true,
+  });
+  const replacement = await postEntry(tx, {
+    organizationId: input.organizationId,
+    entityId: original.entityId,
+    date: input.date,
+    memo: input.memo,
+    kind: original.kind,
+    source: "MANUAL", // a person typed this version; "Edited from" shows where it came from
+    lines: input.lines,
+    actorId: input.actorId,
+    correctsId: original.id,
+  });
+  await recordAudit(tx, {
+    organizationId: input.organizationId,
+    actorId: input.actorId,
+    action: "correct",
+    objectType: "JournalEntry",
+    objectId: original.id,
+    before: { number: formatEntryNumber(original.number), date: before.date, memo: original.memo },
+    after: {
+      replacedBy: formatEntryNumber(replacement.number),
+      cancelledBy: formatEntryNumber(reversal.number),
+      date: after.date,
+      memo: replacement.memo,
+    },
+  });
+  return { reversal, replacement };
 }
 
 /**

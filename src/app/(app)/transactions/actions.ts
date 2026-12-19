@@ -14,7 +14,8 @@ import {
   transferLines,
   type LineDraft,
 } from "@/modules/finance/journal";
-import { PostingError, postEntry, reverseEntry } from "@/modules/finance/post-entry";
+import { readLineRows, type LineRow } from "@/modules/finance/corrections";
+import { correctEntry, PostingError, postEntry, reverseEntry } from "@/modules/finance/post-entry";
 
 export type EntryFormValues = {
   kind: "MONEY_IN" | "MONEY_OUT" | "TRANSFER";
@@ -39,6 +40,50 @@ const allowed: Record<EntryFormValues["kind"], { a: AccountType[]; b: AccountTyp
 };
 
 const kinds = Object.keys(allowed) as EntryFormValues["kind"][];
+
+/**
+ * The journal lines for a simple form (money in, money out, transfer), after checking the
+ * amount and that both accounts belong to the company and suit the kind. Used to record
+ * a new transaction and to edit one.
+ */
+async function simpleLines(
+  values: Pick<EntryFormValues, "kind" | "amount" | "accountA" | "accountB" | "locationId">,
+  entity: { id: string; currency: string },
+): Promise<{ lines: LineDraft[] } | { error: string }> {
+  let amount: bigint;
+  try {
+    amount = parseMoney(values.amount, entity.currency).amount;
+  } catch (error) {
+    if (error instanceof MoneyError) return { error: "Enter the amount as a number, e.g. 1250.50." };
+    throw error;
+  }
+  if (amount <= 0n) return { error: "The amount must be above zero." };
+
+  if (!values.accountA || !values.accountB) return { error: "Choose both accounts." };
+  if (values.accountA === values.accountB) return { error: "Choose two different accounts." };
+  const accounts = await db.ledgerAccount.findMany({
+    where: { id: { in: [values.accountA, values.accountB] }, entityId: entity.id },
+    select: { id: true, type: true },
+  });
+  const typeOf = (id: string) => accounts.find((a) => a.id === id)?.type;
+  const rule = allowed[values.kind];
+  const typeA = typeOf(values.accountA);
+  const typeB = typeOf(values.accountB);
+  if (!typeA || !typeB) return { error: "Account not found." };
+  if (!rule.a.includes(typeA) || (rule.b !== "any" && !rule.b.includes(typeB))) {
+    return { error: "One of the accounts can't be used for this kind of transaction." };
+  }
+
+  const base = { amount, locationId: values.locationId || null };
+  switch (values.kind) {
+    case "MONEY_IN":
+      return { lines: moneyInLines({ ...base, depositAccountId: values.accountA, categoryAccountId: values.accountB }) };
+    case "MONEY_OUT":
+      return { lines: moneyOutLines({ ...base, paidFromAccountId: values.accountA, categoryAccountId: values.accountB }) };
+    case "TRANSFER":
+      return { lines: transferLines({ ...base, fromAccountId: values.accountA, toAccountId: values.accountB }) };
+  }
+}
 
 /** Records money in, money out or a transfer. Members, admins and owners. */
 export async function recordEntry(
@@ -68,44 +113,9 @@ export async function recordEntry(
   const date = parseEntryDate(values.date);
   if (!date) return fail("Enter a valid date.");
 
-  let amount: bigint;
-  try {
-    amount = parseMoney(values.amount, entity.currency).amount;
-  } catch (error) {
-    if (error instanceof MoneyError) return fail("Enter the amount as a number, e.g. 1250.50.");
-    throw error;
-  }
-  if (amount <= 0n) return fail("The amount must be above zero.");
-
-  if (!values.accountA || !values.accountB) return fail("Choose both accounts.");
-  if (values.accountA === values.accountB) return fail("Choose two different accounts.");
-  const accounts = await db.ledgerAccount.findMany({
-    where: { id: { in: [values.accountA, values.accountB] }, entityId: entity.id },
-    select: { id: true, type: true },
-  });
-  const typeOf = (id: string) => accounts.find((a) => a.id === id)?.type;
-  const rule = allowed[values.kind];
-  const typeA = typeOf(values.accountA);
-  const typeB = typeOf(values.accountB);
-  if (!typeA || !typeB) return fail("Account not found.");
-  if (!rule.a.includes(typeA) || (rule.b !== "any" && !rule.b.includes(typeB))) {
-    return fail("One of the accounts can't be used for this kind of transaction.");
-  }
-
-  const locationId = values.locationId || null;
-  const base = { amount, locationId };
-  let lines: LineDraft[];
-  switch (values.kind) {
-    case "MONEY_IN":
-      lines = moneyInLines({ ...base, depositAccountId: values.accountA, categoryAccountId: values.accountB });
-      break;
-    case "MONEY_OUT":
-      lines = moneyOutLines({ ...base, paidFromAccountId: values.accountA, categoryAccountId: values.accountB });
-      break;
-    case "TRANSFER":
-      lines = transferLines({ ...base, fromAccountId: values.accountA, toAccountId: values.accountB });
-      break;
-  }
+  const built = await simpleLines(values, entity);
+  if ("error" in built) return fail(built.error);
+  const lines = built.lines;
 
   let number: number;
   try {
@@ -148,4 +158,67 @@ export async function reverseEntryAction(form: FormData): Promise<void> {
     }),
   );
   redirect(`/transactions/${reversal.id}`);
+}
+
+export type EditFormState = { error?: string };
+
+/**
+ * Saves an edit to a transaction. The books are append-only, so this reverses the
+ * original on its own date and records the new version, linked to it (correctEntry).
+ * Simple entries come from the simple boxes; others from the line editor
+ * (lineCount, account_N, location_N, debit_N, credit_N). Members, admins and owners.
+ */
+export async function editEntry(_previous: EditFormState, form: FormData): Promise<EditFormState> {
+  const ctx = await requireRole("MEMBER");
+  const entryId = String(form.get("entryId") ?? "");
+  const original = await db.journalEntry.findFirst({
+    where: { id: entryId, entity: { organizationId: ctx.organization.id } },
+    select: { id: true, kind: true, entity: { select: { id: true, currency: true } } },
+  });
+  if (!original) return { error: "Transaction not found." };
+  const entity = original.entity;
+
+  const date = parseEntryDate(String(form.get("date") ?? ""));
+  if (!date) return { error: "Enter a valid date." };
+  const memo = String(form.get("memo") ?? "");
+
+  let lines: LineDraft[];
+  if (form.get("mode") === "simple") {
+    if (!kinds.includes(original.kind as EntryFormValues["kind"])) return { error: "This transaction can't be edited with the simple form." };
+    const built = await simpleLines(
+      {
+        kind: original.kind as EntryFormValues["kind"],
+        amount: String(form.get("amount") ?? ""),
+        accountA: String(form.get("accountA") ?? ""),
+        accountB: String(form.get("accountB") ?? ""),
+        locationId: String(form.get("locationId") ?? ""),
+      },
+      entity,
+    );
+    if ("error" in built) return built;
+    lines = built.lines;
+  } else {
+    const count = Math.min(Number(form.get("lineCount") ?? 0) || 0, 200);
+    const rows: LineRow[] = Array.from({ length: count }, (_, i) => ({
+      accountId: String(form.get(`account_${i}`) ?? ""),
+      locationId: String(form.get(`location_${i}`) ?? ""),
+      debit: String(form.get(`debit_${i}`) ?? ""),
+      credit: String(form.get(`credit_${i}`) ?? ""),
+    }));
+    const read = readLineRows(rows, entity.currency);
+    if ("error" in read) return read;
+    lines = read;
+  }
+
+  let replacementId: string;
+  try {
+    const { replacement } = await db.$transaction((tx) =>
+      correctEntry(tx, { organizationId: ctx.organization.id, entryId: original.id, date, memo, lines, actorId: ctx.user.id }),
+    );
+    replacementId = replacement.id;
+  } catch (error) {
+    if (error instanceof PostingError) return { error: error.message };
+    throw error;
+  }
+  redirect(`/transactions/${replacementId}?edited=1`);
 }

@@ -302,6 +302,9 @@ model JournalEntry {
   currency    String      @db.Char(3)
   /// Set on an entry that reverses another one.
   reversesId  String?     @unique @map("reverses_id") @db.Uuid
+  /// Set on an entry that replaces another after an edit (a correction). The original is
+  /// reversed in the same step; all three stay in the books.
+  correctsId  String?     @unique @map("corrects_id") @db.Uuid
   /// For imported entries: a fingerprint of the source row, so importing the same
   /// file twice never records anything twice.
   externalRef String?     @map("external_ref")
@@ -312,6 +315,8 @@ model JournalEntry {
   lines       JournalLine[]
   reverses    JournalEntry?   @relation("Reversal", fields: [reversesId], references: [id], onDelete: NoAction)
   reversedBy  JournalEntry?   @relation("Reversal")
+  corrects    JournalEntry?   @relation("Correction", fields: [correctsId], references: [id], onDelete: NoAction)
+  correctedBy JournalEntry?   @relation("Correction")
   createdBy   User?           @relation(fields: [createdById], references: [id], onDelete: SetNull)
   invoice     Invoice?        @relation("InvoiceEntry")
   voidOf      Invoice?        @relation("InvoiceVoidEntry")

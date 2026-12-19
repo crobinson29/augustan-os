@@ -6,6 +6,7 @@ import { db } from "@/lib/db";
 import { formatMoney, money } from "@/lib/money";
 import { hasRole } from "@/lib/roles";
 import { requireMember } from "@/lib/session";
+import { describeChanges, whyNotEditable } from "@/modules/finance/corrections";
 import { formatEntryNumber, toDateInput, totals } from "@/modules/finance/journal";
 import { formatInvoiceNumber, kindWords } from "@/modules/operations/invoices";
 import { reverseEntryAction } from "../actions";
@@ -33,20 +34,27 @@ const sourceLabels = {
   POS_IMPORT: "POS import",
 } as const;
 
-export default function EntryPage({ params }: PageProps<"/transactions/[id]">) {
+export default function EntryPage({ params, searchParams }: PageProps<"/transactions/[id]">) {
   return (
     <>
       <PageHeader title="Transaction" />
       <Suspense fallback={<p className="mt-6 text-sm text-zinc-500">Loading…</p>}>
-        <EntryDetail params={params} />
+        <EntryDetail params={params} searchParams={searchParams} />
       </Suspense>
     </>
   );
 }
 
-async function EntryDetail({ params }: { params: PageProps<"/transactions/[id]">["params"] }) {
+async function EntryDetail({
+  params,
+  searchParams,
+}: {
+  params: PageProps<"/transactions/[id]">["params"];
+  searchParams: PageProps<"/transactions/[id]">["searchParams"];
+}) {
   const { organization, role } = await requireMember();
   const { id } = await params;
+  const justEdited = (await searchParams).edited === "1";
   if (!/^[0-9a-f-]{36}$/i.test(id)) notFound();
 
   // Only entries in the signed-in user's own organization.
@@ -62,8 +70,11 @@ async function EntryDetail({ params }: { params: PageProps<"/transactions/[id]">
         },
       },
       createdBy: { select: { name: true } },
-      reverses: { select: { id: true, number: true } },
+      reverses: { select: { id: true, number: true, correctedBy: { select: { id: true, number: true } } } },
       reversedBy: { select: { id: true, number: true } },
+      // An edit: the version this one replaced, and the version that replaced this one.
+      corrects: { select: { id: true, number: true, date: true, memo: true, lines: { orderBy: { position: "asc" } } } },
+      correctedBy: { select: { id: true, number: true, createdAt: true, createdBy: { select: { name: true } } } },
       invoice: { select: { id: true, kind: true, number: true } },
       voidOf: { select: { id: true, kind: true, number: true } },
       payment: { select: { invoice: { select: { id: true, kind: true, number: true } } } },
@@ -77,9 +88,43 @@ async function EntryDetail({ params }: { params: PageProps<"/transactions/[id]">
   // The invoice or bill this entry belongs to, if any.
   const document = entry.invoice ?? entry.voidOf ?? entry.payment?.invoice ?? entry.paymentUndo?.invoice ?? null;
   const canReverse = hasRole(role, "MEMBER") && entry.kind !== "REVERSAL" && !lockedKinds.includes(entry.kind) && !entry.reversedBy;
+  const canEdit =
+    hasRole(role, "MEMBER") && whyNotEditable({ kind: entry.kind, reversed: entry.reversedBy !== null, corrected: entry.correctedBy !== null }) === null;
+  // What this version changed, compared with the one it replaced.
+  let changes: string[] = [];
+  if (entry.corrects) {
+    const [accounts, shops] = await Promise.all([
+      db.ledgerAccount.findMany({ where: { entityId: entry.entity.id }, select: { id: true, code: true, name: true } }),
+      db.location.findMany({ where: { entityId: entry.entity.id }, select: { id: true, name: true } }),
+    ]);
+    const accountName = (aid: string) => {
+      const a = accounts.find((x) => x.id === aid);
+      return a ? `${a.code} ${a.name}` : "an account";
+    };
+    const shopName = (sid: string | null) => (sid ? (shops.find((x) => x.id === sid)?.name ?? "a shop") : "Whole company");
+    changes = describeChanges(
+      { date: toDateInput(entry.corrects.date), memo: entry.corrects.memo, lines: entry.corrects.lines },
+      { date: toDateInput(entry.date), memo: entry.memo, lines: entry.lines },
+      { accountName, shopName, fmt },
+    );
+  }
 
   return (
     <div className="mt-6 flex max-w-4xl flex-col gap-4">
+      {justEdited ? (
+        <p role="status" className="rounded-lg bg-good-soft px-3 py-2 text-sm text-good">
+          Saved. The original was cancelled on its own date and this version recorded in its place.
+        </p>
+      ) : null}
+      {entry.correctedBy ? (
+        <p className="rounded-lg bg-warn-soft px-3 py-2 text-sm text-warn">
+          This is an old version: it was edited on {entry.correctedBy.createdAt.toLocaleDateString("en-US")} by{" "}
+          {entry.correctedBy.createdBy?.name ?? "Augustan"}.{" "}
+          <Link href={`/transactions/${entry.correctedBy.id}`} className="underline">
+            See the current version ({formatEntryNumber(entry.correctedBy.number)})
+          </Link>
+        </p>
+      ) : null}
       <div className="rounded-lg border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-950">
         <p className="text-lg font-semibold">{entry.memo}</p>
         <dl className="mt-3 grid grid-cols-[9rem_1fr] gap-y-1 text-sm">
@@ -103,6 +148,33 @@ async function EntryDetail({ params }: { params: PageProps<"/transactions/[id]">
                 <Link href={`/transactions/${entry.reverses.id}`} className="underline">
                   {formatEntryNumber(entry.reverses.number)}
                 </Link>
+                {entry.reverses.correctedBy ? (
+                  <span className="text-zinc-500">
+                    {" "}
+                    (part of an edit: the new version is{" "}
+                    <Link href={`/transactions/${entry.reverses.correctedBy.id}`} className="underline">
+                      {formatEntryNumber(entry.reverses.correctedBy.number)}
+                    </Link>
+                    )
+                  </span>
+                ) : null}
+              </dd>
+            </>
+          ) : null}
+          {entry.corrects ? (
+            <>
+              <dt className="text-zinc-500">Edited from</dt>
+              <dd>
+                <Link href={`/transactions/${entry.corrects.id}`} className="underline">
+                  {formatEntryNumber(entry.corrects.number)}
+                </Link>
+                {changes.length > 0 ? (
+                  <ul className="mt-1 list-disc pl-5 text-zinc-600 dark:text-zinc-400">
+                    {changes.map((c) => (
+                      <li key={c}>{c}</li>
+                    ))}
+                  </ul>
+                ) : null}
               </dd>
             </>
           ) : null}
@@ -117,7 +189,7 @@ async function EntryDetail({ params }: { params: PageProps<"/transactions/[id]">
               </dd>
             </>
           ) : null}
-          {entry.reversedBy ? (
+          {entry.reversedBy && !entry.correctedBy ? (
             <>
               <dt className="text-zinc-500">Reversed by</dt>
               <dd>
@@ -167,6 +239,11 @@ async function EntryDetail({ params }: { params: PageProps<"/transactions/[id]">
         <Link href={`/transactions?entity=${entry.entity.id}`} className="underline">
           Back to transactions
         </Link>
+        {canEdit ? (
+          <Link href={`/transactions/${entry.id}/edit`} className="rounded-lg bg-accent px-3 py-1.5 font-medium text-white hover:bg-accent/90">
+            Edit
+          </Link>
+        ) : null}
         {canReverse ? (
           <form action={reverseEntryAction}>
             <input type="hidden" name="entryId" value={entry.id} />

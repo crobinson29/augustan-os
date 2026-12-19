@@ -18,7 +18,7 @@ const kindTabs: { kind: Kind; label: string; help: string }[] = [
 ];
 
 /** Labels, allowed account types and which types to list first, per kind. */
-const boxes: Record<Kind, { a: string; aTypes: AccountType[]; b: string; bTypes: AccountType[] }> = {
+export const boxes: Record<Kind, { a: string; aTypes: AccountType[]; b: string; bTypes: AccountType[] }> = {
   MONEY_IN: {
     a: "Deposited to",
     aTypes: ["ASSET"],
@@ -145,7 +145,7 @@ export function EntryForm({
   );
 }
 
-function AccountSelect({
+export function AccountSelect({
   name,
   accounts,
   types,

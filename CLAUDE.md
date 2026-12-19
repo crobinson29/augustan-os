@@ -33,7 +33,8 @@ V1 has four parts:
 - **Every number is traceable.** Anything shown on the dashboard, in a report or in a chat
   answer links to the transactions or report behind it.
 - **The books are append-only.** Journal entries are never edited or deleted; mistakes are
-  fixed by reversing (`reverseEntry` in [post-entry.ts](src/modules/finance/post-entry.ts)).
+  fixed by reversing (`reverseEntry` in [post-entry.ts](src/modules/finance/post-entry.ts)),
+  or edited with `correctEntry` (reverses the original on its own date and saves the new version).
   All posting goes through `postEntry`, which rejects unbalanced entries.
 - **Access checks everywhere.** Every page, server action and chat tool starts with
   `requireMember()` or `requireRole()` from [src/lib/session.ts](src/lib/session.ts) and only
@@ -115,7 +116,7 @@ Shared test code lives in `tests/support/`.)
 
 ## Status: what's built and what's missing
 
-_Checked 2026-12-19: 347 tests passing._
+_Checked 2026-12-19: 356 tests passing._
 
 ### 1. Dashboard: mostly built
 
@@ -318,7 +319,20 @@ PDFs come from our own small writer ([src/lib/pdf.ts](src/lib/pdf.ts)), no packa
     Reports → Expenses (`/reports/expenses`, [expenses.ts](src/modules/finance/expenses.ts),
     tests in `tests/expenses.test.ts`): every expense account with what was spent per shop,
     % of sales, ledger links, and Edit / Archive for admins; Chart of accounts keeps a link.
-14. Pilot set-up: the four shops are **one LLC**, so one company with four shops (like the
+14. ~~Editable transactions~~ (pilot request 3). Done: **Edit** on each transaction (page
+    and list) opens `/transactions/[id]/edit`: the simple boxes for money in / out /
+    transfer, or a line editor (any entry; simple ones can switch to it, e.g. to split between
+    shops) with a running balanced check. Saving calls `correctEntry`: the original is
+    reversed **on its own date** (memo "Edit of JE-…") and the new version saved with
+    `JournalEntry.correctsId` (migration `entry_corrections`), source "Typed in", audited as
+    "correct". Pure parts in [corrections.ts](src/modules/finance/corrections.ts) (tests in
+    `tests/corrections.test.ts`): `whyNotEditable` (invoices/bills/payments, opening
+    balances, year-end closes, reversals, already reversed or edited), `simpleValues`,
+    `readLineRows`, `sameEntry` ("Nothing changed."), `describeChanges` ("Amount: $120.00 →
+    $125.00", shown on the new version). The list hides replaced versions and their
+    cancelling entries unless "Show edit history" (`?history=1`). Closed years are refused
+    by postEntry.
+15. Pilot set-up: the four shops are **one LLC**, so one company with four shops (like the
     demo). There is **no QuickBooks trial balance**: opening balances (bank, loans, equipment
     as of the day before the first Toast month) must be typed in on Opening balances, from
     bank statements or the accountant's balance sheet / tax return.
