@@ -15,5 +15,5 @@ export async function signInAsDemo(): Promise<void> {
   }
   // The nextCookies plugin in src/lib/auth.ts saves the sign-in cookie for us.
   await auth.api.signInEmail({ body: { email: "demo@augustan.test", password } });
-  redirect("/");
+  redirect("/divisions");
 }

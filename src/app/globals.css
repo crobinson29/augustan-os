@@ -1,26 +1,45 @@
 @import "tailwindcss";
 
+/*
+ * Augustan's colors, from the approved design (docs/design/augustan-finance-prototype.html).
+ * Each has a light and a dark value; Tailwind classes use them by name, e.g. bg-page,
+ * bg-panel, border-line, text-ink, text-muted, text-accent, bg-navy.
+ * Blue (accent) is only for buttons, links, the active menu item and the main chart series.
+ */
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
-}
-
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --page: #f5f6f8;
+  --panel: #ffffff;
+  --line: #e4e7ec;
+  --ink: #101828;
+  --muted: #667085;
+  --accent-soft: #e8f0ff;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+    --page: #0c0e13;
+    --panel: #14171e;
+    --line: #252a36;
+    --ink: #e7eaf0;
+    --muted: #98a2b3;
+    --accent-soft: #16264a;
   }
 }
 
-body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+@theme inline {
+  --color-page: var(--page);
+  --color-panel: var(--panel);
+  --color-line: var(--line);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-accent: #1e6bff;
+  --color-accent-soft: var(--accent-soft);
+  /* The sidebar, the same in light and dark mode. */
+  --color-navy: #0b1220;
+  --font-sans: var(--font-inter), system-ui, -apple-system, sans-serif;
+  --font-mono: var(--font-geist-mono);
+}
+
+:root {
+  color-scheme: light dark;
 }

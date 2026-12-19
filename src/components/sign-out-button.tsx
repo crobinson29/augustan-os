@@ -4,7 +4,11 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { authClient } from "@/lib/auth-client";
 
-export function SignOutButton() {
+const defaultClass =
+  "mt-2 text-xs text-zinc-500 underline-offset-2 hover:text-zinc-900 hover:underline disabled:opacity-50 dark:hover:text-zinc-100";
+
+/** Signs out and goes to the sign-in page. `className` changes its look (e.g. on the navy sidebar). */
+export function SignOutButton({ className = defaultClass }: { className?: string }) {
   const router = useRouter();
   const [pending, setPending] = useState(false);
 
@@ -20,7 +24,7 @@ export function SignOutButton() {
       type="button"
       onClick={signOut}
       disabled={pending}
-      className="mt-2 text-xs text-zinc-500 underline-offset-2 hover:text-zinc-900 hover:underline disabled:opacity-50 dark:hover:text-zinc-100"
+      className={className}
     >
       {pending ? "Signing out…" : "Sign out"}
     </button>

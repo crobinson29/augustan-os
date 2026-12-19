@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Suspense } from "react";
+import { Wordmark } from "@/components/brand";
 
 type NavItem = { href: string; label: string };
 
@@ -38,17 +39,23 @@ function isActive(pathname: string | null, href: string): boolean {
   return href === "/" ? pathname === "/" : pathname.startsWith(href);
 }
 
+/** The navy sidebar: name, a way back to the divisions, the menu, and who is signed in. */
 export function AppSidebar({ footer }: { footer?: React.ReactNode }) {
   return (
-    <aside className="sticky top-0 flex h-screen w-60 shrink-0 flex-col overflow-y-auto border-r border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-950">
-      <div className="px-5 py-5">
+    <aside className="flex w-full shrink-0 flex-col bg-navy text-[#c9d1df] md:sticky md:top-0 md:h-screen md:w-62 md:overflow-y-auto">
+      <div className="px-5 pt-5 pb-3">
         <Link href="/" className="block">
-          <span className="text-lg font-semibold tracking-tight text-zinc-950 dark:text-zinc-50">
-            Augustan OS
-          </span>
-          <span className="block text-xs text-zinc-500">Financial intelligence</span>
+          <Wordmark onDark className="text-[17px]" />
+          <span className="block text-[12.5px] text-[#8592a8]">Financial intelligence</span>
         </Link>
       </div>
+      <Link
+        href="/divisions"
+        className="mx-3 mt-1.5 mb-2.5 flex min-h-10 items-center gap-2 rounded-lg border border-[#243049] bg-[#111a2e] px-2.5 py-2 text-[13.5px] font-medium text-[#e6ebf4] hover:border-[#3b5bdb]"
+      >
+        <span aria-hidden="true">‹</span> Divisions
+        <span className="ml-auto font-normal text-[#8592a8]">Finance</span>
+      </Link>
       {/* Reading the current address can wait for the request (e.g. /accounts/<id>),
           so the menu first shows without a highlight, then highlights the current page. */}
       <Suspense fallback={<NavMenu pathname={null} />}>
@@ -63,15 +70,19 @@ function ActiveNavMenu() {
   return <NavMenu pathname={usePathname()} />;
 }
 
+/** The menu: a column on wide screens, one scrolling row on phones. */
 function NavMenu({ pathname }: { pathname: string | null }) {
   return (
-    <nav aria-label="Main" className="flex flex-1 flex-col gap-6 px-3 pb-6">
+    <nav
+      aria-label="Main"
+      className="flex gap-1 overflow-x-auto px-3 pb-3 md:flex-1 md:flex-col md:gap-0 md:overflow-visible md:pt-1 md:pb-4"
+    >
       {sections.map((section) => (
-        <div key={section.title}>
-          <p className="px-2 pb-1 text-xs font-medium uppercase tracking-wide text-zinc-400">
+        <div key={section.title} className="flex shrink-0 md:block">
+          <p className="mx-2 mt-4 mb-1 hidden text-xs font-semibold text-[#6b7891] md:block">
             {section.title}
           </p>
-          <ul className="flex flex-col gap-0.5">
+          <ul className="flex gap-1 md:flex-col md:gap-0.5">
             {section.items.map((item) => {
               const active = isActive(pathname, item.href);
               return (
@@ -79,11 +90,11 @@ function NavMenu({ pathname }: { pathname: string | null }) {
                   <Link
                     href={item.href}
                     aria-current={active ? "page" : undefined}
-                    className={
+                    className={`block whitespace-nowrap rounded-md px-2.5 py-2 text-[14.5px] ${
                       active
-                        ? "block rounded-md bg-zinc-100 px-2 py-1.5 text-sm font-medium text-zinc-950 dark:bg-zinc-800 dark:text-zinc-50"
-                        : "block rounded-md px-2 py-1.5 text-sm text-zinc-600 hover:bg-zinc-50 hover:text-zinc-950 dark:text-zinc-400 dark:hover:bg-zinc-900 dark:hover:text-zinc-50"
-                    }
+                        ? "bg-[#1b2a4a] font-medium text-white shadow-[inset_2px_0_0_#5b93ff]"
+                        : "hover:bg-[#141e33] hover:text-white"
+                    }`}
                   >
                     {item.label}
                   </Link>

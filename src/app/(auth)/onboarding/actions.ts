@@ -20,7 +20,7 @@ export async function createOrganization(
 ): Promise<OnboardingState> {
   // Never trust the browser: check who is asking, on the server, every time.
   const user = await requireUser();
-  if (await db.membership.findFirst({ where: { userId: user.id } })) redirect("/");
+  if (await db.membership.findFirst({ where: { userId: user.id } })) redirect("/divisions");
 
   const organizationName = String(form.get("organizationName") ?? "").trim();
   const companyName = String(form.get("companyName") ?? "").trim() || organizationName;

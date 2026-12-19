@@ -5,19 +5,21 @@ import { SignOutButton } from "@/components/sign-out-button";
 import { roleLabels } from "@/lib/roles";
 import { requireMember } from "@/lib/session";
 
-/** Layout for every signed-in page: sidebar on the left, page on the right. */
+/** Layout for every signed-in page: navy sidebar on the left (on top on phones), page on the right. */
 export default function AppLayout({ children }: { children: React.ReactNode }) {
   return (
-    <>
+    <div className="flex min-h-full w-full flex-col md:flex-row">
       <AppSidebar
         footer={
-          <Suspense fallback={<div className="h-16" />}>
+          <Suspense fallback={<div className="hidden h-20 md:block" />}>
             <SidebarAccount />
           </Suspense>
         }
       />
-      <main className="flex-1 overflow-x-auto px-8 py-6">{children}</main>
-    </>
+      <main className="min-w-0 flex-1 overflow-x-auto px-4 pt-6 pb-14 sm:px-8 lg:px-10">
+        {children}
+      </main>
+    </div>
   );
 }
 
@@ -25,19 +27,19 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
 async function SidebarAccount() {
   const { user, organization, role } = await requireMember();
   return (
-    <div className="border-t border-zinc-200 px-5 py-4 text-sm dark:border-zinc-800">
-      <p className="truncate font-medium">{user.name}</p>
-      <p className="truncate text-xs text-zinc-500">
+    <div className="hidden border-t border-[#1d273b] px-5 pt-3.5 pb-4.5 text-sm md:block">
+      <p className="truncate font-medium text-white">{user.name}</p>
+      <p className="truncate text-[12.5px] text-[#8592a8]">
         {organization.name} · {roleLabels[role]}
       </p>
-      <div className="flex gap-3">
+      <div className="mt-1.5 flex gap-3.5">
         <Link
           href="/account"
-          className="mt-2 text-xs text-zinc-500 underline-offset-2 hover:text-zinc-900 hover:underline dark:hover:text-zinc-100"
+          className="text-[12.5px] text-[#8592a8] underline underline-offset-2 hover:text-white"
         >
           Change password
         </Link>
-        <SignOutButton />
+        <SignOutButton className="text-[12.5px] text-[#8592a8] underline underline-offset-2 hover:text-white disabled:opacity-50" />
       </div>
     </div>
   );
