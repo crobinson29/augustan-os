@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useActionState, useState } from "react";
+import { startTransition, useActionState, useRef, useState } from "react";
 import { Field, FormError, inputClass } from "@/components/form";
 import type { AccountType } from "@/generated/prisma/enums";
 import { formatMoney, money } from "@/lib/money";
@@ -9,8 +9,10 @@ import { accountTypeLabels } from "@/modules/finance/accounts";
 import {
   commitBankImport,
   commitToastImport,
+  commitToastMonthImport,
   previewBankImport,
   previewToastImport,
+  previewToastMonthImport,
   type ImportState,
 } from "./actions";
 
@@ -280,6 +282,167 @@ function ToastImportSteps({ entityId, currency, locations, onRestart }: Common &
   );
 }
 
+export function ToastMonthImport(props: Common) {
+  const [round, setRound] = useState(0);
+  return <ToastMonthImportSteps key={round} {...props} onRestart={() => setRound((n) => n + 1)} />;
+}
+
+const monthStatusLabels = {
+  new: null,
+  imported: "already imported",
+  daily: "daily sales already imported",
+} as const;
+
+/**
+ * One form for both steps, so Import sends the same files that were previewed and the
+ * server reads them again. It submits by hand (not through the form's `action`), because
+ * React empties a form's inputs, the chosen files included, after an action finishes.
+ */
+function ToastMonthImportSteps({ entityId, currency, locations, onRestart }: Common & { onRestart: () => void }) {
+  const [preview, previewAction, previewing] = useActionState<ImportState, FormData>(previewToastMonthImport, {});
+  const [result, commitAction, committing] = useActionState<ImportState, FormData>(commitToastMonthImport, {});
+  const formRef = useRef<HTMLFormElement>(null);
+  // Changing the files or the shop after a preview hides it until the next preview.
+  const [previewed, setPreviewed] = useState(false);
+  const fmt = (cents: string) => formatMoney(money(BigInt(cents), currency));
+
+  if (result.done) return <Done message={result.done} entityId={entityId} onRestart={onRestart} />;
+
+  const rows = previewed ? preview.monthRows : undefined;
+  const fresh = rows?.filter((r) => r.status === "new") ?? [];
+  const totalSales = fresh.reduce((t, r) => t + BigInt(r.netSales), 0n);
+
+  function submit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const data = new FormData(event.currentTarget);
+    startTransition(() => previewAction(data));
+    setPreviewed(true);
+  }
+  function importRows() {
+    if (!formRef.current) return;
+    const data = new FormData(formRef.current);
+    startTransition(() => commitAction(data));
+  }
+
+  return (
+    <form ref={formRef} onSubmit={submit} onChange={() => setPreviewed(false)} className="flex flex-col gap-4">
+      <input type="hidden" name="entityId" value={entityId} />
+      <div className="grid gap-4 sm:grid-cols-3">
+        <Field label="Shop" hint="Leave on “From each file” to use the shop named in each report.">
+          <select name="locationId" defaultValue="" className={inputClass}>
+            <option value="">From each file</option>
+            {locations.map((l) => (
+              <option key={l.id} value={l.id}>
+                {l.name}
+              </option>
+            ))}
+          </select>
+        </Field>
+        <div className="sm:col-span-2">
+          <Field
+            label="Sales Summary files"
+            hint="In Toast: Reports → Sales summary, one month and one shop, then Export as Excel. Choose as many files as you like."
+          >
+            <input
+              name="files"
+              type="file"
+              multiple
+              accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+              required
+              className={`${inputClass} py-1.5`}
+            />
+          </Field>
+        </div>
+      </div>
+      <div>
+        <button type="submit" disabled={previewing} className={rows ? secondaryClass : buttonClass}>
+          {previewing ? "Reading…" : rows ? "Preview again" : "Preview"}
+        </button>
+      </div>
+      {previewed ? <FormError message={preview.error} /> : null}
+      {previewed ? <Problems problems={preview.problems} noun="file" /> : null}
+
+      {rows && !previewing ? (
+        <div className="flex flex-col gap-3">
+          <p className="text-sm text-zinc-600 dark:text-zinc-400">
+            {rows.length} {rows.length === 1 ? "month" : "months"}, {fresh.length} new, net sales{" "}
+            {fmt(totalSales.toString())}. Each shop&apos;s month becomes one entry on its last day: card and cash in,
+            sales and discounts, sales tax, tips and gift cards. Nothing is recorded until you press Import.
+          </p>
+          <FormError message={result.error} />
+          <div className="overflow-x-auto rounded-lg border border-zinc-200 dark:border-zinc-800">
+            <table className="w-full text-sm tabular-nums">
+              <thead className="text-left text-xs text-zinc-500">
+                <tr>
+                  <th className="px-3 py-2 font-medium">Month</th>
+                  <th className="py-2 pr-3 font-medium">Shop</th>
+                  {["Gross sales", "Discounts", "Net sales", "Tax", "Tips", "Card", "Cash", "Gift cards used", "Gift cards sold", "Over/short"].map((h) => (
+                    <th key={h} className="py-2 pr-3 text-right font-medium">
+                      {h}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((r) => {
+                  const note = monthStatusLabels[r.status];
+                  return (
+                    <tr
+                      key={`${r.locationName}-${r.label}`}
+                      className={`border-t border-zinc-100 dark:border-zinc-900 ${note ? "text-zinc-400" : ""}`}
+                    >
+                      <td className="px-3 py-1.5 whitespace-nowrap">
+                        {r.label}
+                        {note ? <span className="block text-xs">{note}</span> : null}
+                      </td>
+                      <td className="py-1.5 pr-3 font-sans" title={r.fileName}>
+                        {r.locationName}
+                      </td>
+                      {[
+                        r.grossSales,
+                        r.discounts,
+                        r.netSales,
+                        r.tax,
+                        r.tips,
+                        (BigInt(r.card) + BigInt(r.otherPayments)).toString(),
+                        r.cash,
+                        r.giftCardsRedeemed,
+                        r.giftCardsSold,
+                        r.overShort,
+                      ].map((v, j) => (
+                        <td key={j} className="py-1.5 pr-3 text-right whitespace-nowrap">
+                          {fmt(v)}
+                        </td>
+                      ))}
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+          <p className="text-xs text-zinc-500">
+            Card includes Toast&apos;s “Other” payments such as Scan to Pay. Over/short is what customers paid beyond what
+            they owed (Toast lists it as unpaid orders); it goes to account 6950 Cash over/short.
+          </p>
+          <div className="flex gap-3">
+            <button
+              type="button"
+              onClick={importRows}
+              disabled={committing || fresh.length === 0}
+              className={buttonClass}
+            >
+              {committing ? "Importing…" : `Import ${fresh.length} ${fresh.length === 1 ? "month" : "months"}`}
+            </button>
+            <button type="button" onClick={onRestart} className={secondaryClass}>
+              Start over
+            </button>
+          </div>
+        </div>
+      ) : null}
+    </form>
+  );
+}
+
 function AccountOptions({ accounts, types }: { accounts: AccountOption[]; types: AccountType[] }) {
   return types.map((type) => {
     const options = accounts.filter((a) => a.type === type);
@@ -296,12 +459,12 @@ function AccountOptions({ accounts, types }: { accounts: AccountOption[]; types:
   });
 }
 
-function Problems({ problems }: { problems?: string[] }) {
+function Problems({ problems, noun = "row" }: { problems?: string[]; noun?: "row" | "file" }) {
   if (!problems || problems.length === 0) return null;
   return (
     <details className="rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-200">
       <summary className="cursor-pointer">
-        {problems.length} {problems.length === 1 ? "row was" : "rows were"} left out. Show why
+        {problems.length} {problems.length === 1 ? `${noun} was` : `${noun}s were`} left out. Show why
       </summary>
       <ul className="mt-2 list-disc pl-5">
         {problems.slice(0, 50).map((p, i) => (

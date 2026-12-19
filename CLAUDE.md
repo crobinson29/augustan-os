@@ -109,11 +109,12 @@ npm run db:studio      # browse the database in the browser
 After editing `prisma/schema.prisma`: `npm run db:migrate -- --name what_changed`, then restart
 `npm run dev`. Before saying a change is done, run `npm test`, `npm run lint` and `npm run build`.
 (Vitest's disk cache is off in `vitest.config.mts` (`fsModuleCache: false`): a stale copy
-made every test file fail with "reading 'config'". Keep it off.)
+made every test file fail with "reading 'config'". Keep it off. The same error also comes
+from a folder named `tests/helpers`: shared test code lives in `tests/support/`.)
 
 ## Status: what's built and what's missing
 
-_Checked 2026-12-19: 299 tests passing._
+_Checked 2026-12-19: 319 tests passing._
 
 ### 1. Dashboard: mostly built
 
@@ -279,9 +280,21 @@ PDFs come from our own small writer ([src/lib/pdf.ts](src/lib/pdf.ts)), no packa
 9. ~~Dashboard budget tiles.~~ Done.
 10. ~~Comparing shops in command mode.~~ Done (`compare_shops`).
 11. ~~Dashboard "vs the days before" showing nonsense like ▲ 1953%.~~ Fixed (`comparisonPeriod`).
-12. Next: test the imports with the pilot's real files (a Toast sales export, a QuickBooks
-    trial balance, and whether the shops are one company or an LLC each). Keep real files
-    out of git and out of AI mode.
+12. ~~Toast monthly summaries (the pilot's real format).~~ Done: Import → **Toast monthly
+    summary** reads Toast "Sales Summary" .xlsx files (one shop, one month each; many at once)
+    with our own reader [src/lib/xlsx.ts](src/lib/xlsx.ts) and
+    [toast-summary.ts](src/modules/finance/toast-summary.ts) (tests in `tests/xlsx.test.ts`,
+    `tests/toast-summary.test.ts`, made-up workbooks from `tests/support/make-xlsx.ts`). One
+    entry per shop per month, dated its last day: gross sales (4000) and discounts (4900)
+    apart, gift cards sold and used (2400), Toast's "Other"/Scan to Pay with card (1100), and
+    Toast's "Unpaid orders" cents to 6950 Cash over/short (created with an audit entry if a
+    company lacks it; only admins). Refs `toast-month:<shop>:<YYYY-MM>`; a shop's month is
+    refused if it was imported, or its days came in through the daily import (and the other
+    way round). Entries typed by hand or from the demo data are not detected. Upload limit
+    raised to 4 MB (`experimental.serverActions.bodySizeLimit`). Checked against the pilot's
+    48 real files (they stay in Downloads, never in git or AI mode): all read and balance.
+13. Next, from the pilot: a QuickBooks trial balance (ideally as of the day before the first
+    Toast month) for opening balances, and whether the shops are one company or an LLC each.
 
 ## Known out-of-date docs (fix when touching them)
 

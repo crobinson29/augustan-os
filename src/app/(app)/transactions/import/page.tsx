@@ -4,7 +4,7 @@ import { PageHeader } from "@/components/page-header";
 import { db } from "@/lib/db";
 import { hasRole } from "@/lib/roles";
 import { requireMember } from "@/lib/session";
-import { BankImport, ToastImport } from "./import-forms";
+import { BankImport, ToastImport, ToastMonthImport } from "./import-forms";
 
 export default function ImportPage({ searchParams }: PageProps<"/transactions/import">) {
   return (
@@ -27,7 +27,8 @@ async function ImportView({ searchParams }: { searchParams: PageProps<"/transact
   }
   const params = await searchParams;
   const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?? "";
-  const type = one(params.type) === "toast" ? "toast" : "bank";
+  const asked = one(params.type);
+  const type = asked === "toast" || asked === "toast-month" ? asked : "bank";
 
   const entities = await db.entity.findMany({
     where: { organizationId: organization.id, archivedAt: null },
@@ -53,7 +54,7 @@ async function ImportView({ searchParams }: { searchParams: PageProps<"/transact
     accounts: entity.accounts,
     locations: entity.locations,
   };
-  const tab = (t: "bank" | "toast", label: string) => (
+  const tab = (t: typeof type, label: string) => (
     <Link
       href={`/transactions/import?entity=${entity.id}&type=${t}`}
       aria-current={type === t ? "page" : undefined}
@@ -84,13 +85,21 @@ async function ImportView({ searchParams }: { searchParams: PageProps<"/transact
       <nav aria-label="Kind of file" className="flex gap-2">
         {tab("bank", "Bank statement")}
         {tab("toast", "Toast daily sales")}
+        {tab("toast-month", "Toast monthly summary")}
       </nav>
       <section className="rounded-lg border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-950">
-        {type === "bank" ? <BankImport {...common} /> : <ToastImport {...common} />}
+        {type === "bank" ? (
+          <BankImport {...common} />
+        ) : type === "toast" ? (
+          <ToastImport {...common} />
+        ) : (
+          <ToastMonthImport {...common} />
+        )}
       </section>
       <p className="text-xs text-zinc-500">
-        Sample files to try: <code>docs/samples/bank-statement-sample.csv</code> and{" "}
-        <code>docs/samples/toast-daily-sales-sample.csv</code> in the project folder.
+        Sample files to try: <code>docs/samples/bank-statement-sample.csv</code>,{" "}
+        <code>docs/samples/toast-daily-sales-sample.csv</code> and{" "}
+        <code>docs/samples/toast-monthly-summary-sample.xlsx</code> in the project folder.
       </p>
     </div>
   );

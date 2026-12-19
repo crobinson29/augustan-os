@@ -154,6 +154,7 @@ const foodFranchise: ChartTemplate = {
     shared.bankFees,
     shared.depreciation,
     { code: "6910", name: "Amortization", group: "OPERATING_EXPENSE" },
+    { code: "6950", name: "Cash over/short", group: "OPERATING_EXPENSE", description: "Small differences between what customers paid and what they owed (Toast's \"unpaid orders\")." },
     shared.interest,
     shared.otherExpense,
   ],

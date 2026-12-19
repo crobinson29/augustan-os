@@ -10,6 +10,13 @@ Made-up files for trying the import page (Transactions → Import) with the demo
 
 The Toast file's columns are a best guess at Toast's daily sales export. Once we have a real
 export from a shop, the importer will be adjusted to read it exactly.
+- `toast-monthly-summary-sample.xlsx`: a made-up Toast "Sales Summary" for the demo's Riverside
+  shop, December 2026, laid out like a real Toast export (sheets "All data", "Revenue summary",
+  "Net sales summary", "Payments summary", "Unpaid orders summary"…), for the **Toast monthly
+  summary** tab. It includes discounts, gift cards sold and used, a Scan to Pay payment and
+  $1.25 of unpaid orders (customers paid that much more than owed). If you have already
+  imported the daily sample, Riverside's December is refused here, since its days are in.
+  It was made with `toastSummarySheets` in `tests/support/make-xlsx.ts`.
 - `quickbooks-trial-balance-sample.csv`: a QuickBooks-style trial balance as of Nov 30, 2025,
   for Chart of accounts → Opening balances → Fill from QuickBooks. Some names don't match
   Augustan accounts on purpose (Checking, Petty Cash, Inventory Asset, SBA Loan), to show

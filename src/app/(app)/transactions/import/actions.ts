@@ -1,8 +1,20 @@
 "use server";
 
 import { refresh } from "next/cache";
+import { recordAudit } from "@/lib/audit";
 import { db } from "@/lib/db";
+import { hasRole } from "@/lib/roles";
 import { requireRole } from "@/lib/session";
+import { readXlsx, XlsxError } from "@/lib/xlsx";
+import { typeOfGroup } from "@/modules/finance/accounts";
+import {
+  monthLabel,
+  parseToastSummary,
+  toastMonthAccounts,
+  toastMonthCodes,
+  toastMonthLines,
+  type ToastMonth,
+} from "@/modules/finance/toast-summary";
 import {
   matchLocation,
   parseBankCsv,
@@ -39,6 +51,27 @@ export type PreviewToastRow = {
   alreadyImported: boolean;
 };
 
+export type PreviewToastMonth = {
+  fileName: string;
+  /** "July 2026". */
+  label: string;
+  locationName: string;
+  // Cents as text.
+  grossSales: string;
+  discounts: string;
+  netSales: string;
+  tax: string;
+  tips: string;
+  giftCardsSold: string;
+  card: string;
+  cash: string;
+  giftCardsRedeemed: string;
+  otherPayments: string;
+  overShort: string;
+  /** new; already imported; or that shop's daily sales for the month are already in. */
+  status: "new" | "imported" | "daily";
+};
+
 export type ImportState = {
   error?: string;
   problems?: string[];
@@ -47,6 +80,7 @@ export type ImportState = {
   fileName?: string;
   bankRows?: PreviewBankRow[];
   toastRows?: PreviewToastRow[];
+  monthRows?: PreviewToastMonth[];
   done?: string;
 };
 
@@ -240,7 +274,10 @@ export async function previewToastImport(_prev: ImportState, form: FormData): Pr
   if ("error" in result) return { error: result.error };
   if (result.rows.length === 0) return { error: "No days could be read.", problems: result.problems };
 
-  const done = await existingRefs(entity.id, result.rows.map((r) => r.ref));
+  const done = await existingRefs(entity.id, [
+    ...result.rows.map((r) => r.ref),
+    ...result.rows.map((r) => monthRef(r.location.id, r.date.slice(0, 7))),
+  ]);
   return {
     csv: file.csv,
     fileName: file.fileName,
@@ -254,7 +291,8 @@ export async function previewToastImport(_prev: ImportState, form: FormData): Pr
       card: r.card.toString(),
       cash: r.cash.toString(),
       giftRedeemed: r.giftRedeemed.toString(),
-      alreadyImported: done.has(r.ref),
+      // A day is also "already in" when the shop's whole month came from a monthly summary.
+      alreadyImported: done.has(r.ref) || done.has(monthRef(r.location.id, r.date.slice(0, 7))),
     })),
   };
 }
@@ -270,14 +308,17 @@ export async function commitToastImport(_prev: ImportState, form: FormData): Pro
   if ("error" in result) return { error: result.error };
 
   const byCode = new Map(entity.accounts.map((a) => [a.code, a.id]));
-  const done = await existingRefs(entity.id, result.rows.map((r) => r.ref));
+  const done = await existingRefs(entity.id, [
+    ...result.rows.map((r) => r.ref),
+    ...result.rows.map((r) => monthRef(r.location.id, r.date.slice(0, 7))),
+  ]);
   let imported = 0;
   let duplicates = 0;
   try {
     await db.$transaction(
       async (tx) => {
         for (const row of result.rows) {
-          if (done.has(row.ref)) {
+          if (done.has(row.ref) || done.has(monthRef(row.location.id, row.date.slice(0, 7)))) {
             duplicates++;
             continue;
           }
@@ -308,4 +349,222 @@ export async function commitToastImport(_prev: ImportState, form: FormData): Pro
   }
   refresh();
   return { done: summary(imported, 0, duplicates, "day") };
+}
+
+// ─── Toast monthly sales summaries ──────────────────────────────────────────
+
+/** Most Sales Summary files are about 30 KB; these limits leave plenty of room. */
+const MAX_XLSX_BYTES = 1_000_000;
+const MAX_XLSX_FILES = 60;
+const MAX_XLSX_TOTAL = 3_500_000;
+
+/** The fingerprint of one shop's month, so it's never recorded twice. */
+const monthRef = (locationId: string, month: string) => `toast-month:${locationId}:${month}`;
+
+type ResolvedMonth = {
+  fileName: string;
+  month: ToastMonth;
+  location: LoadedEntity["locations"][number];
+  ref: string;
+};
+
+async function readXlsxFiles(form: FormData): Promise<{ name: string; bytes: Uint8Array }[] | { error: string }> {
+  const files = form.getAll("files").filter((f): f is File => f instanceof File && f.size > 0);
+  if (files.length === 0) return { error: "Choose one or more Toast Sales Summary files (.xlsx)." };
+  if (files.length > MAX_XLSX_FILES) return { error: `Choose at most ${MAX_XLSX_FILES} files at a time.` };
+  const notExcel = files.find((f) => !/\.xlsx$/i.test(f.name));
+  if (notExcel) return { error: `${notExcel.name} isn't an Excel (.xlsx) file.` };
+  const tooBig = files.find((f) => f.size > MAX_XLSX_BYTES);
+  if (tooBig) return { error: `${tooBig.name} is too big to be a Sales Summary.` };
+  if (files.reduce((t, f) => t + f.size, 0) > MAX_XLSX_TOTAL) {
+    return { error: "Those files are too big to import together. Choose fewer at a time." };
+  }
+  return Promise.all(files.map(async (f) => ({ name: f.name, bytes: new Uint8Array(await f.arrayBuffer()) })));
+}
+
+/** Reads every file, matches each to a shop, and lists what can't be imported and why. */
+function resolveMonths(entity: LoadedEntity, form: FormData, files: { name: string; bytes: Uint8Array }[]) {
+  const needed = Object.values(toastMonthAccounts).filter((c) => c !== toastMonthAccounts.overShort);
+  const missing = needed.filter((code) => !entity.accounts.some((a) => a.code === code));
+  if (missing.length > 0) {
+    return {
+      error: `Toast imports use accounts ${needed.join(", ")} from the food & beverage chart. Missing: ${missing.join(", ")}.`,
+    };
+  }
+  const chosen = entity.locations.find((l) => l.id === String(form.get("locationId") ?? ""));
+  const rows: ResolvedMonth[] = [];
+  const problems: string[] = [];
+  for (const file of files) {
+    let parsed;
+    try {
+      parsed = parseToastSummary(readXlsx(file.bytes), file.name, entity.currency);
+    } catch (error) {
+      problems.push(`${file.name}: ${error instanceof XlsxError ? error.message : "the file can't be read."}`);
+      continue;
+    }
+    if ("error" in parsed) {
+      problems.push(`${file.name}: ${parsed.error}`);
+      continue;
+    }
+    const m = parsed.month;
+    const location =
+      chosen ?? matchLocation(m.locationName ?? file.name.replace(/\.xlsx$/i, ""), entity.locations);
+    if (!location) {
+      problems.push(
+        m.locationName
+          ? `${file.name}: no shop matches "${m.locationName}". Choose the shop above, or rename the shop in Settings.`
+          : `${file.name}: the report doesn't name its shop. Choose the shop above.`,
+      );
+      continue;
+    }
+    const ref = monthRef(location.id, m.month);
+    if (rows.some((r) => r.ref === ref)) {
+      problems.push(`${file.name}: another file is also ${location.name}, ${monthLabel(m.month)}.`);
+      continue;
+    }
+    rows.push({ fileName: file.name, month: m, location, ref });
+  }
+  rows.sort((a, b) => a.month.month.localeCompare(b.month.month) || a.location.name.localeCompare(b.location.name));
+  return { rows, problems };
+}
+
+/** For each row: already imported, or that shop's daily sales for the month are already in. */
+async function monthStatus(entityId: string, rows: ResolvedMonth[]) {
+  if (rows.length === 0) return { done: new Set<string>(), daily: new Set<string>() };
+  const done = await existingRefs(entityId, rows.map((r) => r.ref));
+  const dailyEntries = await db.journalEntry.findMany({
+    where: {
+      entityId,
+      OR: rows.map((r) => ({ externalRef: { startsWith: `toast:${r.location.id}:${r.month.month}-` } })),
+    },
+    select: { externalRef: true },
+  });
+  // "toast:<shop>:2026-07-14" → the month's ref, "toast-month:<shop>:2026-07".
+  const daily = new Set(
+    dailyEntries.map((e) => {
+      const [, shop, date] = e.externalRef!.split(":");
+      return monthRef(shop, date.slice(0, 7));
+    }),
+  );
+  return { done, daily };
+}
+
+/** Step 1: read every file and show one row per shop and month. Nothing is recorded. */
+export async function previewToastMonthImport(_prev: ImportState, form: FormData): Promise<ImportState> {
+  const ctx = await requireRole("MEMBER");
+  const entity = await loadEntity(ctx, form);
+  if (!entity) return { error: "Company not found." };
+  const files = await readXlsxFiles(form);
+  if ("error" in files) return { error: files.error };
+  const result = resolveMonths(entity, form, files);
+  if ("error" in result) return { error: result.error };
+  if (result.rows.length === 0) return { error: "None of the files could be imported.", problems: result.problems };
+
+  const { done, daily } = await monthStatus(entity.id, result.rows);
+  return {
+    problems: result.problems,
+    monthRows: result.rows.map(({ fileName, month: m, location, ref }) => ({
+      fileName,
+      label: monthLabel(m.month),
+      locationName: location.name,
+      grossSales: m.grossSales.toString(),
+      discounts: m.discounts.toString(),
+      netSales: m.netSales.toString(),
+      tax: m.tax.toString(),
+      tips: m.tips.toString(),
+      giftCardsSold: m.giftCardsSold.toString(),
+      card: m.card.toString(),
+      cash: m.cash.toString(),
+      giftCardsRedeemed: m.giftCardsRedeemed.toString(),
+      otherPayments: m.otherPayments.toString(),
+      overShort: m.overShort.toString(),
+      status: done.has(ref) ? "imported" : daily.has(ref) ? "daily" : "new",
+    })),
+  };
+}
+
+/** Step 2: read the same files again and record one entry per shop and month. */
+export async function commitToastMonthImport(_prev: ImportState, form: FormData): Promise<ImportState> {
+  const ctx = await requireRole("MEMBER");
+  const entity = await loadEntity(ctx, form);
+  if (!entity) return { error: "Company not found." };
+  const files = await readXlsxFiles(form);
+  if ("error" in files) return { error: files.error };
+  const result = resolveMonths(entity, form, files);
+  if ("error" in result) return { error: result.error };
+
+  const { done, daily } = await monthStatus(entity.id, result.rows);
+  const fresh = result.rows.filter((r) => !done.has(r.ref) && !daily.has(r.ref));
+  const byCode = new Map(entity.accounts.map((a) => [a.code, a.id]));
+  const needsOverShort = fresh.some((r) => toastMonthCodes(r.month).includes(toastMonthAccounts.overShort));
+  const overShortMissing = needsOverShort && !byCode.has(toastMonthAccounts.overShort);
+  if (overShortMissing && !hasRole(ctx.role, "ADMIN")) {
+    return {
+      error:
+        `Some months have a few cents of over/short, which go to account ${toastMonthAccounts.overShort} ` +
+        "Cash over/short. Ask an admin or owner to add it in Chart of accounts, or to do this import.",
+    };
+  }
+
+  let imported = 0;
+  try {
+    await db.$transaction(
+      async (tx) => {
+        if (overShortMissing) {
+          // Companies set up before this account was in the chart get it now, with an audit entry.
+          const group = "OPERATING_EXPENSE" as const;
+          const account = await tx.ledgerAccount.create({
+            data: {
+              entityId: entity.id,
+              code: toastMonthAccounts.overShort,
+              name: "Cash over/short",
+              group,
+              type: typeOfGroup(group),
+              description: 'Small differences between what customers paid and what they owed (Toast\'s "unpaid orders").',
+            },
+          });
+          await recordAudit(tx, {
+            organizationId: ctx.organization.id,
+            actorId: ctx.user.id,
+            action: "create",
+            objectType: "LedgerAccount",
+            objectId: account.id,
+            after: JSON.parse(JSON.stringify(account)),
+          });
+          byCode.set(account.code, account.id);
+        }
+        for (const row of fresh) {
+          await postEntry(tx, {
+            organizationId: ctx.organization.id,
+            entityId: entity.id,
+            date: parseEntryDate(row.month.to)!,
+            memo: `Toast sales, ${row.location.name}, ${monthLabel(row.month.month)}`,
+            kind: "MONEY_IN",
+            source: "POS_IMPORT",
+            lines: toastMonthLines(row.month).map((l) => ({
+              accountId: byCode.get(l.code)!,
+              locationId: row.location.id,
+              debit: l.debit,
+              credit: l.credit,
+            })),
+            actorId: ctx.user.id,
+            externalRef: row.ref,
+          });
+          imported++;
+        }
+      },
+      { timeout: 120_000 },
+    );
+  } catch (error) {
+    if (error instanceof PostingError) return { error: `Nothing was imported. ${error.message}` };
+    throw error;
+  }
+  refresh();
+  const skipped = result.rows.length - fresh.length;
+  const plural = (n: number) => `${n} month${n === 1 ? "" : "s"}`;
+  return {
+    done:
+      `Imported ${plural(imported)} of sales.` +
+      (skipped ? ` ${plural(skipped)} were already in the books, so they were skipped.` : ""),
+  };
 }
