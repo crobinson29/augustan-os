@@ -97,7 +97,7 @@ made every test file fail with "reading 'config'". Keep it off.)
 
 ## Status: what's built and what's missing
 
-_Checked 2026-12-18: 282 tests passing._
+_Checked 2026-12-19: 285 tests passing._
 
 ### 1. Dashboard: mostly built
 
@@ -111,7 +111,8 @@ Missing:
 - [x] Ratio tiles: food cost %, labor %, prime cost %, franchise fees %, each naming the
       shop that stands out (or "All shops 8.0%" when none does)
 - [x] Any date range (same picker as Reports; default last month), compared with the
-      period before; 12-month chart
+      period before only when the books cover all of it (`comparisonPeriod`; otherwise
+      "No records before …"); 12-month chart
 - [x] A question box that opens Ask Augustan
 - [x] "Against budget" row: net sales, food & packaging, labor and net profit against
       budget (green better, red worse), each naming the shop that stands out
@@ -250,9 +251,10 @@ PDFs come from our own small writer ([src/lib/pdf.ts](src/lib/pdf.ts)), no packa
    1% of budgeted sales with nothing recorded are pointed out (`nothingRecorded`).
 9. ~~Dashboard budget tiles.~~ Done.
 10. ~~Comparing shops in command mode.~~ Done (`compare_shops`).
-11. Next free work: to be chosen with the user. Known quirk: the dashboard's "vs the
-    days before" compares a long period (e.g. "2026 so far") with the same number of days
-    before it, which can be mostly empty in the demo (e.g. ▲ 1953%).
+11. ~~Dashboard "vs the days before" showing nonsense like ▲ 1953%.~~ Fixed (`comparisonPeriod`).
+12. Next: test the imports with the pilot's real files (a Toast sales export, a QuickBooks
+    trial balance, and whether the shops are one company or an LLC each). Keep real files
+    out of git and out of AI mode.
 
 ## Known out-of-date docs (fix when touching them)
 

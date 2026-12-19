@@ -196,6 +196,18 @@ export function previousPeriod(from: string, to: string): { from: string; to: st
   return { from: dayText(start - days * 86_400_000), to: dayText(start - 86_400_000) };
 }
 
+/**
+ * The earlier period to compare with (see previousPeriod), but only when the books cover
+ * all of it: comparing with days before anything was recorded makes nonsense like
+ * ▲ 1953%. `booksStart` is the first day with any entry (YYYY-MM-DD); null means no
+ * entries at all. Null when there's nothing fair to compare with.
+ */
+export function comparisonPeriod(from: string, to: string, booksStart: string | null): { from: string; to: string } | null {
+  const before = previousPeriod(from, to);
+  if (!before || booksStart === null || before.from < booksStart) return null;
+  return before;
+}
+
 /** An amount spread evenly over the days of a period, e.g. average daily sales. */
 export function averagePerDay(total: bigint, from: string, to: string): bigint | null {
   const days = daysInclusive(from, to);

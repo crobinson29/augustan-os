@@ -6,11 +6,11 @@ import { PageHeader } from "@/components/page-header";
 import { formatMoney, money } from "@/lib/money";
 import { requireMember } from "@/lib/session";
 import {
+  comparisonPeriod,
   costBreakdown,
   formatBps,
   isWholeMonth,
   percentChange,
-  previousPeriod,
   ratioBps,
   shopRatios,
   type ShopRatios,
@@ -26,7 +26,7 @@ import {
   type Variance,
 } from "@/modules/finance/budgets";
 import { toDateInput } from "@/modules/finance/journal";
-import { accountTotals, cashOnDate, loadScope, monthlyTotals, readPeriod } from "@/modules/finance/report-data";
+import { accountTotals, booksStartDate, cashOnDate, loadScope, monthlyTotals, readPeriod } from "@/modules/finance/report-data";
 import { profitAndLoss, quickPeriods } from "@/modules/finance/reports";
 import { ask } from "./command/actions";
 import { ReportFilters } from "./reports/report-parts";
@@ -60,18 +60,20 @@ async function DashboardView({ searchParams }: { searchParams: PageProps<"/">["s
   const quick = quickPeriods(new Date());
   const [thisMonth, lastMonth] = quick;
   const { from, to } = readPeriod(one(params.from), one(params.to), one(params.period) === "this" ? thisMonth : lastMonth);
-  const before = previousPeriod(from, to)!;
   const byCompany = scope.key === "all";
+  // Compare with the period before only when the books cover all of it.
+  const booksStart = await booksStartDate(scope);
+  const before = comparisonPeriod(from, to, booksStart);
 
   const [cash, months, totals, beforeTotals] = await Promise.all([
     cashOnDate(scope, today),
     monthlyTotals(scope, to, 12),
     accountTotals({ scope, from, to, columns: byCompany ? "entity" : "location", incomeAndExpenseOnly: true }),
-    accountTotals({ scope, from: before.from, to: before.to, columns: "none", incomeAndExpenseOnly: true }),
+    before ? accountTotals({ scope, from: before.from, to: before.to, columns: "none", incomeAndExpenseOnly: true }) : null,
   ]);
   const pl = profitAndLoss(totals);
   const costs = costBreakdown(totals);
-  const earlier = costBreakdown(beforeTotals);
+  const earlier = beforeTotals ? costBreakdown(beforeTotals) : null;
   const ratios = shopRatios(costs);
   const allCosts = costs.variableCosts + costs.fixedCosts;
 
@@ -84,12 +86,21 @@ async function DashboardView({ searchParams }: { searchParams: PageProps<"/">["s
   const periodLabel =
     quick.find((p) => p.from === from && p.to === to)?.label ??
     (isWholeMonth(from, to) ? longMonth(from) : `${from} to ${to}`);
-  const compareLabel = isWholeMonth(before.from, before.to)
-    ? longMonth(before.from).split(" ")[0]
-    : "the days before";
+  const compareLabel = !before
+    ? ""
+    : isWholeMonth(before.from, before.to)
+      ? longMonth(before.from).split(" ")[0]
+      : "the days before";
+  const shortDay = (day: string) =>
+    new Date(`${day}T00:00:00Z`).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
+  // Said instead of a percentage when the books don't reach back far enough.
+  const nothingEarlier = booksStart
+    ? `No records before ${shortDay(booksStart)}`
+    : "Nothing earlier to compare";
 
   /** "▲ 12.5% vs October", green when the change is good news. */
-  const change = (now: bigint, then: bigint, goodWhenUp: boolean) => {
+  const change = (now: bigint, then: bigint | null, goodWhenUp: boolean) => {
+    if (then === null) return nothingEarlier;
     const bps = percentChange(now, then);
     if (bps === null) return null;
     const up = bps >= 0;
@@ -102,8 +113,13 @@ async function DashboardView({ searchParams }: { searchParams: PageProps<"/">["s
 
   const moneyTiles: TileProps[] = [
     { label: "Cash today", value: fmt(cash), href: `/reports/cash-flow?entity=${scope.key}`, note: "Registers, safe and bank" },
-    { label: "Net sales", value: fmt(costs.netSales), href: plHref, note: change(costs.netSales, earlier.netSales, true) },
-    { label: "Costs", value: fmt(allCosts), href: plHref, note: change(allCosts, earlier.variableCosts + earlier.fixedCosts, false) },
+    { label: "Net sales", value: fmt(costs.netSales), href: plHref, note: change(costs.netSales, earlier?.netSales ?? null, true) },
+    {
+      label: "Costs",
+      value: fmt(allCosts),
+      href: plHref,
+      note: change(allCosts, earlier ? earlier.variableCosts + earlier.fixedCosts : null, false),
+    },
     {
       label: "Net profit",
       value: fmt(costs.netProfit),

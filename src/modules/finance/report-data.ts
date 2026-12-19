@@ -202,6 +202,22 @@ export async function monthlyTotals(scope: ReportScope, to: string, months: numb
 }
 
 /** Total balance of the cash accounts (1000–1099) at the end of a day. */
+/**
+ * The day the books start for the scope (YYYY-MM-DD): the first entry date, or for several
+ * companies the latest of their first dates, so every company is covered from then on.
+ * Null when a company has no entries yet.
+ */
+export async function booksStartDate(scope: ReportScope): Promise<string | null> {
+  const firsts = await db.journalEntry.groupBy({
+    by: ["entityId"],
+    where: { entityId: { in: scope.entityIds } },
+    _min: { date: true },
+  });
+  const dates = firsts.map((f) => f._min.date).filter((d): d is Date => d !== null);
+  if (dates.length < scope.entityIds.length) return null;
+  return new Date(Math.max(...dates.map((d) => d.getTime()))).toISOString().slice(0, 10);
+}
+
 export async function cashOnDate(scope: ReportScope, to: string): Promise<bigint> {
   const sum = await db.journalLine.aggregate({
     where: {

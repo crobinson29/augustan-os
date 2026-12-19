@@ -4,6 +4,7 @@ import {
   averagePerDay,
   breakEvenSales,
   cashRunway,
+  comparisonPeriod,
   costBreakdown,
   daysInclusive,
   divRound,
@@ -197,6 +198,30 @@ describe("periods", () => {
     expect(previousPeriod("2026-12-01", "2026-12-18")).toEqual({ from: "2026-11-13", to: "2026-11-30" });
     expect(previousPeriod("2026-11-15", "2026-11-15")).toEqual({ from: "2026-11-14", to: "2026-11-14" });
     expect(previousPeriod("2026-11-30", "2026-11-01")).toBeNull();
+  });
+});
+
+describe("comparing only with recorded days", () => {
+  // The demo's books start with opening balances on 2025-11-30.
+  const start = "2025-11-30";
+
+  test("compares when the books cover the whole earlier period", () => {
+    expect(comparisonPeriod("2026-11-01", "2026-11-30", start)).toEqual({ from: "2026-10-01", to: "2026-10-31" });
+    expect(comparisonPeriod("2026-12-01", "2026-12-18", start)).toEqual({ from: "2026-11-13", to: "2026-11-30" });
+    // Starting exactly on the first day counts.
+    expect(comparisonPeriod("2025-12-01", "2025-12-01", start)).toEqual({ from: "2025-11-30", to: "2025-11-30" });
+  });
+
+  test("no comparison when the earlier period starts before the books do", () => {
+    // "2026 so far" against the same number of days in 2025: almost all before the books.
+    expect(comparisonPeriod("2026-01-01", "2026-12-18", start)).toBeNull();
+    // The first whole month has no whole month before it.
+    expect(comparisonPeriod("2025-12-01", "2025-12-31", start)).toBeNull();
+  });
+
+  test("no comparison without any entries, or for an invalid period", () => {
+    expect(comparisonPeriod("2026-11-01", "2026-11-30", null)).toBeNull();
+    expect(comparisonPeriod("2026-11-30", "2026-11-01", start)).toBeNull();
   });
 });
 
