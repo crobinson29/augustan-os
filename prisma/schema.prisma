@@ -159,13 +159,15 @@ model Entity {
   createdAt          DateTime  @default(now()) @map("created_at")
   updatedAt          DateTime  @updatedAt @map("updated_at")
 
-  organization  Organization    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  organization  Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   locations     Location[]
   accounts      LedgerAccount[]
   entries       JournalEntry[]
   yearEndCloses YearEndClose[]
   invoices      Invoice[]
   budgets       Budget[]
+  employees     Employee[]
+  payroll       PayrollSettings?
 
   @@unique([organizationId, name])
   @@map("entities")
@@ -187,6 +189,7 @@ model Location {
   lines       JournalLine[]
   invoices    Invoice[]
   budgetLines BudgetLine[]
+  employees   Employee[]
 
   @@unique([entityId, name])
   @@map("locations")
@@ -612,4 +615,137 @@ model BudgetLine {
 
   @@index([budgetId, locationId])
   @@map("budget_lines")
+}
+
+// ─── Payroll ────────────────────────────────────────────────────────────────
+// Payroll only calculates: wages, tips, withholding, stubs and entries. Paying people and
+// filing taxes stay with the business (or its payroll service). Rates: src/modules/payroll/tax-rates.ts.
+
+enum PayFrequency {
+  WEEKLY
+  BIWEEKLY
+  SEMIMONTHLY
+  MONTHLY
+}
+
+/// How card tips reach staff: with the paycheck, or handed out from the day's cash.
+enum CardTipPayout {
+  PAYCHECK
+  CASH_DEPOSIT
+}
+
+/// W-4 Step 1(c).
+enum FilingStatus {
+  SINGLE
+  MARRIED_JOINT
+  HEAD_OF_HOUSEHOLD
+}
+
+enum PayChangeKind {
+  /// The starting rate.
+  HIRE
+  /// Pay raised by an amount.
+  PROMOTION
+  /// Pay lowered by an amount.
+  DEMOTION
+  TERMINATION
+  REHIRE
+}
+
+/// One company's payroll choices. A company without a row uses the defaults below.
+model PayrollSettings {
+  id                        String        @id @default(uuid(7)) @db.Uuid
+  entityId                  String        @unique @map("entity_id") @db.Uuid
+  /// Two-letter state code (or DC): sets the minimum wage and the state income tax.
+  workState                 String        @default("MS") @map("work_state") @db.Char(2)
+  payFrequency              PayFrequency  @default(BIWEEKLY) @map("pay_frequency")
+  cardTipPayout             CardTipPayout @default(PAYCHECK) @map("card_tip_payout")
+  /// The employer's own state unemployment rate (basis points) and wage base (cents),
+  /// from the state's yearly notice. Empty = not set yet.
+  stateUnemploymentRateBps  Int?          @map("state_unemployment_rate_bps")
+  stateUnemploymentWageBase BigInt?       @map("state_unemployment_wage_base")
+  // Employer IDs printed on stubs and needed for deposits and filings. Empty = not set.
+  /// Federal Employer Identification Number, e.g. 12-3456789.
+  federalEin                String?       @map("federal_ein")
+  /// The state withholding and unemployment account numbers.
+  stateWithholdingId        String?       @map("state_withholding_id")
+  stateUnemploymentId       String?       @map("state_unemployment_id")
+  createdAt                 DateTime      @default(now()) @map("created_at")
+  updatedAt                 DateTime      @updatedAt @map("updated_at")
+
+  entity Entity @relation(fields: [entityId], references: [id], onDelete: Cascade)
+
+  @@map("payroll_settings")
+}
+
+/// Someone on payroll. Paid hourly. Never deleted: a person who leaves is terminated
+/// (terminatedOn set), which keeps their pay history for tax forms.
+model Employee {
+  id                String       @id @default(uuid(7)) @db.Uuid
+  entityId          String       @map("entity_id") @db.Uuid
+  /// The shop they work at; their wages are recorded against it.
+  locationId        String       @map("location_id") @db.Uuid
+  firstName         String       @map("first_name")
+  lastName          String       @map("last_name")
+  jobTitle          String       @default("") @map("job_title")
+  /// Current pay, in cents per hour. Every change is also a row in EmployeePayChange.
+  // Contact and home address: printed on pay stubs and the W-2.
+  email             String       @default("")
+  addressLine1      String       @default("") @map("address_line1")
+  addressLine2      String       @default("") @map("address_line2")
+  city              String       @default("")
+  /// Two-letter state code of their home (can differ from the work state).
+  homeState         String       @default("") @map("home_state")
+  postalCode        String       @default("") @map("postal_code")
+  // Social Security numbers are not stored yet: they need encryption first (see CLAUDE.md).
+  hourlyRate        BigInt       @map("hourly_rate")
+  hiredOn           DateTime     @map("hired_on") @db.Date
+  /// Last day worked. Empty while they still work here.
+  terminatedOn      DateTime?    @map("terminated_on") @db.Date
+  terminationReason String?      @map("termination_reason")
+  // W-4 (federal) and state withholding choices. Yearly amounts unless noted; cents.
+  filingStatus      FilingStatus @default(SINGLE) @map("filing_status")
+  w4Step2           Boolean      @default(false) @map("w4_step2")
+  w4Step3Credits    BigInt       @default(0) @map("w4_step3_credits")
+  w4Step4aOther     BigInt       @default(0) @map("w4_step4a_other")
+  w4Step4bDeduction BigInt       @default(0) @map("w4_step4b_deduction")
+  /// Extra federal withholding each paycheck.
+  w4Step4cExtra     BigInt       @default(0) @map("w4_step4c_extra")
+  /// IL-W-4 allowances (Illinois only).
+  ilLine1           Int          @default(0) @map("il_line1")
+  ilLine2           Int          @default(0) @map("il_line2")
+  /// Extra state withholding each paycheck.
+  stateExtra        BigInt       @default(0) @map("state_extra")
+  createdAt         DateTime     @default(now()) @map("created_at")
+  updatedAt         DateTime     @updatedAt @map("updated_at")
+
+  entity     Entity              @relation(fields: [entityId], references: [id], onDelete: Cascade)
+  location   Location            @relation(fields: [locationId], references: [id], onDelete: NoAction)
+  payChanges EmployeePayChange[]
+
+  @@index([entityId, terminatedOn])
+  @@map("employees")
+}
+
+/// Pay history: hires, raises, cuts, terminations and rehires. Rows are only added.
+model EmployeePayChange {
+  id          String        @id @default(uuid(7)) @db.Uuid
+  employeeId  String        @map("employee_id") @db.Uuid
+  kind        PayChangeKind
+  /// The day the change takes effect (a new rate counts from this day).
+  effectiveOn DateTime      @map("effective_on") @db.Date
+  /// Cents per hour before and after (the same for terminations and rehires).
+  oldRate     BigInt?       @map("old_rate")
+  newRate     BigInt        @map("new_rate")
+  oldTitle    String?       @map("old_title")
+  newTitle    String?       @map("new_title")
+  note        String        @default("")
+  /// The user who made the change; empty for the demo data.
+  createdById String?       @map("created_by_id") @db.Uuid
+  createdAt   DateTime      @default(now()) @map("created_at")
+
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@index([employeeId, effectiveOn])
+  @@map("employee_pay_changes")
 }

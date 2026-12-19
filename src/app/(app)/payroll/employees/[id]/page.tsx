@@ -1,0 +1,126 @@
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { Suspense } from "react";
+import { PageHeader } from "@/components/page-header";
+import { db } from "@/lib/db";
+import { requireMember } from "@/lib/session";
+import { describePayChange, employmentStatus, filingStatuses, stateOptions, terminationReasons } from "@/modules/payroll/employees";
+import { minimumWageFor } from "@/modules/payroll/paycheck";
+import { dayText, loadEmployee, todayText, wageRulesFor } from "@/modules/payroll/payroll-data";
+import { EmployeeForm, PayButtons } from "../../payroll-forms";
+import { amountText, canSeePayroll, longDate, PayrollNotAllowed, perHour } from "../../shared";
+
+export default function EmployeePage({ params }: PageProps<"/payroll/employees/[id]">) {
+  return (
+    <Suspense fallback={<p className="mt-6 text-sm text-muted">Loading…</p>}>
+      <EmployeeView params={params} />
+    </Suspense>
+  );
+}
+
+async function EmployeeView({ params }: { params: PageProps<"/payroll/employees/[id]">["params"] }) {
+  const { organization, role } = await requireMember();
+  if (!canSeePayroll(role)) return <PayrollNotAllowed />;
+  const { id } = await params;
+  const found = await loadEmployee(organization.id, id);
+  if (!found) notFound();
+  const { employee: e, now } = found;
+  const today = todayText();
+  const status = employmentStatus(now.terminatedOn, today);
+  const rules = await wageRulesFor(e.entityId);
+  const minimum = minimumWageFor(rules.state, rules.rates);
+  const shops = await db.location.findMany({
+    where: { entityId: e.entityId, OR: [{ archivedAt: null }, { id: e.locationId }] },
+    orderBy: [{ code: "asc" }, { name: "asc" }],
+    select: { id: true, name: true },
+  });
+  const multiCompany = (await db.entity.count({ where: { organizationId: organization.id, archivedAt: null } })) > 1;
+
+  return (
+    <>
+      <PageHeader title={`${e.firstName} ${e.lastName}`} description={[e.jobTitle, e.location.name].filter(Boolean).join(" · ")} />
+      <div className="mt-6 flex flex-col gap-4">
+        <Link href={`/payroll${multiCompany ? `?entity=${e.entityId}` : ""}`} className="text-sm text-accent hover:underline">
+          ‹ Payroll
+        </Link>
+        <div className="grid gap-6 xl:grid-cols-[24rem_1fr]">
+          <div className="flex flex-col gap-6">
+            <section className="rounded-[10px] border border-line bg-panel p-5">
+              <p className="text-[13px] text-muted">Hourly pay</p>
+              <p className={`mt-1 text-3xl font-semibold tabular-nums ${status !== "terminated" && e.hourlyRate < minimum ? "text-bad" : "text-ink"}`}>
+                {perHour(e.hourlyRate)}
+              </p>
+              <p className="mt-1 text-sm text-muted">
+                {status === "active"
+                  ? `Working since ${longDate(now.hiredOn)}`
+                  : status === "leaving"
+                    ? `Last day ${longDate(now.terminatedOn!)}`
+                    : `Left ${longDate(now.terminatedOn!)}${e.terminationReason ? ` (${e.terminationReason})` : ""}`}
+              </p>
+              {status !== "terminated" && e.hourlyRate < minimum ? (
+                <p className="mt-2 text-sm text-bad">
+                  Below {rules.rates.states[rules.state].name}&apos;s minimum wage of {perHour(minimum)}.
+                </p>
+              ) : null}
+              <PayButtons
+                id={e.id}
+                today={today}
+                terminated={now.terminatedOn !== null}
+                rateText={perHour(e.hourlyRate)}
+                reasons={terminationReasons}
+              />
+            </section>
+
+            <section className="rounded-[10px] border border-line bg-panel">
+              <h2 className="border-b border-line px-5 py-3 text-sm font-semibold text-ink">Pay history</h2>
+              <ol className="divide-y divide-line">
+                {e.payChanges.map((c) => (
+                  <li key={c.id} className="px-5 py-3 text-sm">
+                    <p className="text-ink">{describePayChange(c)}</p>
+                    <p className="mt-0.5 text-xs text-muted">
+                      {longDate(dayText(c.effectiveOn))}
+                      {c.note ? ` · ${c.note}` : ""}
+                    </p>
+                  </li>
+                ))}
+              </ol>
+            </section>
+          </div>
+
+          <section className="rounded-[10px] border border-line bg-panel p-5">
+            <h2 className="mb-4 text-sm font-semibold text-ink">Details</h2>
+            <EmployeeForm
+              id={e.id}
+              entityId={e.entityId}
+              shops={shops.map((s) => ({ value: s.id, label: s.name }))}
+              states={stateOptions(rules.rates).map((s) => ({ value: s.code, label: s.name }))}
+              filingStatuses={filingStatuses}
+              initial={{
+                firstName: e.firstName,
+                lastName: e.lastName,
+                locationId: e.locationId,
+                jobTitle: e.jobTitle,
+                hiredOn: now.hiredOn,
+                email: e.email,
+                addressLine1: e.addressLine1,
+                addressLine2: e.addressLine2,
+                city: e.city,
+                homeState: e.homeState,
+                postalCode: e.postalCode,
+                filingStatus: e.filingStatus,
+                w4Step2: e.w4Step2,
+                w4Step3Credits: amountText(e.w4Step3Credits),
+                w4Step4aOther: amountText(e.w4Step4aOther),
+                w4Step4bDeduction: amountText(e.w4Step4bDeduction),
+                w4Step4cExtra: amountText(e.w4Step4cExtra),
+                ilLine1: e.ilLine1 ? String(e.ilLine1) : "",
+                ilLine2: e.ilLine2 ? String(e.ilLine2) : "",
+                stateExtra: amountText(e.stateExtra),
+              }}
+            />
+          </section>
+        </div>
+      </div>
+    </>
+  );
+}

@@ -15,6 +15,7 @@ import { createDefaultChart } from "../src/modules/finance/default-chart";
 import { postEntry, saveOpeningBalances } from "../src/modules/finance/post-entry";
 import { recordInvoice, recordPayment, saveDraft } from "../src/modules/operations/invoice-posting";
 import { buildDemoBudget, buildDemoYear, DEMO_BUDGET_YEAR, DEMO_FIRST_DAY, DEMO_OPENING_DATE } from "./demo-data";
+import { buildDemoStaff, DEMO_WORK_STATE } from "./demo-staff";
 
 const db = new PrismaClient({
   adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL! }),
@@ -71,6 +72,7 @@ async function main() {
   await ensureDemoTransactions();
   await ensureDemoInvoices();
   await ensureDemoBudget();
+  await ensureDemoPayroll();
 }
 
 /** True if the demo company has activity but none from its first year (December 2024 – November 2025). */
@@ -102,6 +104,8 @@ async function deleteDemoOrganization() {
     // Invoices and bills point at their entries, so they go first.
     db.invoice.deleteMany({ where: { entity: { organizationId: org.id } } }),
     db.budget.deleteMany({ where: { entity: { organizationId: org.id } } }),
+    // Employees point at shops, which the database won't delete while they do.
+    db.employee.deleteMany({ where: { entity: { organizationId: org.id } } }),
     db.journalEntry.deleteMany({ where: { entity: { organizationId: org.id } } }),
     db.organization.delete({ where: { id: org.id } }),
   ]);
@@ -416,4 +420,41 @@ async function ensureDemoBudget() {
     });
   });
   console.log(`Added the demo ${DEMO_BUDGET_YEAR} budget (${lines.length} amounts).`);
+}
+
+/** Payroll settings (Mississippi, every two weeks, card tips with the paycheck) and the staff. */
+async function ensureDemoPayroll() {
+  const entity = await db.entity.findFirst({ where: { organization: { slug: DEMO_SLUG } }, include: { locations: true } });
+  if (!entity) return;
+  if (!(await db.payrollSettings.findUnique({ where: { entityId: entity.id } }))) {
+    await db.payrollSettings.create({ data: { entityId: entity.id, workState: DEMO_WORK_STATE } });
+  }
+  if ((await db.employee.count({ where: { entityId: entity.id } })) > 0) return;
+  const shopId = new Map(entity.locations.flatMap((l) => (l.code ? [[l.code, l.id] as const] : [])));
+  const staff = buildDemoStaff([...shopId.keys()].sort());
+  const day = (s: string) => new Date(`${s}T00:00:00Z`);
+  await db.$transaction(async (tx) => {
+    for (const p of staff) {
+      const { changes, shopCode, hiredOn, terminatedOn, ...rest } = p;
+      await tx.employee.create({
+        data: {
+          ...rest,
+          entityId: entity.id,
+          locationId: shopId.get(shopCode)!,
+          hiredOn: day(hiredOn),
+          terminatedOn: terminatedOn ? day(terminatedOn) : null,
+          payChanges: { create: changes.map((c) => ({ ...c, effectiveOn: day(c.effectiveOn) })) },
+        },
+      });
+    }
+    await recordAudit(tx, {
+      organizationId: entity.organizationId,
+      actorId: null,
+      action: "create",
+      objectType: "employee",
+      objectId: entity.id,
+      after: { employees: staff.length, source: "demo seed" },
+    });
+  });
+  console.log(`Added ${staff.length} demo employees.`);
 }

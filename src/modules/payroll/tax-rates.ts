@@ -285,3 +285,15 @@ export const DEFAULT_PAY_FREQUENCY = "BIWEEKLY" as const;
 export function ratesFor(payDate: string): YearRates | null {
   return payrollRates[Number(payDate.slice(0, 4))] ?? null;
 }
+
+/**
+ * The rates for a date's year, or the newest year in this file when that year hasn't been
+ * added yet (`stale` true, so screens can say so). For checks like the minimum wage on
+ * employee screens; pay runs must use `ratesFor` and refuse a missing year.
+ */
+export function ratesOrLatest(date: string): { rates: YearRates; year: number; stale: boolean } {
+  const wanted = Number(date.slice(0, 4));
+  if (payrollRates[wanted]) return { rates: payrollRates[wanted], year: wanted, stale: false };
+  const year = Math.max(...Object.keys(payrollRates).map(Number));
+  return { rates: payrollRates[year], year, stale: true };
+}

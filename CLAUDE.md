@@ -116,7 +116,7 @@ Shared test code lives in `tests/support/`.)
 
 ## Status: what's built and what's missing
 
-_Checked 2026-12-19: 390 tests passing._
+_Checked 2026-12-19: 416 tests passing._
 
 ### 1. Dashboard: mostly built
 
@@ -383,9 +383,30 @@ PDFs come from our own small writer ([src/lib/pdf.ts](src/lib/pdf.ts)), no packa
     biweekly direct deposit; CASH_DEPOSIT = from the day's cash, taxed but not paid again).
     Pilot facts: biweekly, hourly; cash tips kept after each shift, card tips through the POS; a
     payroll service files today; the demo uses Mississippi's (federal $7.25) minimum wage.
-    **Step 2 next**: employee records (with pay history; Terminate, Promote / Demote by an amount),
-    payroll settings, then pay runs, stubs, journal entries, tax export. **2027 rates must be
-    added before January pay runs.**
+    **Step 2 done**: tables `employees`, `employee_pay_changes` (pay history, rows only added) and
+    `payroll_settings` (one per company: work state, pay frequency, card tip payout, state
+    unemployment rate and wage base, EIN and state account numbers). Pure checks in
+    [employees.ts](src/modules/payroll/employees.ts) (tests in `tests/employees.test.ts`): `readEmployee`,
+    `readPayChange` (promote / demote **by an amount**, never below the state minimum wage),
+    `readTermination` (reason; last day up to 2 weeks ahead), `readRehire`, `rateOn(history, date)`
+    (the rate of the time; null while not employed), `readPayrollSettings`, `belowMinimum`.
+    `ratesOrLatest` in tax-rates.ts falls back to the newest year (screens warn). Pages (admins and
+    owners only, `canSeePayroll`): `/payroll` (staff by shop, Working / Terminated / All),
+    `/payroll/settings` (changing the state lists anyone now below its minimum wage),
+    `/payroll/employees/new` and `/payroll/employees/[id]` (wage with **Promote / Demote / Terminate**
+    under it, or Rehire; pay history; details incl. home address and W-4). Actions in
+    [payroll/actions.ts](src/app/(app)/payroll/actions.ts), audited. Demo staff from
+    [prisma/demo-staff.ts](prisma/demo-staff.ts) (tests in `tests/demo-staff.test.ts`): 53 working
+    (S1 13, S2 11, S3 14, S4 15) plus one seasonal worker per shop who left 2026-09-12; MS, biweekly.
+    Employees point at shops, so deleting a company must delete its employees first (the demo reset does).
+    **Room to become the payroll service later** (asked for by the user): calculation stays separate from
+    paying and filing; pay history is kept by date; employer IDs and employee home addresses are stored.
+    Still missing for that: SSNs (need encryption at rest first), bank details for direct deposit, and
+    pay run states beyond approved (paid, filed). Doing it for real also means ACH origination through a
+    bank, IRS/state e-filing enrollment, and state money-transmitter rules: cost and legal decisions for the user.
+    **Step 3 next**: pay runs (hours and tips per person per period, preview with `calculatePaycheck`
+    and `rateOn`, approve), then stubs, journal entries, tax export. **2027 rates must be added
+    before January pay runs.**
 
 ## Known out-of-date docs (fix when touching them)
 
