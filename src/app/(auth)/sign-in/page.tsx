@@ -11,6 +11,7 @@ export default function SignInPage() {
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
 
   async function onSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -41,13 +42,30 @@ export default function SignInPage() {
             <input name="email" type="email" autoComplete="email" required className={largeInputClass} />
           </Field>
           <Field label="Password">
-            <input
-              name="password"
-              type="password"
-              autoComplete="current-password"
-              required
-              className={largeInputClass}
-            />
+            <div className="relative">
+              <input
+                id="sign-in-password"
+                name="password"
+                type={showPassword ? "text" : "password"}
+                autoComplete="current-password"
+                autoCapitalize="off"
+                autoCorrect="off"
+                spellCheck={false}
+                required
+                className={`${largeInputClass} pr-16`}
+              />
+              {/* Shows the typed password as text, e.g. to check it on a phone. */}
+              <button
+                type="button"
+                onClick={() => setShowPassword((v) => !v)}
+                aria-controls="sign-in-password"
+                aria-pressed={showPassword}
+                aria-label={showPassword ? "Hide password" : "Show password"}
+                className="absolute inset-y-0 right-0 flex items-center rounded-r-lg px-3 text-sm font-medium text-accent hover:underline focus-visible:outline-2 focus-visible:outline-accent"
+              >
+                {showPassword ? "Hide" : "Show"}
+              </button>
+            </div>
           </Field>
           <div className="mt-2">
             <SubmitButton pending={pending} large>
