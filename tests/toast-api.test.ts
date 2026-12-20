@@ -4,12 +4,14 @@ import {
   addDays,
   businessDateParam,
   datesFrom,
+  isTimeZone,
+  readToastConnection,
   readToastGuid,
+  readToastHost,
   toCents,
   todayIn,
   toastDayProblem,
   toastDayTotals,
-  toastSettings,
   type ToastOrder,
 } from "@/modules/finance/toast-api";
 import { ToastApiError, ToastClient } from "@/modules/finance/toast-client";
@@ -159,15 +161,45 @@ describe("Toast helpers", () => {
     expect(readToastGuid("shop-1")).toBe("invalid");
   });
 
-  it("reads the settings from environment variables", () => {
-    expect(toastSettings({})).toEqual({ missing: ["TOAST_API_HOST", "TOAST_CLIENT_ID", "TOAST_CLIENT_SECRET", "TOAST_ORG"] });
-    const s = toastSettings({ TOAST_API_HOST: "api.example.test/", TOAST_CLIENT_ID: "id", TOAST_CLIENT_SECRET: "x", TOAST_ORG: "org" });
-    expect(s).toMatchObject({ host: "https://api.example.test", timeZone: "America/Chicago", organizationSlug: "org" });
-    expect(toastSettings({ TOAST_API_HOST: "http://a.test", TOAST_CLIENT_ID: "i", TOAST_CLIENT_SECRET: "s", TOAST_ORG: "o" })).toHaveProperty("missing");
-    expect(toastSettings({ TOAST_API_HOST: "http://127.0.0.1:4555", TOAST_CLIENT_ID: "i", TOAST_CLIENT_SECRET: "s", TOAST_ORG: "o" })).toHaveProperty("host");
-    expect(
-      toastSettings({ TOAST_API_HOST: "a.test", TOAST_CLIENT_ID: "i", TOAST_CLIENT_SECRET: "s", TOAST_ORG: "o", TOAST_TIME_ZONE: "Mars/Base" }),
-    ).toHaveProperty("missing");
+  it("reads Toast's API address: only Toast's own https servers (a local test one in development)", () => {
+    expect(readToastHost("ws-api.toasttab.com/")).toBe("https://ws-api.toasttab.com");
+    expect(readToastHost(" https://WS-sandbox-api.eng.toasttab.com ")).toBe("https://ws-sandbox-api.eng.toasttab.com");
+    expect(readToastHost("http://ws-api.toasttab.com")).toBeNull();
+    expect(readToastHost("api.example.test")).toBeNull();
+    expect(readToastHost("https://toasttab.com.evil.test")).toBeNull();
+    expect(readToastHost("https://eviltoasttab.com")).toBeNull();
+    expect(readToastHost("https://ws-api.toasttab.com/path?x=1")).toBeNull();
+    expect(readToastHost("https://ws-api.toasttab.com:8443")).toBeNull();
+    expect(readToastHost("http://127.0.0.1:4555")).toBeNull();
+    expect(readToastHost("http://127.0.0.1:4555", { allowLocal: true })).toBe("http://127.0.0.1:4555");
+    expect(readToastHost("")).toBeNull();
+    expect(isTimeZone("America/Chicago")).toBe(true);
+    expect(isTimeZone("Mars/Base")).toBe(false);
+  });
+});
+
+describe("readToastConnection (typed in on the Toast tab)", () => {
+  const text = { apiHost: "ws-api.toasttab.com", clientId: "client-123", clientSecret: "s3cret", timeZone: "" };
+  const first = { hasCredentials: false };
+
+  it("the first time, needs the address, client ID and secret; time zone defaults to Central", () => {
+    expect(readToastConnection(text, first)).toEqual({
+      values: { apiHost: "https://ws-api.toasttab.com", clientId: "client-123", clientSecret: "s3cret", timeZone: "America/Chicago" },
+    });
+    expect(readToastConnection({ ...text, clientId: "" }, first)).toEqual({ error: "Type the client ID from Toast." });
+    expect(readToastConnection({ ...text, clientSecret: " " }, first)).toEqual({ error: "Type the client secret from Toast." });
+    expect(readToastConnection({ ...text, apiHost: "http://ws-api.toasttab.com" }, first)).toHaveProperty("error");
+  });
+
+  it("once saved, an empty ID or secret keeps the saved one (null)", () => {
+    const r = readToastConnection({ ...text, clientId: "", clientSecret: "", timeZone: "America/Denver" }, { hasCredentials: true });
+    expect(r).toEqual({ values: { apiHost: "https://ws-api.toasttab.com", clientId: null, clientSecret: null, timeZone: "America/Denver" } });
+  });
+
+  it("refuses pasted spaces, very long values and unknown time zones", () => {
+    expect(readToastConnection({ ...text, clientSecret: "s3 cret" }, first)).toHaveProperty("error");
+    expect(readToastConnection({ ...text, clientId: "x".repeat(201) }, first)).toHaveProperty("error");
+    expect(readToastConnection({ ...text, timeZone: "Mars/Base" }, first)).toEqual({ error: `"Mars/Base" isn't a time zone, e.g. America/Chicago.` });
   });
 });
 
@@ -219,7 +251,7 @@ describe("ToastClient (a fake Toast)", () => {
   it("explains refused credentials", async () => {
     const { client } = fake(() => json({ message: "no" }, 401));
     await expect(client.check()).rejects.toThrow(ToastApiError);
-    await expect(client.check()).rejects.toThrow(/TOAST_CLIENT_ID/);
+    await expect(client.check()).rejects.toThrow(/client ID and secret/);
   });
 
   it("reads the payments refunded on a day", async () => {

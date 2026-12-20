@@ -4,7 +4,7 @@ import { PageHeader } from "@/components/page-header";
 import { db } from "@/lib/db";
 import { hasRole } from "@/lib/roles";
 import { requireMember } from "@/lib/session";
-import { toastSettingsFor } from "@/modules/finance/toast-sync";
+import { toastConnectionInfo, toastSettingsFor } from "@/modules/finance/toast-sync";
 import { BankImport, PosImport, ToastMonthImport } from "./import-forms";
 import { ToastPanel } from "./toast-panel";
 
@@ -52,6 +52,16 @@ async function ImportView({ searchParams }: { searchParams: PageProps<"/transact
   });
   if (entities.length === 0) return <p className="mt-6 text-sm text-zinc-600">No companies yet.</p>;
   const entity = entities.find((e) => e.id === one(params.entity)) ?? entities[0];
+  // The Toast tab: this organization's saved connection (never the ID or secret themselves).
+  const toast =
+    type === "toast-api"
+      ? await Promise.all([toastConnectionInfo(organization.id), toastSettingsFor(organization.id)]).then(([info, settings]) => ({
+          connection: info
+            ? { apiHost: info.apiHost, clientIdHint: info.clientIdHint, timeZone: info.timeZone, updatedAt: info.updatedAt.toISOString().slice(0, 10) }
+            : null,
+          setupProblem: "problem" in settings ? settings.problem : null,
+        }))
+      : null;
   const common = {
     entityId: entity.id,
     currency: entity.currency,
@@ -97,14 +107,15 @@ async function ImportView({ searchParams }: { searchParams: PageProps<"/transact
           <BankImport {...common} startAccountId={one(params.account)} />
         ) : type === "pos" ? (
           <PosImport {...common} />
-        ) : type === "toast-api" ? (
+        ) : type === "toast-api" && toast ? (
           <ToastPanel
             entityId={entity.id}
             shops={entity.locations.map(({ id, name, toastGuid }) => ({ id, name, toastGuid }))}
-            setupProblem={((s) => ("problem" in s ? s.problem : null))(toastSettingsFor(organization.slug))}
+            connection={toast.connection}
+            setupProblem={toast.setupProblem}
             isAdmin={hasRole(role, "ADMIN")}
             nightly={Boolean(process.env.CRON_SECRET)}
-            organizationSlug={organization.slug}
+            organizationName={organization.name}
           />
         ) : (
           <ToastMonthImport {...common} />

@@ -115,13 +115,36 @@ model Organization {
   createdAt    DateTime @default(now()) @map("created_at")
   updatedAt    DateTime @updatedAt @map("updated_at")
 
-  memberships  Membership[]
-  entities     Entity[]
-  auditLogs    AuditLog[]
-  chatMessages ChatMessage[]
-  contacts     Contact[]
+  memberships     Membership[]
+  entities        Entity[]
+  auditLogs       AuditLog[]
+  chatMessages    ChatMessage[]
+  contacts        Contact[]
+  toastConnection ToastConnection?
 
   @@map("organizations")
+}
+
+/// The organization's Toast API credentials, typed in on Import → Toast (automatic).
+/// The client ID and secret are encrypted (src/lib/secret-box.ts) and never shown again.
+model ToastConnection {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  organizationId String   @unique @map("organization_id") @db.Uuid
+  /// Toast's API address, e.g. https://ws-api.toasttab.com.
+  apiHost        String   @map("api_host")
+  /// {"clientId","clientSecret"} as JSON, sealed with the organization's id as context.
+  credentials    String
+  /// Last 4 characters of the client ID, to recognise which credentials are saved.
+  clientIdHint   String   @map("client_id_hint")
+  /// Where the shops are, for "yesterday", e.g. America/Chicago.
+  timeZone       String   @map("time_zone")
+  updatedById    String?  @map("updated_by_id")
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@map("toast_connections")
 }
 
 enum Role {
@@ -687,27 +710,27 @@ enum DepositSchedule {
 }
 
 model PayrollSettings {
-  id                        String        @id @default(uuid(7)) @db.Uuid
-  entityId                  String        @unique @map("entity_id") @db.Uuid
+  id                        String          @id @default(uuid(7)) @db.Uuid
+  entityId                  String          @unique @map("entity_id") @db.Uuid
   /// Two-letter state code (or DC): sets the minimum wage and the state income tax.
-  workState                 String        @default("MS") @map("work_state") @db.Char(2)
-  payFrequency              PayFrequency  @default(BIWEEKLY) @map("pay_frequency")
-  cardTipPayout             CardTipPayout @default(PAYCHECK) @map("card_tip_payout")
+  workState                 String          @default("MS") @map("work_state") @db.Char(2)
+  payFrequency              PayFrequency    @default(BIWEEKLY) @map("pay_frequency")
+  cardTipPayout             CardTipPayout   @default(PAYCHECK) @map("card_tip_payout")
   depositSchedule           DepositSchedule @default(MONTHLY) @map("deposit_schedule")
   /// The employer's own state unemployment rate (basis points) and wage base (cents),
   /// from the state's yearly notice. Empty = not set yet.
-  stateUnemploymentRateBps  Int?          @map("state_unemployment_rate_bps")
-  stateUnemploymentWageBase BigInt?       @map("state_unemployment_wage_base")
+  stateUnemploymentRateBps  Int?            @map("state_unemployment_rate_bps")
+  stateUnemploymentWageBase BigInt?         @map("state_unemployment_wage_base")
   // Employer IDs printed on stubs and needed for deposits and filings. Empty = not set.
   /// Federal Employer Identification Number, e.g. 12-3456789.
-  federalEin                String?       @map("federal_ein")
+  federalEin                String?         @map("federal_ein")
   /// The state withholding and unemployment account numbers.
-  stateWithholdingId        String?       @map("state_withholding_id")
-  stateUnemploymentId       String?       @map("state_unemployment_id")
+  stateWithholdingId        String?         @map("state_withholding_id")
+  stateUnemploymentId       String?         @map("state_unemployment_id")
   /// The employer's address, printed on pay stubs and W-2s (several lines).
-  employerAddress           String?       @map("employer_address")
-  createdAt                 DateTime      @default(now()) @map("created_at")
-  updatedAt                 DateTime      @updatedAt @map("updated_at")
+  employerAddress           String?         @map("employer_address")
+  createdAt                 DateTime        @default(now()) @map("created_at")
+  updatedAt                 DateTime        @updatedAt @map("updated_at")
 
   entity Entity @relation(fields: [entityId], references: [id], onDelete: Cascade)
 

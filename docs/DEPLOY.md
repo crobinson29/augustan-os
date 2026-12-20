@@ -19,7 +19,8 @@ Augustan earns nothing; move to Pro ($20/month) once it does.
 - **Database updates run by themselves.** Each production deploy runs `prisma migrate deploy`
   first (`scripts/vercel-build.mjs`); preview deploys never touch the database.
 - **Nightly Toast fetch** at 11:00 UTC (5 am Chicago in winter, 6 am in summer), set in
-  `vercel.json`. It only runs when `CRON_SECRET` and the `TOAST_*` settings are filled in.
+  `vercel.json`. It only runs when `CRON_SECRET` is set, and only for companies that saved a Toast
+  connection on **Import → Toast (automatic)**.
 - **Security headers** on every page, strong passwords, lockout after 5 wrong passwords.
 - **No demo online.** The "Try the demo" button only exists on your computer, and the online
   database never gets the demo company.
@@ -51,7 +52,10 @@ database updates applied, the first login, company setup and the nightly job's l
 | `BETTER_AUTH_SECRET` | A **new** random secret (command below). Not the one in your `.env`. |
 | `BETTER_AUTH_URL` | `https://augustan-os.vercel.app` (fix it after step 3 if Vercel gives a different address) |
 | `CRON_SECRET` | Another **new** random secret (same command, run again) |
-| `TOAST_TIME_ZONE` | `America/Chicago` (or where the shops are) |
+
+Toast's details are **not** environment variables: each company enters them on the website (step 4).
+Keep `BETTER_AUTH_SECRET` the same once set: it also locks the saved Toast credentials, so changing it
+means typing them in again.
 
 Make each secret by running this and copying what it prints:
 
@@ -98,11 +102,11 @@ doesn't linger. Then on the website:
 
 ## 4. Connect Toast (when the credentials arrive)
 
-1. In Vercel → the project → **Settings → Environment Variables**, add `TOAST_API_HOST`,
-   `TOAST_CLIENT_ID`, `TOAST_CLIENT_SECRET` (from Toast), and `TOAST_ORG` (the organization's
-   slug, shown on **Import → Toast (automatic)**). Then **Redeploy**.
-2. On **Import → Toast (automatic)**: **Test connection**, paste each shop's restaurant GUID, then
-   fetch from the first day you want (at most 31 days at a time).
+1. Signed in as an Owner or Admin, open **Import → Toast (automatic)** → **1. Connection**. Type the
+   API hostname, the shops' time zone, and the client ID and secret from Toast Web (type them straight
+   into the page: never in email, chat or a file). **Save**, then **Test connection**. The secret is
+   never shown again; to change one, type just that one.
+2. Paste each shop's restaurant GUID, then fetch from the first day you want (at most 31 days at a time).
 3. From then on the nightly fetch adds yesterday by itself (and catches up on up to 14 missed
    days). Vercel → the project → **Settings → Cron Jobs** shows each run.
 

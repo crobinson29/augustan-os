@@ -4,9 +4,17 @@ import { refresh } from "next/cache";
 import { recordAudit } from "@/lib/audit";
 import { db } from "@/lib/db";
 import { requireRole } from "@/lib/session";
-import { readToastGuid } from "@/modules/finance/toast-api";
+import { readToastConnection, readToastGuid } from "@/modules/finance/toast-api";
 import { ToastApiError, ToastClient } from "@/modules/finance/toast-client";
-import { syncSummary, syncToast, toastSettingsFor, type SyncDayResult } from "@/modules/finance/toast-sync";
+import {
+  removeToastConnection,
+  saveToastConnection,
+  syncSummary,
+  syncToast,
+  toastConnectionInfo,
+  toastSettingsFor,
+  type SyncDayResult,
+} from "@/modules/finance/toast-sync";
 
 export type ToastState = { error?: string; done?: string; days?: SyncDayResult[] };
 
@@ -54,10 +62,39 @@ export async function saveToastShops(_prev: ToastState, form: FormData): Promise
   return { done: `Saved ${changes.length} shop${changes.length === 1 ? "" : "s"}.` };
 }
 
-/** Signs in to Toast with the credentials in .env, to check they work (admins and owners). */
+/**
+ * Saves this organization's Toast API details (admins and owners). The client ID and secret
+ * are encrypted and never shown again; leaving them empty keeps the saved ones.
+ */
+export async function saveToastSettings(_prev: ToastState, form: FormData): Promise<ToastState> {
+  const ctx = await requireRole("ADMIN");
+  const text = (k: string) => String(form.get(k) ?? "");
+  const existing = await toastConnectionInfo(ctx.organization.id);
+  const read = readToastConnection(
+    { apiHost: text("apiHost"), clientId: text("clientId"), clientSecret: text("clientSecret"), timeZone: text("timeZone") },
+    { hasCredentials: existing !== null },
+    // A test Toast on this computer (http://127.0.0.1) only in development, never online.
+    { allowLocal: process.env.NODE_ENV !== "production" },
+  );
+  if ("error" in read) return { error: read.error };
+  const result = await saveToastConnection({ organizationId: ctx.organization.id, actorId: ctx.user.id, values: read.values });
+  if ("error" in result) return { error: result.error };
+  refresh();
+  return { done: "Saved. Click Test connection to check Toast accepts them." };
+}
+
+/** Deletes this organization's Toast API details (admins and owners). */
+export async function removeToastSettings(): Promise<ToastState> {
+  const ctx = await requireRole("ADMIN");
+  const removed = await removeToastConnection(ctx.organization.id, ctx.user.id);
+  refresh();
+  return removed ? { done: "Removed. Augustan no longer fetches from Toast." } : { done: "Nothing was saved." };
+}
+
+/** Signs in to Toast with the saved details, to check they work (admins and owners). */
 export async function testToastConnection(): Promise<ToastState> {
   const ctx = await requireRole("ADMIN");
-  const settings = toastSettingsFor(ctx.organization.slug);
+  const settings = await toastSettingsFor(ctx.organization.id);
   if ("problem" in settings) return { error: settings.problem };
   try {
     await new ToastClient(settings).check();
@@ -77,7 +114,6 @@ export async function fetchFromToast(_prev: ToastState, form: FormData): Promise
   if (from && to && to < from) return { error: "The last day is before the first day." };
   const result = await syncToast({
     organizationId: ctx.organization.id,
-    organizationSlug: ctx.organization.slug,
     entityId: String(form.get("entityId") ?? ""),
     actorId: ctx.user.id,
     from: from || undefined,

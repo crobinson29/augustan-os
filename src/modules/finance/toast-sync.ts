@@ -6,7 +6,16 @@ import { posAccounts, posDayLines, type PosDay } from "./pos-import";
 import { postEntry, PostingError } from "./post-entry";
 import { typeOfGroup } from "./accounts";
 import { salesCoverage } from "./sales-coverage";
-import { addDays, datesFrom, todayIn, toastDayProblem, toastDayTotals, toastSettings, type ToastSettings } from "./toast-api";
+import { appKey, open, seal } from "@/lib/secret-box";
+import {
+  addDays,
+  datesFrom,
+  todayIn,
+  toastDayProblem,
+  toastDayTotals,
+  type ToastConnectionValues,
+  type ToastSettings,
+} from "./toast-api";
 import { ToastApiError, ToastClient } from "./toast-client";
 
 /**
@@ -33,14 +42,111 @@ export type SyncDayResult = {
 };
 export type SyncResult = { days: SyncDayResult[]; error?: string };
 
-/** The Toast settings, if they're filled in and belong to this organization. */
-export function toastSettingsFor(organizationSlug: string): ToastSettings | { problem: string } {
-  const s = toastSettings(process.env);
-  if ("missing" in s) return { problem: `Not set up: add ${s.missing.join(", ")} to the .env file, then restart.` };
-  if (s.organizationSlug !== organizationSlug) {
-    return { problem: "The Toast credentials on this computer belong to another organization." };
+// ─── The organization's connection, typed in on its Toast tab ───────────────
+
+/** What sealed credentials are for (each purpose gets its own key). */
+const CREDENTIALS_PURPOSE = "toast-credentials";
+
+/** Encrypts the client ID and secret for one organization (only it can open them). */
+export function sealToastCredentials(organizationId: string, c: { clientId: string; clientSecret: string }): string {
+  return seal(JSON.stringify(c), appKey(CREDENTIALS_PURPOSE), organizationId);
+}
+
+function openToastCredentials(organizationId: string, sealed: string): { clientId: string; clientSecret: string } | null {
+  const plain = open(sealed, appKey(CREDENTIALS_PURPOSE), organizationId);
+  if (!plain) return null;
+  const c = JSON.parse(plain) as { clientId?: unknown; clientSecret?: unknown };
+  return typeof c.clientId === "string" && typeof c.clientSecret === "string"
+    ? { clientId: c.clientId, clientSecret: c.clientSecret }
+    : null;
+}
+
+/** What the Toast tab shows about the saved connection (never the ID or secret themselves). */
+export type ToastConnectionInfo = { apiHost: string; clientIdHint: string; timeZone: string; updatedAt: Date };
+
+export async function toastConnectionInfo(organizationId: string): Promise<ToastConnectionInfo | null> {
+  return db.toastConnection.findUnique({
+    where: { organizationId },
+    select: { apiHost: true, clientIdHint: true, timeZone: true, updatedAt: true },
+  });
+}
+
+/** The organization's Toast settings, or why they can't be used. */
+export async function toastSettingsFor(organizationId: string): Promise<ToastSettings | { problem: string }> {
+  const row = await db.toastConnection.findUnique({ where: { organizationId } });
+  if (!row) return { problem: "Not connected yet: type the Toast API details under 1. Connection." };
+  const credentials = openToastCredentials(organizationId, row.credentials);
+  if (!credentials) {
+    return { problem: "The saved Toast credentials can't be read (the app's secret was changed): type the client ID and secret again." };
   }
-  return s;
+  return { host: row.apiHost, timeZone: row.timeZone, ...credentials };
+}
+
+/**
+ * Saves the connection typed in on the Toast tab (checked by readToastConnection). A null
+ * client ID or secret keeps the saved one. Audited without the ID or secret.
+ */
+export async function saveToastConnection(input: {
+  organizationId: string;
+  actorId: string;
+  values: ToastConnectionValues;
+}): Promise<{ error: string } | { saved: true }> {
+  const { organizationId, actorId, values } = input;
+  const row = await db.toastConnection.findUnique({ where: { organizationId } });
+  const old = row ? openToastCredentials(organizationId, row.credentials) : null;
+  const clientId = values.clientId ?? old?.clientId;
+  const clientSecret = values.clientSecret ?? old?.clientSecret;
+  if (!clientId || !clientSecret) return { error: "Type both the client ID and the client secret." };
+  const data = {
+    apiHost: values.apiHost,
+    timeZone: values.timeZone,
+    credentials: sealToastCredentials(organizationId, { clientId, clientSecret }),
+    clientIdHint: clientId.slice(-4),
+    updatedById: actorId,
+  };
+  await db.$transaction(async (tx) => {
+    const saved = await tx.toastConnection.upsert({ where: { organizationId }, create: { organizationId, ...data }, update: data });
+    await recordAudit(tx, {
+      organizationId,
+      actorId,
+      action: row ? "update" : "create",
+      objectType: "ToastConnection",
+      objectId: saved.id,
+      before: row ? { apiHost: row.apiHost, timeZone: row.timeZone, clientIdEnding: row.clientIdHint } : undefined,
+      after: {
+        apiHost: data.apiHost,
+        timeZone: data.timeZone,
+        clientIdEnding: data.clientIdHint,
+        clientIdChanged: values.clientId !== null && values.clientId !== old?.clientId,
+        secretChanged: values.clientSecret !== null && values.clientSecret !== old?.clientSecret,
+      },
+    });
+  });
+  return { saved: true };
+}
+
+/** Deletes the organization's Toast connection (the shops keep their restaurant IDs). */
+export async function removeToastConnection(organizationId: string, actorId: string): Promise<boolean> {
+  const row = await db.toastConnection.findUnique({ where: { organizationId } });
+  if (!row) return false;
+  await db.$transaction(async (tx) => {
+    await tx.toastConnection.delete({ where: { id: row.id } });
+    await recordAudit(tx, {
+      organizationId,
+      actorId,
+      action: "delete",
+      objectType: "ToastConnection",
+      objectId: row.id,
+      before: { apiHost: row.apiHost, timeZone: row.timeZone, clientIdEnding: row.clientIdHint },
+    });
+  });
+  return true;
+}
+
+/** Organizations with a saved Toast connection (for the nightly fetch). */
+export async function connectedOrganizations(): Promise<string[]> {
+  const rows = await db.toastConnection.findMany({ select: { organizationId: true } });
+  return rows.map((r) => r.organizationId);
 }
 
 /** The day after the newest day with sales in the books for any linked shop, or yesterday. */
@@ -65,7 +171,6 @@ async function firstMissingDay(entityId: string, locationIds: string[], yesterda
 
 export async function syncToast(input: {
   organizationId: string;
-  organizationSlug: string;
   entityId: string;
   actorId: string;
   /** Leave out to fetch from the first missing day. */
@@ -75,7 +180,7 @@ export async function syncToast(input: {
   /** Injected in tests. */
   client?: ToastClient;
 }): Promise<SyncResult> {
-  const settings = toastSettingsFor(input.organizationSlug);
+  const settings = await toastSettingsFor(input.organizationId);
   if ("problem" in settings) return { days: [], error: settings.problem };
   const entity = await db.entity.findFirst({
     where: { id: input.entityId, organizationId: input.organizationId, archivedAt: null },

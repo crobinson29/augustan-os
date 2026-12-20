@@ -374,8 +374,12 @@ PDFs come from our own small writer ([src/lib/pdf.ts](src/lib/pdf.ts)), no packa
     summaries count as already in (and the monthly import checks both). POS files up to 3 MB.
     The bank import's guess for Square and Clover payouts is 1100. Sample
     `docs/samples/square-transactions-sample.csv`. **Toast link** (Import → **Toast (automatic)**): Toast's
-    "standard API access" (read-only; each shop needs Toast RMS Essentials or higher, price unconfirmed). Credentials only in env vars (`TOAST_API_HOST`,
-    `TOAST_CLIENT_ID`, `TOAST_CLIENT_SECRET`, `TOAST_ORG` = the one org slug allowed to use them, `TOAST_TIME_ZONE`);
+    "standard API access" (read-only; each shop needs Toast RMS Essentials or higher, price unconfirmed). Each organization enters its own
+    connection on the tab's **1. Connection** (admins): API hostname (only https `*.toasttab.com`; local http only
+    outside production), time zone, client ID and secret. Saved per organization in `toast_connections` (migration
+    `toast_connections`), the ID and secret sealed with AES-256-GCM ([secret-box.ts](src/lib/secret-box.ts), key derived
+    from `BETTER_AUTH_SECRET`, the organization id bound in, so changing that secret means entering them again); only the
+    last 4 of the ID are ever shown, audits record no secrets. No `TOAST_*` env vars;
     each shop's Toast restaurant GUID in `Location.toastGuid` (migration `location_toast_guid`, admins set it on
     that tab). [toast-api.ts](src/modules/finance/toast-api.ts) (pure: `toastDayTotals` from ordersBulk orders +
     that day's refunded payments; payment amount excludes the tip, so card = amount + tip; deferred items = gift

@@ -34,7 +34,7 @@ export class ToastClient {
       try {
         res = await this.fetchFn(url, { ...init, signal: AbortSignal.timeout(TIMEOUT_MS) });
       } catch {
-        throw new ToastApiError("Couldn't reach Toast. Check the internet connection and TOAST_API_HOST.");
+        throw new ToastApiError("Couldn't reach Toast. Check the internet connection and the API hostname under Connection.");
       }
       if (res.status !== 429 || attempt >= 4) return res;
       const wait = Number(res.headers.get("retry-after"));
@@ -55,7 +55,7 @@ export class ToastClient {
       }),
     });
     if (res.status === 401 || res.status === 403) {
-      throw new ToastApiError("Toast refused the credentials. Check TOAST_CLIENT_ID and TOAST_CLIENT_SECRET.");
+      throw new ToastApiError("Toast refused the credentials. Check the client ID and secret under Connection.");
     }
     if (!res.ok) throw new ToastApiError(`Toast's sign-in failed (error ${res.status}). Try again later.`);
     const body = (await res.json().catch(() => null)) as { token?: { accessToken?: string; expiresIn?: number } } | null;

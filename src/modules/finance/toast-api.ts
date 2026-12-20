@@ -203,39 +203,88 @@ export function readToastGuid(text: string): string | null | "invalid" {
   return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(s) ? s : "invalid";
 }
 
+/** One organization's Toast connection, as saved on its Toast tab (see toast-sync.ts). */
 export type ToastSettings = {
   host: string;
   clientId: string;
   clientSecret: string;
-  /** The one organization (by slug) these credentials may be used for. */
-  organizationSlug: string;
+  /** Where the shops are, for "yesterday". */
+  timeZone: string;
+};
+
+/** Where the shops are when no time zone is given (Central time). */
+export const DEFAULT_TOAST_TIME_ZONE = "America/Chicago";
+
+/**
+ * Toast's API address as typed ("ws-api.toasttab.com" or "https://…/"), or null. Only Toast's
+ * own servers (https, a name ending in toasttab.com), so the credentials can't be sent anywhere
+ * else. `allowLocal` (development only) also accepts a test server on this computer.
+ */
+export function readToastHost(raw: string, opts: { allowLocal?: boolean } = {}): string | null {
+  let host = raw.trim().replace(/\/+$/, "").toLowerCase();
+  if (!host) return null;
+  if (!/^https?:\/\//.test(host)) host = `https://${host}`;
+  if (opts.allowLocal && /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(host)) return host;
+  const m = /^https:\/\/([a-z0-9-]+(?:\.[a-z0-9-]+)*)$/.exec(host);
+  if (!m || !(m[1] === "toasttab.com" || m[1].endsWith(".toasttab.com"))) return null;
+  return host;
+}
+
+/** Whether `zone` is a real time zone name, e.g. America/Chicago. */
+export function isTimeZone(zone: string): boolean {
+  if (!zone) return false;
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone: zone });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** US time zones offered on the Toast tab. */
+export const US_TIME_ZONES: { value: string; label: string }[] = [
+  { value: "America/New_York", label: "Eastern" },
+  { value: "America/Chicago", label: "Central" },
+  { value: "America/Denver", label: "Mountain" },
+  { value: "America/Phoenix", label: "Arizona (no daylight saving)" },
+  { value: "America/Los_Angeles", label: "Pacific" },
+  { value: "America/Anchorage", label: "Alaska" },
+  { value: "Pacific/Honolulu", label: "Hawaii" },
+];
+
+export type ToastConnectionText = { apiHost: string; clientId: string; clientSecret: string; timeZone: string };
+export type ToastConnectionValues = {
+  apiHost: string;
+  /** null = keep the one already saved. */
+  clientId: string | null;
+  clientSecret: string | null;
   timeZone: string;
 };
 
 /**
- * Reads the Toast settings from environment variables (never from the database, so the
- * secret stays out of backups and screens). Returns the names of any that are missing.
+ * Checks the Toast connection typed in on the Toast tab. An empty client ID or secret keeps
+ * the one already saved (they are never shown again), so they're only required the first time.
  */
-export function toastSettings(env: Record<string, string | undefined>): ToastSettings | { missing: string[] } {
-  const get = (k: string) => (env[k] ?? "").trim();
-  const missing = ["TOAST_API_HOST", "TOAST_CLIENT_ID", "TOAST_CLIENT_SECRET", "TOAST_ORG"].filter((k) => !get(k));
-  if (missing.length > 0) return { missing };
-  let host = get("TOAST_API_HOST").replace(/\/+$/, "");
-  if (!/^https?:\/\//.test(host)) host = `https://${host}`;
-  // Plain http only for a test server on this computer; the real Toast is always https.
-  const local = /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(host);
-  if (!host.startsWith("https://") && !local) return { missing: ["TOAST_API_HOST (must start with https://)"] };
-  const timeZone = get("TOAST_TIME_ZONE") || "America/Chicago";
-  try {
-    new Intl.DateTimeFormat("en-US", { timeZone });
-  } catch {
-    return { missing: [`TOAST_TIME_ZONE ("${timeZone}" isn't a time zone, e.g. America/Chicago)`] };
+export function readToastConnection(
+  text: ToastConnectionText,
+  saved: { hasCredentials: boolean },
+  opts: { allowLocal?: boolean } = {},
+): { values: ToastConnectionValues } | { error: string } {
+  const apiHost = readToastHost(text.apiHost, opts);
+  if (!apiHost) return { error: "Type Toast's API hostname as Toast shows it, e.g. ws-api.toasttab.com (only Toast's own addresses)." };
+  const clientId = text.clientId.trim();
+  const clientSecret = text.clientSecret.trim();
+  if (!saved.hasCredentials) {
+    if (!clientId) return { error: "Type the client ID from Toast." };
+    if (!clientSecret) return { error: "Type the client secret from Toast." };
   }
-  return {
-    host,
-    clientId: get("TOAST_CLIENT_ID"),
-    clientSecret: get("TOAST_CLIENT_SECRET"),
-    organizationSlug: get("TOAST_ORG"),
-    timeZone,
-  };
+  if (/\s/.test(clientId) || /\s/.test(clientSecret)) {
+    return { error: "The client ID and secret have no spaces: copy them again from Toast." };
+  }
+  if (clientId.length > 200 || clientSecret.length > 500) {
+    return { error: "That client ID or secret is too long: copy it again from Toast." };
+  }
+  const timeZone = text.timeZone.trim() || DEFAULT_TOAST_TIME_ZONE;
+  if (!isTimeZone(timeZone)) return { error: `"${timeZone}" isn't a time zone, e.g. America/Chicago.` };
+  return { values: { apiHost, clientId: clientId || null, clientSecret: clientSecret || null, timeZone } };
 }

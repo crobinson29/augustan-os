@@ -1,11 +1,12 @@
 import { timingSafeEqual } from "node:crypto";
 import { db } from "@/lib/db";
-import { syncSummary, syncToast } from "@/modules/finance/toast-sync";
+import { connectedOrganizations, syncSummary, syncToast } from "@/modules/finance/toast-sync";
 
 /**
  * The nightly Toast fetch. Vercel's scheduler (vercel.json "crons") calls this address with
- * "Authorization: Bearer <CRON_SECRET>"; anything else gets 401. There's no signed-in person,
- * so it acts for the organization in TOAST_ORG only, recorded as done by its owner.
+ * "Authorization: Bearer <CRON_SECRET>"; anything else gets 401. There's no signed-in person:
+ * it fetches for every organization that saved a Toast connection on its Toast tab, each one
+ * recorded as done by that organization's first owner, and only with its own credentials.
  */
 export const maxDuration = 60;
 
@@ -19,23 +20,29 @@ function authorized(request: Request): boolean {
 
 export async function GET(request: Request) {
   if (!authorized(request)) return new Response("Unauthorized", { status: 401 });
-  const slug = (process.env.TOAST_ORG ?? "").trim();
-  const org = slug ? await db.organization.findUnique({ where: { slug }, select: { id: true, slug: true } }) : null;
-  if (!org) return Response.json({ ok: false, error: "TOAST_ORG doesn't name an organization." });
-  const owner = await db.membership.findFirst({
-    where: { organizationId: org.id, role: "OWNER" },
-    orderBy: { createdAt: "asc" },
-    select: { userId: true },
-  });
-  if (!owner) return Response.json({ ok: false, error: "The organization has no owner." });
-  const entities = await db.entity.findMany({
-    where: { organizationId: org.id, archivedAt: null, locations: { some: { toastGuid: { not: null }, archivedAt: null } } },
-    select: { id: true },
-  });
-  const results: string[] = [];
-  for (const e of entities) {
-    const r = await syncToast({ organizationId: org.id, organizationSlug: org.slug, entityId: e.id, actorId: owner.userId });
-    results.push(syncSummary(r));
+  const results: { organization: string; results: string[] }[] = [];
+  for (const organizationId of await connectedOrganizations()) {
+    const org = await db.organization.findUnique({ where: { id: organizationId }, select: { id: true, slug: true } });
+    if (!org) continue;
+    const owner = await db.membership.findFirst({
+      where: { organizationId: org.id, role: "OWNER" },
+      orderBy: { createdAt: "asc" },
+      select: { userId: true },
+    });
+    if (!owner) {
+      results.push({ organization: org.slug, results: ["The organization has no owner."] });
+      continue;
+    }
+    const entities = await db.entity.findMany({
+      where: { organizationId: org.id, archivedAt: null, locations: { some: { toastGuid: { not: null }, archivedAt: null } } },
+      select: { id: true },
+    });
+    const done: string[] = [];
+    for (const e of entities) {
+      const r = await syncToast({ organizationId: org.id, entityId: e.id, actorId: owner.userId });
+      done.push(syncSummary(r));
+    }
+    results.push({ organization: org.slug, results: done });
   }
   return Response.json({ ok: true, results });
 }
