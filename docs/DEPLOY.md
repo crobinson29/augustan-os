@@ -1,126 +1,142 @@
 # Putting Augustan online (Vercel + Neon)
 
-About an hour, once. You create the accounts and enter payment details; everything else is
-already set up in the code. Steps marked **(you)** happen in a web browser.
+About 45 minutes, once. You create the accounts and paste the secrets into their websites;
+everything else is already set up in the code. Steps marked **(you)** happen in a web browser.
 
 | Piece | What it does | Cost |
 |---|---|---|
-| **GitHub** (private repository) | Keeps a backup of the code; Vercel builds from it | Free |
-| **Neon** | The online database (PostgreSQL), with backups | Free to start; about $19/month later |
-| **Vercel** | Runs the app at a web address | Free to try; **Pro $20/month** once real business use starts (the free plan is for non-commercial use) |
+| **GitHub** (private repository `crobinson29/augustan-os`) | Keeps the code; Vercel builds from it | Free (already done) |
+| **Neon** | The online database (PostgreSQL) | Free plan: 0.5 GB, plenty for years of one business |
+| **Vercel** | Runs the app at a web address, plus the nightly Toast fetch | Hobby plan: free |
+
+Vercel's Hobby plan is meant for personal and non-commercial use. We're using it while
+Augustan earns nothing; move to Pro ($20/month) once it does.
 
 ## What's already done in the code
 
-- **Invite only.** Open sign-up is off unless `ALLOW_SIGNUP="true"` (only set on your computer).
+- **Invite only.** Open sign-up is off unless `ALLOW_SIGNUP="true"` (only on your computer).
   Admins add people in **Settings → Add a person**; Augustan shows a temporary password once.
-- **Change password** link at the bottom of the menu.
 - **Database updates run by themselves.** Each production deploy runs `prisma migrate deploy`
   first (`scripts/vercel-build.mjs`); preview deploys never touch the database.
-- **Security headers** on every page (no embedding in other sites, HTTPS only).
-- **No one-click demo online.** The "Try the demo" button only exists on your computer.
+- **Nightly Toast fetch** at 11:00 UTC (5 am Chicago in winter, 6 am in summer), set in
+  `vercel.json`. It only runs when `CRON_SECRET` and the `TOAST_*` settings are filled in.
+- **Security headers** on every page, strong passwords, lockout after 5 wrong passwords.
+- **No demo online.** The "Try the demo" button only exists on your computer, and the online
+  database never gets the demo company.
 
-## 1. Put the code on GitHub (you, ~10 min)
+Rehearsed on 2026-12-19 against a brand-new empty database with the production build: all
+database updates applied, the first login, company setup and the nightly job's lock worked.
 
-1. On github.com, click **New repository**. Name: `augustan-os`. Choose **Private**. Don't add a README.
-2. In a terminal in the project folder, run these (use the address GitHub shows you):
+## 1. Create the database on Neon (you, ~10 min)
 
-```powershell
-git remote add origin https://github.com/crobinson29/augustan-os.git
-```
-
-```powershell
-git push -u origin main
-```
-
-A browser window asks you to sign in to GitHub the first time. `.env` (your passwords) is
-never uploaded: it's in `.gitignore`.
-
-## 2. Create the database on Neon (you, ~10 min)
-
-1. Sign up at **neon.tech** (signing in with GitHub is easiest).
-2. **Create project**: name `augustan`, Postgres version **17 or newer**, region **AWS US East (N. Virginia)**
-   (next to Vercel's servers, so pages load fast).
+1. Sign up at **neon.tech** (signing in with GitHub is easiest). Choose the **Free** plan.
+2. **Create project**: name `augustan`, Postgres version **17 or newer**, region
+   **AWS US East (N. Virginia)** (next to Vercel's servers, so pages load fast).
 3. On the project dashboard, click **Connect**. You need two addresses:
    - **Pooled** (the host name contains `-pooler`): this is `DATABASE_URL`.
    - **Direct** (turn the "Connection pooling" switch off): this is `DIRECT_URL`.
-4. Keep them somewhere private for the next steps (a password manager is ideal). They contain
-   the database password: don't paste them into chats or emails.
+4. Keep them in a password manager. They contain the database password: don't paste them
+   into chats, emails or files in the project folder.
 
-## 3. Create the app on Vercel (you, ~15 min)
+## 2. Create the app on Vercel (you, ~15 min)
 
-1. Sign up at **vercel.com** with GitHub. Click **Add New → Project** and import `augustan-os`.
-2. Before clicking Deploy, open **Environment Variables** and add these (Production + Preview):
+1. On vercel.com (Hobby), click **Add New → Project** and import `augustan-os` from GitHub.
+2. Before clicking Deploy, open **Environment Variables** and add these (environment:
+   **Production** only):
 
 | Name | Value |
 |---|---|
 | `DATABASE_URL` | Neon's **pooled** address |
 | `DIRECT_URL` | Neon's **direct** address |
-| `BETTER_AUTH_SECRET` | A **new** random secret (see below). Don't reuse the one in your `.env`. |
-| `BETTER_AUTH_URL` | `https://augustan-os.vercel.app` (the address Vercel gives the project; fix it after step 3 if it differs) |
-| `DEMO_USER_PASSWORD` | Only if you want the demo online: a **new** long password, different from your computer's |
+| `BETTER_AUTH_SECRET` | A **new** random secret (command below). Not the one in your `.env`. |
+| `BETTER_AUTH_URL` | `https://augustan-os.vercel.app` (fix it after step 3 if Vercel gives a different address) |
+| `CRON_SECRET` | Another **new** random secret (same command, run again) |
+| `TOAST_TIME_ZONE` | `America/Chicago` (or where the shops are) |
 
-Make a new secret by running this and copying what it prints:
+Make each secret by running this and copying what it prints:
 
 ```powershell
 node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"
 ```
 
-**Don't** add `ALLOW_SIGNUP`. Leaving it out is what makes the online version invite only.
+**Don't** add `ALLOW_SIGNUP`, `DEMO_USER_PASSWORD` or `ANTHROPIC_API_KEY`. Leaving them out keeps
+the site invite only, without the demo, and without paid AI.
 
 3. Click **Deploy**. The build creates the database tables, then builds the app (about 2 minutes).
-   If the web address isn't the one you put in `BETTER_AUTH_URL`, change that variable and click
-   **Redeploy**.
+   If the address isn't the one you put in `BETTER_AUTH_URL`, change that variable, then
+   **Deployments → ⋯ → Redeploy**. (A wrong `BETTER_AUTH_URL` makes sign-in fail.)
 
-## 4. Make the first login (you + a command, ~5 min)
+## 3. Make the first login and set up the company (you + a command, ~10 min)
 
-Open the site: it should show the sign-in page. Sign-up says "invite only", which is correct.
-Create the first login (you) from your computer, pointing at the **online** database. Paste
-Neon's **direct** address between the quotes in the first command:
+Open the site: it should show the sign-in page, and Create account says "invite only".
+
+Create your own login from your computer, pointing at the **online** database. Paste Neon's
+**direct** address between the quotes:
+
+```powershell
+$env:DATABASE_URL = "PASTE-NEON-DIRECT-ADDRESS-HERE"
+```
+
+Then this (with your name and the company email):
+
+```powershell
+npm run user:create -- --name "Your Name" --email you@example.com
+```
+
+It prints a temporary password once. Close that terminal afterwards so the online address
+doesn't linger. Then on the website:
+
+1. Sign in, and set up the organization the same way you did on your computer: the
+   organization name, the company (the LLC), the **Food & beverage franchise** chart of accounts, and the
+   four shops, one per line. (The company on your computer has no transactions yet, so
+   starting fresh online loses nothing.)
+2. **Change password** at the bottom of the menu.
+3. **Settings → Add a person**: your father, role **Owner**. Give him the temporary password in
+   person or by phone, not by email or text. He changes it after signing in.
+4. Enter the franchise fee rates (**Franchise fees**) and the opening balances as of
+   Nov 30, 2025 (**Chart of accounts → Opening balances**).
+
+## 4. Connect Toast (when the credentials arrive)
+
+1. In Vercel → the project → **Settings → Environment Variables**, add `TOAST_API_HOST`,
+   `TOAST_CLIENT_ID`, `TOAST_CLIENT_SECRET` (from Toast), and `TOAST_ORG` (the organization's
+   slug, shown on **Import → Toast (automatic)**). Then **Redeploy**.
+2. On **Import → Toast (automatic)**: **Test connection**, paste each shop's restaurant GUID, then
+   fetch from the first day you want (at most 31 days at a time).
+3. From then on the nightly fetch adds yesterday by itself (and catches up on up to 14 missed
+   days). Vercel → the project → **Settings → Cron Jobs** shows each run.
+
+## Day to day
+
+- **Updating the site:** commit, then `git push`. Vercel rebuilds and updates the database by itself.
+- **Backups:** Neon's free plan only keeps a short restore history. Once a week (and before big
+  changes), save a copy to your computer, **outside** the project folder. Set the direct address
+  first, as in step 3:
 
 ```powershell
 $env:DATABASE_URL = "PASTE-NEON-DIRECT-ADDRESS-HERE"
 ```
 
 ```powershell
-npm run user:create -- --name "Your Name" --email you@example.com
-```
-
-It prints a temporary password once. Sign in on the website, set up the organization (your
-father's company), then **Change password** at the bottom of the menu. Close the terminal
-afterwards so the online address doesn't linger.
-
-To add your father: **Settings → Add a person**, role **Owner**. Give him the temporary
-password in person or by phone, not by email.
-
-## 5. Optional: the demo company online
-
-Lets you show Augustan to people with fake data. It's a separate organization, so it never sees
-real companies. In a **new** terminal, with the direct address and the same demo password you
-put in Vercel:
-
-```powershell
-$env:DATABASE_URL = "PASTE-NEON-DIRECT-ADDRESS-HERE"; $env:DEMO_USER_PASSWORD = "SAME-AS-IN-VERCEL"
+New-Item -ItemType Directory -Force "$HOME\Documents\Augustan backups"
 ```
 
 ```powershell
-npm run db:seed
+& "C:\Program Files\PostgreSQL\18\bin\pg_dump.exe" --dbname="$env:DATABASE_URL" --format=custom --file="$HOME\Documents\Augustan backups\augustan-$(Get-Date -Format yyyy-MM-dd).dump"
 ```
 
-The demo login is `demo@augustan.test` with that password. Don't give it to anyone you wouldn't
-show the demo to: they can change the demo company's data.
-
-## Day to day
-
-- **Updating the site:** commit, then `git push`. Vercel rebuilds and updates the database by itself.
-- **Backups:** Neon keeps a restore history; the free plan's is short, paid plans keep longer.
-  Before your father relies on it, move to a paid plan, or ask me to add a nightly export.
+  Each file is the whole database (real financial data: keep it private). Ask me if you ever
+  need to restore one.
 - **If a deploy fails:** Vercel → the project → **Deployments** → the red one → **Build Logs**.
   The site keeps running the previous version until a build succeeds.
+- **Someone locked out** (5 wrong passwords): it unlocks by itself after 15 minutes, then 1 hour,
+  then 24 hours.
 
 ## Still to do later
 
-- **Password reset by email** (needs an email service such as Resend; free for low volumes).
-  Until then, an admin can't reset a password, so keep a second owner on every organization.
+- **Password reset by email** (Resend's free plan). Until then, a forgotten password can't be
+  reset from the app: ask me to reset it from your computer. Keep two owners (you and your
+  father) on the organization.
 - **Your own address** (e.g. `app.augustan-os.com`, about $12/year): add it in Vercel → Domains,
   then update `BETTER_AUTH_URL`.
 - Removing people and changing their roles from Settings.
