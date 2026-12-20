@@ -319,10 +319,12 @@ PDFs come from our own small writer ([src/lib/pdf.ts](src/lib/pdf.ts)), no packa
     running into the next month is refused with how to split it (`summaryRangeProblem`). Part months
     get refs `toast-sum:<shop>:<from>:<to>` (`summaryRef`), dated the last day covered; overlaps with
     other summaries or daily imports are found through `refDays` / `rangesOverlap`, both ways.
-13. ~~Trends tool.~~ Done (`trends`). **Expenses** moved from Chart of accounts to
-    Reports → Expenses (`/reports/expenses`, [expenses.ts](src/modules/finance/expenses.ts),
-    tests in `tests/expenses.test.ts`): every expense account with what was spent per shop,
-    % of sales, ledger links, and Edit / Archive for admins; Chart of accounts keeps a link.
+13. ~~Trends tool.~~ Done (`trends`). **Expenses** is a tab of Chart of accounts
+    (`/accounts/expenses`, tabs `Accounts` / `Expenses` from `account-tabs.tsx`; moved back from Reports
+    2026-12-20 at the user's request, `/reports/expenses` redirects there in next.config.ts;
+    [expenses.ts](src/modules/finance/expenses.ts), tests in `tests/expenses.test.ts`): every expense
+    account with what was spent per shop, % of sales, ledger links, and Edit / Archive for admins. The
+    Accounts tab lists expense accounts again like every other type.
 14. ~~Editable transactions~~ (pilot request 3). Done: **Edit** on each transaction (page
     and list) opens `/transactions/[id]/edit`: the simple boxes for money in / out /
     transfer, or a line editor (any entry; simple ones can switch to it, e.g. to split between

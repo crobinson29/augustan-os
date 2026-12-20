@@ -12,6 +12,7 @@ import {
   normalBalance,
 } from "@/modules/finance/accounts";
 import { AccountForm } from "./account-form";
+import { AccountTabs } from "./account-tabs";
 import { setAccountArchived } from "./actions";
 
 export default function AccountsPage({ searchParams }: PageProps<"/accounts">) {
@@ -62,6 +63,7 @@ async function AccountsView({
 
   return (
     <div className="mt-6 flex flex-col gap-6">
+      <AccountTabs active="accounts" entity={entity.id} />
       <div className="flex flex-wrap items-center justify-between gap-3 text-sm">
         {entities.length > 1 ? (
           <nav aria-label="Companies" className="flex flex-wrap gap-2">
@@ -101,7 +103,7 @@ async function AccountsView({
       </div>
 
       {canEdit ? (
-        <details className="rounded-lg border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-950">
+        <details id="add-account" className="rounded-lg border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-950">
           <summary className="cursor-pointer text-sm font-semibold">Add an account</summary>
           <div className="mt-4">
             <AccountForm mode="create" entityId={entity.id} />
@@ -111,23 +113,6 @@ async function AccountsView({
 
       {accountTypes.map((type) => {
         const rows = accounts.filter((a) => a.type === type);
-        // Expense accounts live on Reports → Expenses, with what was spent on each.
-        if (type === "EXPENSE") {
-          return (
-            <section key={type} aria-labelledby={`type-${type}`} className="rounded-lg border border-zinc-200 bg-white px-4 py-3 dark:border-zinc-800 dark:bg-zinc-950">
-              <h2 id={`type-${type}`} className="text-sm font-semibold">
-                {accountTypeLabels[type]} <span className="font-normal text-zinc-500">· {rows.length}</span>
-              </h2>
-              <p className="mt-1 text-sm text-zinc-600 dark:text-zinc-400">
-                Expense accounts are on{" "}
-                <Link href={`/reports/expenses?entity=${entity.id}${showArchived ? "&archived=1" : ""}`} className="text-accent hover:underline">
-                  Reports → Expenses
-                </Link>
-                , with what was spent on each{canEdit ? " (edit or archive them there; add new ones with “Add an account” above)" : ""}.
-              </p>
-            </section>
-          );
-        }
         return (
           <section
             key={type}
@@ -141,7 +126,18 @@ async function AccountsView({
                   · {rows.length} · increase with a {normalBalance(type).toLowerCase()}
                 </span>
               </h2>
-              <p className="text-xs text-zinc-500">{accountTypeDescriptions[type]}</p>
+              <p className="text-xs text-zinc-500">
+                {accountTypeDescriptions[type]}
+                {type === "EXPENSE" ? (
+                  <>
+                    {" "}
+                    <Link href={`/accounts/expenses?entity=${entity.id}`} className="text-accent hover:underline">
+                      See what was spent on each
+                    </Link>
+                    .
+                  </>
+                ) : null}
+              </p>
             </header>
             {rows.length === 0 ? (
               <p className="px-4 py-3 text-sm text-zinc-500">No accounts.</p>

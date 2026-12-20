@@ -9,13 +9,17 @@ import { formatBps, ratioBps } from "@/modules/finance/calculators";
 import { expenseReport, type ExpenseRow } from "@/modules/finance/expenses";
 import { accountTotals, loadScope, readPeriod } from "@/modules/finance/report-data";
 import { profitAndLoss, quickPeriods } from "@/modules/finance/reports";
-import { setAccountArchived } from "../../accounts/actions";
-import { Amount, ReportFilters, ReportTabs, ledgerHref } from "../report-parts";
+import { Amount, ReportFilters, ledgerHref } from "../../reports/report-parts";
+import { AccountTabs } from "../account-tabs";
+import { setAccountArchived } from "../actions";
 
-export default function ExpensesPage({ searchParams }: PageProps<"/reports/expenses">) {
+export default function ExpensesPage({ searchParams }: PageProps<"/accounts/expenses">) {
   return (
     <>
-      <PageHeader title="Reports" description="Click any amount to see the transactions behind it." />
+      <PageHeader
+        title="Chart of accounts"
+        description="Every expense account, with what was spent on each. Click any amount to see the transactions behind it."
+      />
       <Suspense fallback={<p className="mt-6 text-sm text-muted">Loading…</p>}>
         <ExpensesView searchParams={searchParams} />
       </Suspense>
@@ -25,7 +29,7 @@ export default function ExpensesPage({ searchParams }: PageProps<"/reports/expen
 
 type Column = { id: string | null; label: string; entity?: string };
 
-async function ExpensesView({ searchParams }: { searchParams: PageProps<"/reports/expenses">["searchParams"] }) {
+async function ExpensesView({ searchParams }: { searchParams: PageProps<"/accounts/expenses">["searchParams"] }) {
   const { organization, role } = await requireMember();
   const params = await searchParams;
   const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?? "";
@@ -69,12 +73,11 @@ async function ExpensesView({ searchParams }: { searchParams: PageProps<"/report
       ...(column ? (byCompany ? { entity: column.entity } : { location: column.id }) : {}),
     });
   const cur = scope.currency;
-  const query = new URLSearchParams({ entity: scope.key, from, to }).toString();
   const share = (amount: bigint) => {
     const bps = ratioBps(amount, netSales.total);
     return bps === null ? "–" : formatBps(bps);
   };
-  const toggleArchived = `/reports/expenses?${new URLSearchParams({ entity: scope.key, from, to, ...(showArchived ? {} : { archived: "1" }) })}`;
+  const toggleArchived = `/accounts/expenses?${new URLSearchParams({ entity: scope.key, from, to, ...(showArchived ? {} : { archived: "1" }) })}`;
   // Account, the shop columns, Total, % of sales and the Edit links.
   const width = 1 + (showColumns ? columns.length : 0) + 2 + (canEdit ? 1 : 0);
 
@@ -138,8 +141,8 @@ async function ExpensesView({ searchParams }: { searchParams: PageProps<"/report
 
   return (
     <div className="mt-6 flex flex-col gap-4">
-      <ReportTabs active="expenses" query={query} />
-      <ReportFilters action="/reports/expenses" scope={scope} mode="range" from={from} to={to} quick={quick} />
+      <AccountTabs active="expenses" entity={scope.key} />
+      <ReportFilters action="/accounts/expenses" scope={scope} mode="range" from={from} to={to} quick={quick} />
       <section className="overflow-x-auto rounded-[10px] border border-line bg-panel">
         <div className="flex flex-wrap items-end justify-between gap-3 px-4 pt-4">
           <div>
@@ -151,7 +154,7 @@ async function ExpensesView({ searchParams }: { searchParams: PageProps<"/report
           </div>
           <p className="flex gap-4 text-sm">
             {canEdit ? (
-              <Link href={`/accounts?entity=${scope.key}`} className="text-accent hover:underline">
+              <Link href={`/accounts?entity=${scope.key}#add-account`} className="text-accent hover:underline">
                 Add an expense account
               </Link>
             ) : null}

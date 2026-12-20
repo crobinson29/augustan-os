@@ -6,11 +6,10 @@ import { formatMoney, money } from "@/lib/money";
 import type { ReportScope } from "@/modules/finance/report-data";
 import type { Period } from "@/modules/finance/reports";
 
-export type ReportTab = "pl" | "expenses" | "bs" | "cf" | "budget";
+export type ReportTab = "pl" | "bs" | "cf" | "budget";
 
 const tabs: { key: ReportTab; label: string; href: string }[] = [
   { key: "pl", label: "Profit & loss", href: "/reports" },
-  { key: "expenses", label: "Expenses", href: "/reports/expenses" },
   { key: "bs", label: "Balance sheet", href: "/reports/balance-sheet" },
   { key: "cf", label: "Cash flow", href: "/reports/cash-flow" },
   { key: "budget", label: "Budget vs actual", href: "/reports/budget" },

@@ -10,6 +10,10 @@ const nextConfig: NextConfig = {
   experimental: {
     serverActions: { bodySizeLimit: "4mb" },
   },
+  // Expenses moved from Reports to Chart of accounts; old links (and their filters) still work.
+  async redirects() {
+    return [{ source: "/reports/expenses", destination: "/accounts/expenses", permanent: false }];
+  },
   // Basic protections on every page: no embedding in other sites (clickjacking), no
   // guessing file types, HTTPS only, and no camera/microphone/location access.
   async headers() {
