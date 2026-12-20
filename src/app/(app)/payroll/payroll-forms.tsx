@@ -15,6 +15,12 @@ import {
 type Option = { value: string; label: string };
 type Values = Record<string, string | boolean>;
 
+/** Matches w4Forms in modules/payroll/employees.ts (this file runs in the browser). */
+const w4FormOptions: Option[] = [
+  { value: "CURRENT", label: "2020 or later" },
+  { value: "PRE_2020", label: "2019 or earlier (allowances)" },
+];
+
 const button = "rounded-lg bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent/90 disabled:opacity-50";
 
 function Saved({ state }: { state: PayrollFormState }) {
@@ -113,7 +119,16 @@ export function EmployeeForm({
 
       <fieldset className="grid gap-3 sm:grid-cols-2">
         <legend className="mb-2 text-sm font-semibold text-ink">Withholding (from their W-4)</legend>
-        <Field label="Filing status (Step 1c)">
+        <Field label="Which W-4" hint="A 2019 or earlier W-4 stays valid until they give a new one.">
+          <Select name="w4Form" value={t("w4Form") || "CURRENT"} options={w4FormOptions} />
+        </Field>
+        <Field label="Allowances (line 5)" hint="2019 or earlier W-4 only.">
+          <input name="w4Allowances" inputMode="numeric" defaultValue={t("w4Allowances")} className={inputClass} placeholder="0" />
+        </Field>
+        <Field
+          label="Filing status (Step 1c)"
+          hint="2019 or earlier W-4: Married = Married filing jointly; Single or Married, but withhold at higher Single rate = Single."
+        >
           <Select name="filingStatus" value={t("filingStatus") || "SINGLE"} options={filingStatuses} />
         </Field>
         <label className="flex items-center gap-2 self-end pb-2 text-sm">
@@ -128,7 +143,7 @@ export function EmployeeForm({
         <Field label="Step 4(b): deductions ($ a year)">
           <input name="w4Step4bDeduction" inputMode="decimal" defaultValue={t("w4Step4bDeduction")} className={inputClass} placeholder="0" />
         </Field>
-        <Field label="Step 4(c): extra each paycheck ($)">
+        <Field label="Step 4(c): extra each paycheck ($)" hint="Line 6 on a 2019 or earlier W-4.">
           <input name="w4Step4cExtra" inputMode="decimal" defaultValue={t("w4Step4cExtra")} className={inputClass} placeholder="0" />
         </Field>
         <Field label="Extra state withholding each paycheck ($)">

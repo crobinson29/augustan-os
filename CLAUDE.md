@@ -116,7 +116,7 @@ Shared test code lives in `tests/support/`.)
 
 ## Status: what's built and what's missing
 
-_Checked 2026-12-20: 504 tests passing._
+_Checked 2026-12-20: 523 tests passing._
 
 ### 1. Dashboard: mostly built
 
@@ -485,7 +485,13 @@ PDFs come from our own small writer ([src/lib/pdf.ts](src/lib/pdf.ts)), no packa
     16 states whose minimum wage changes January 1, 2027 (Arizona and Vermont from one source only:
     check). Other states' income tax still uses the 2026 brackets until the Tax Foundation's 2027
     table is out (about February): update `states2027` then. Oregon and DC change July 1. Add 2028
-    rates each December.
+    rates each December. **Checked 2026-12-20** against the 2027 Pub. 15-T PDF (dated Dec 2, 2026): all six
+    page-12 tables match. **2019 or earlier W-4s** (Worksheet 1A lines 1j–1l): `Employee.w4Form` CURRENT /
+    PRE_2020 and `w4Allowances` (migration `w4_pre_2020`); $4,300 per allowance (`federal.allowance`), STANDARD
+    tables only, no Head of household, Steps 2–4(b) refused, line 6 extra in Step 4(c). (Worksheet 1B is for
+    pensions, not payroll.) **Mississippi 2027: 3.75%** over $10,000 (HB 1 of 2025; 4% in 2026): dor.ms.gov
+    refuses automated reads, so check Pub. 89-700. Tests in `tests/withholding-2027.test.ts` (the IRS page-6
+    example: $31).
 
 ## Sign-in security (before the first real user, 2026-12-20)
 
@@ -512,6 +518,12 @@ PDFs come from our own small writer ([src/lib/pdf.ts](src/lib/pdf.ts)), no packa
   and our own SVG charts.
 - [prisma/README.md](prisma/README.md) and the README folder table say the database is
   "coming soon"; it exists.
-- [docs/DEPLOY.md](docs/DEPLOY.md) mentions Vercel Pro ($20/month) and Neon paid plans for
-  real business use. V1 stays on free plans; Vercel's free Hobby plan is for
-  non-commercial use, so moving the real pilot online is a cost decision for the user.
+
+## Going online (decided 2026-12-19)
+
+[docs/DEPLOY.md](docs/DEPLOY.md) is the guide (rehearsed against an empty database with the
+production build). **Vercel Hobby** (free; the user moves to Pro, $20/month, once Augustan earns
+money) and **Neon free**. Production starts empty: no demo company, no AI key, no ALLOW_SIGNUP;
+the pilot's company is set up again online (the local copy had no transactions). First login
+from `npm run user:create`; the father is added as a second Owner. Weekly pg_dump backups to the
+user's Documents folder (Neon free keeps a short history).

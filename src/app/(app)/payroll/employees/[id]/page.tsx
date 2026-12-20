@@ -149,6 +149,8 @@ async function EmployeeView({ params }: { params: PageProps<"/payroll/employees/
                 homeState: e.homeState,
                 postalCode: e.postalCode,
                 filingStatus: e.filingStatus,
+                w4Form: e.w4Form,
+                w4Allowances: e.w4Allowances ? String(e.w4Allowances) : "",
                 w4Step2: e.w4Step2,
                 w4Step3Credits: amountText(e.w4Step3Credits),
                 w4Step4aOther: amountText(e.w4Step4aOther),

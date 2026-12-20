@@ -30,6 +30,8 @@ export type YearRates = {
     step2Checkbox: Record<FilingStatus, FederalBracket[]>;
     /** Worksheet 1A line 1g: taken off annual wages when the Step 2 box is NOT checked. */
     line1g: { marriedJoint: bigint; other: bigint };
+    /** Worksheet 1A line 1k: taken off annual wages for each allowance on a 2019 or earlier W-4. */
+    allowance: bigint;
   };
   socialSecurity: { rateBps: number; wageBase: bigint };
   medicare: { rateBps: number; additionalRateBps: number; additionalOver: bigint };
@@ -215,13 +217,16 @@ const states2027: Record<StateCode, StateRates> = {
   VT: raise(states2026.VT, 14.91, 7.46, "2027 rate from one source only: check the Vermont Department of Labor."),
   VA: raise(states2026.VA, 13.75, 2.13, "Rises to $15.00 on January 1, 2028."),
   WA: raise(states2026.WA, 17.73, 17.73),
+  // Mississippi House Bill 1 (2025), Miss. Code § 27-7-5: 4% in 2026, 3.75% in 2027 on taxable
+  // income over $10,000. Deductions and exemptions unchanged. Check DOR Pub. 89-700 for 2027.
+  MS: { ...states2026.MS, incomeTax: est([[10_000, 3.75]], { std: [2_300, 4_600], ex: [6_000, 12_000] }) },
 };
 
 export const payrollRates: Record<number, YearRates> = {
   2026: {
     year: 2026,
     sources: [
-      "IRS Publication 15-T (2026), Worksheet 1A and the 2026 Percentage Method Tables for Automated Payroll Systems (page 12).",
+      "IRS Publication 15-T (2026), Worksheet 1A (page 10; lines 1j–1l, $4,300 per allowance, for 2019 or earlier W-4s) and the 2026 Percentage Method Tables for Automated Payroll Systems (page 12).",
       "Social Security wage base $184,500 for 2026 (Social Security Administration, October 2025); rates from IRS Topic 751.",
       "FUTA: 6.0% less the 5.4% state credit = 0.6% on the first $7,000 (IRS Form 940).",
       "Illinois: 2026 IL-700-T (tax.illinois.gov): 4.95%; IL-W-4 Line 1 $2,925, Line 2 $1,000.",
@@ -296,6 +301,7 @@ export const payrollRates: Record<number, YearRates> = {
         ]),
       },
       line1g: { marriedJoint: d(12_900), other: d(8_600) },
+      allowance: d(4_300),
     },
     socialSecurity: { rateBps: 620, wageBase: d(184_500) },
     medicare: { rateBps: 145, additionalRateBps: 90, additionalOver: d(200_000) },
@@ -314,13 +320,14 @@ export const payrollRates: Record<number, YearRates> = {
   2027: {
     year: 2027,
     sources: [
-      "IRS Publication 15-T (2027), Worksheet 1A and the 2027 Percentage Method Tables for Automated Payroll Systems (irs.gov/publications/p15t, read December 19, 2026; check for a later revision).",
+      "IRS Publication 15-T (2027), dated December 2, 2026: Worksheet 1A (page 10; lines 1j–1l, $4,300 per allowance, for 2019 or earlier W-4s) and the 2027 Percentage Method Tables for Automated Payroll Systems (page 12). Checked row by row against the PDF on December 20, 2026.",
       "Social Security wage base $192,300 for 2027 (Social Security Administration, October 14, 2026); rates unchanged (IRS Topic 751).",
       "FUTA: 6.0% less the 5.4% state credit = 0.6% on the first $7,000 (IRS Form 940).",
       "Illinois: 2027 IL-700-T (tax.illinois.gov, R-12/26): 4.95%; IL-W-4 Line 1 $3,025, Line 2 $1,000.",
       "Illinois unemployment (IDES EA-50, 2027): wage base $14,592; 3.75% is the new-employer entry rate: use the rate on your IDES notice.",
       "Illinois minimum wage 2027: $15.00, tipped $9.00 (unchanged; Chicago and Cook County are higher).",
       "Minimum wages changing January 1, 2027: US Department of Labor (Michigan), Job.com and GovDocs (the rest); Arizona and Vermont from one source only.",
+      "Mississippi 2027: 3.75% over $10,000 (House Bill 1 of 2025, Miss. Code § 27-7-5; down from 4% in 2026). Standard deduction and exemptions unchanged. ESTIMATE until checked against DOR Pub. 89-700.",
       "Other states' income tax: the 2026 brackets (Tax Foundation) until 2027's are published. ESTIMATES until each state's withholding tables are checked.",
     ],
     federal: {
@@ -389,6 +396,7 @@ export const payrollRates: Record<number, YearRates> = {
         ]),
       },
       line1g: { marriedJoint: d(12_900), other: d(8_600) },
+      allowance: d(4_300),
     },
     socialSecurity: { rateBps: 620, wageBase: d(192_300) },
     medicare: { rateBps: 145, additionalRateBps: 90, additionalOver: d(200_000) },

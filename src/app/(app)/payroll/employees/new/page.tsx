@@ -46,6 +46,7 @@ async function NewEmployeeView({ searchParams }: { searchParams: PageProps<"/pay
             hiredOn: todayText(),
             homeState: rules.state,
             filingStatus: "SINGLE",
+            w4Form: "CURRENT",
           }}
         />
       </section>

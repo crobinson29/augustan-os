@@ -49,7 +49,9 @@ describe("2027 rates", () => {
     expect(r27.states.MI.minimumWage).toBe(1_500n);
     expect(r27.states.MS.minimumWage).toBe(725n);
     expect(r27.states.WA.minimumWage).toBe(1_773n);
-    expect(r27.states.MS.incomeTax).toEqual(rates.states.MS.incomeTax);
+    // Mississippi cut its rate for 2027 (tests/withholding-2027.test.ts); Illinois keeps its formula.
+    expect(r27.states.MS.incomeTax).not.toEqual(rates.states.MS.incomeTax);
+    expect(r27.states.IL.incomeTax).toEqual(rates.states.IL.incomeTax);
   });
 
   test("federal withholding uses the 2027 table: single, $1,000 every two weeks", () => {

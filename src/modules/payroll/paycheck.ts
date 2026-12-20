@@ -16,16 +16,30 @@ export type PayFrequency = keyof typeof PAY_FREQUENCIES;
  */
 export type CardTipPayout = "PAYCHECK" | "CASH_DEPOSIT";
 
+/**
+ * Which Form W-4 an employee gave: 2020 or later (Steps 1–4), or 2019 or earlier (marital
+ * status and a number of allowances, still valid for people who haven't filed a new one).
+ */
+export type W4Form = "CURRENT" | "PRE_2020";
+
 /** What payroll needs from an employee's W-4 and state form. Money in cents. */
 export type TaxSetup = {
+  /**
+   * For a 2019 or earlier W-4: SINGLE = "Single" or "Married, but withhold at higher Single
+   * rate", MARRIED_JOINT = "Married". Head of household isn't on those forms.
+   */
   filingStatus: FilingStatus;
+  /** Which W-4 (default CURRENT). On PRE_2020, Steps 2, 3, 4(a) and 4(b) are ignored. */
+  w4Form?: W4Form;
+  /** Allowances on line 5 of a 2019 or earlier W-4. */
+  allowances?: number;
   /** W-4 Step 2 box (two jobs) checked. */
   step2Checkbox: boolean;
   /** W-4 Step 3 credits, Step 4(a) other income, 4(b) deductions: yearly amounts. */
   step3Credits: bigint;
   step4aOtherIncome: bigint;
   step4bDeductions: bigint;
-  /** W-4 Step 4(c): extra withholding each paycheck. */
+  /** W-4 Step 4(c) (line 6 on a 2019 or earlier W-4): extra withholding each paycheck. */
   step4cExtra: bigint;
   /** IL-W-4 Line 1 and Line 2 allowances (Illinois only). */
   ilLine1: number;
@@ -120,10 +134,20 @@ export function annualFromTable(table: readonly FederalBracket[], annualWage: bi
   return row.base + applyBps(annualWage - row.from, row.rateBps);
 }
 
-/** Federal income tax for one paycheck (IRS Pub. 15-T Worksheet 1A, Form W-4 2020 or later). */
+/**
+ * Federal income tax for one paycheck: IRS Pub. 15-T Worksheet 1A with the Percentage Method
+ * Tables for Automated Payroll Systems. Lines 1d–1i for a 2020 or later W-4; lines 1j–1l
+ * (allowances) for a 2019 or earlier one, which always uses the STANDARD tables.
+ */
 export function federalWithholding(taxableWages: bigint, tax: TaxSetup, periods: number, rates: YearRates): bigint {
   const p = BigInt(periods);
   const f = rates.federal;
+  if (tax.w4Form === "PRE_2020") {
+    const adjusted = max0(taxableWages * p - BigInt(tax.allowances ?? 0) * f.allowance);
+    // Step 2 note: don't use the Head of Household table for a 2019 or earlier W-4.
+    const status = tax.filingStatus === "MARRIED_JOINT" ? "MARRIED_JOINT" : "SINGLE";
+    return annualFromTable(f.standard[status], adjusted) / p + tax.step4cExtra;
+  }
   const line1g = tax.step2Checkbox ? 0n : tax.filingStatus === "MARRIED_JOINT" ? f.line1g.marriedJoint : f.line1g.other;
   const adjusted = max0(taxableWages * p + tax.step4aOtherIncome - tax.step4bDeductions - line1g);
   const tables = tax.step2Checkbox ? f.step2Checkbox : f.standard;

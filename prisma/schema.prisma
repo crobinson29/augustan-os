@@ -661,6 +661,12 @@ enum FilingStatus {
   HEAD_OF_HOUSEHOLD
 }
 
+/// Which Form W-4 an employee gave: 2020 or later, or 2019 or earlier (allowances).
+enum W4Form {
+  CURRENT
+  PRE_2020
+}
+
 enum PayChangeKind {
   /// The starting rate.
   HIRE
@@ -735,6 +741,10 @@ model Employee {
   terminationReason String?      @map("termination_reason")
   // W-4 (federal) and state withholding choices. Yearly amounts unless noted; cents.
   filingStatus      FilingStatus @default(SINGLE) @map("filing_status")
+  /// 2019 or earlier W-4s give a marital status and allowances instead of Steps 2–4(b).
+  w4Form            W4Form       @default(CURRENT) @map("w4_form")
+  /// Allowances on line 5 of a 2019 or earlier W-4.
+  w4Allowances      Int          @default(0) @map("w4_allowances")
   w4Step2           Boolean      @default(false) @map("w4_step2")
   w4Step3Credits    BigInt       @default(0) @map("w4_step3_credits")
   w4Step4aOther     BigInt       @default(0) @map("w4_step4a_other")

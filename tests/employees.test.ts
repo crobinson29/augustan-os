@@ -36,6 +36,8 @@ const form = (over: Partial<EmployeeFormText> = {}): EmployeeFormText => ({
   homeState: "",
   postalCode: "",
   filingStatus: "SINGLE",
+  w4Form: "",
+  w4Allowances: "",
   w4Step2: false,
   w4Step3Credits: "",
   w4Step4aOther: "",

@@ -41,6 +41,8 @@ function employeeText(form: FormData): EmployeeFormText {
     homeState: text(form, "homeState"),
     postalCode: text(form, "postalCode"),
     filingStatus: text(form, "filingStatus"),
+    w4Form: text(form, "w4Form"),
+    w4Allowances: text(form, "w4Allowances"),
     w4Step2: form.get("w4Step2") === "on",
     w4Step3Credits: text(form, "w4Step3Credits"),
     w4Step4aOther: text(form, "w4Step4aOther"),

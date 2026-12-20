@@ -8,7 +8,7 @@
  * time), and the employee record holds what stubs and W-2s need except the SSN.
  */
 import { parseMoney } from "@/lib/money";
-import type { CardTipPayout, PayFrequency, TaxSetup } from "./paycheck";
+import type { CardTipPayout, PayFrequency, TaxSetup, W4Form } from "./paycheck";
 import { minimumWageFor } from "./paycheck";
 import type { FilingStatus, StateCode, YearRates } from "./tax-rates";
 
@@ -66,6 +66,8 @@ export type EmployeeFormText = {
   homeState: string;
   postalCode: string;
   filingStatus: string;
+  w4Form: string;
+  w4Allowances: string;
   w4Step2: boolean;
   w4Step3Credits: string;
   w4Step4aOther: string;
@@ -90,6 +92,8 @@ export type EmployeeValues = {
   homeState: string;
   postalCode: string;
   filingStatus: FilingStatus;
+  w4Form: W4Form;
+  w4Allowances: number;
   w4Step2: boolean;
   w4Step3Credits: bigint;
   w4Step4aOther: bigint;
@@ -99,6 +103,11 @@ export type EmployeeValues = {
   ilLine2: number;
   stateExtra: bigint;
 };
+
+export const w4Forms: { value: W4Form; label: string }[] = [
+  { value: "CURRENT", label: "2020 or later" },
+  { value: "PRE_2020", label: "2019 or earlier (allowances)" },
+];
 
 export const filingStatuses: { value: FilingStatus; label: string }[] = [
   { value: "SINGLE", label: "Single or married filing separately" },
@@ -133,6 +142,8 @@ export function readEmployee(
 
   const filingStatus = filingStatuses.find((f) => f.value === text.filingStatus)?.value;
   if (!filingStatus) return { error: "Choose the filing status from their W-4." };
+  const w4Form = w4Forms.find((f) => f.value === (text.w4Form.trim() || "CURRENT"))?.value;
+  if (!w4Form) return { error: "Choose which W-4 they gave: 2020 or later, or 2019 or earlier." };
 
   const yearly: Record<string, bigint> = {};
   for (const [key, label] of [
@@ -151,6 +162,20 @@ export function readEmployee(
   const ilLine1 = count(text.ilLine1);
   const ilLine2 = count(text.ilLine2);
   if (ilLine1 === null || ilLine2 === null) return { error: "IL-W-4 allowances must be whole numbers." };
+  const w4Allowances = count(text.w4Allowances);
+  if (w4Allowances === null) return { error: "W-4 allowances must be a whole number (0 to 99)." };
+  if (w4Form === "PRE_2020") {
+    // Pub. 15-T Worksheet 1A step 2 note: no Head of Household table for these forms.
+    if (filingStatus === "HEAD_OF_HOUSEHOLD")
+      return {
+        error:
+          'A 2019 or earlier W-4 has no Head of household: choose Single (also for "Married, but withhold at higher Single rate") or Married filing jointly (for "Married").',
+      };
+    if (text.w4Step2 || yearly.w4Step3Credits || yearly.w4Step4aOther || yearly.w4Step4bDeduction)
+      return { error: "Steps 2, 3, 4(a) and 4(b) are only on 2020 and later W-4s: leave them empty for a 2019 or earlier one (line 6 extra withholding goes in Step 4(c))." };
+  } else if (w4Allowances > 0) {
+    return { error: 'Allowances are only on 2019 or earlier W-4s: set the W-4 to "2019 or earlier", or leave allowances empty.' };
+  }
 
   const homeState = text.homeState.trim().toUpperCase();
   if (homeState && !isStateCode(homeState, opts.rules.rates)) return { error: "Choose their home state from the list." };
@@ -172,6 +197,8 @@ export function readEmployee(
       homeState,
       postalCode: text.postalCode.trim(),
       filingStatus,
+      w4Form,
+      w4Allowances,
       w4Step2: text.w4Step2,
       w4Step3Credits: yearly.w4Step3Credits,
       w4Step4aOther: yearly.w4Step4aOther,
@@ -187,6 +214,8 @@ export function readEmployee(
 /** The W-4 and state choices saved on an employee, as the paycheck needs them. */
 export function taxSetupOf(e: {
   filingStatus: "SINGLE" | "MARRIED_JOINT" | "HEAD_OF_HOUSEHOLD";
+  w4Form?: W4Form;
+  w4Allowances?: number;
   w4Step2: boolean;
   w4Step3Credits: bigint;
   w4Step4aOther: bigint;
@@ -198,6 +227,8 @@ export function taxSetupOf(e: {
 }): TaxSetup {
   return {
     filingStatus: e.filingStatus,
+    w4Form: e.w4Form ?? "CURRENT",
+    allowances: e.w4Allowances ?? 0,
     step2Checkbox: e.w4Step2,
     step3Credits: e.w4Step3Credits,
     step4aOtherIncome: e.w4Step4aOther,
