@@ -194,6 +194,8 @@ model Location {
   name       String
   /// Optional short code, e.g. "S1".
   code       String?
+  /// The shop's restaurant GUID in Toast, for fetching its sales through Toast's API.
+  toastGuid  String?   @unique @map("toast_guid")
   archivedAt DateTime? @map("archived_at")
   createdAt  DateTime  @default(now()) @map("created_at")
   updatedAt  DateTime  @updatedAt @map("updated_at")

@@ -1,0 +1,125 @@
+/**
+ * Talks to Toast's API with "standard API access" credentials (read-only: GET requests only,
+ * plus the sign-in). The fetch function is passed in, so tests use a fake Toast and cost
+ * nothing.
+ *
+ * Toast's rules followed here: sign in at /authentication/v1/authentication/login with
+ * userAccessType TOAST_MACHINE_CLIENT; send the token as "Authorization: Bearer"; name the
+ * shop in the Toast-Restaurant-External-ID header; ordersBulk pages hold at most 100 orders;
+ * on 429 (too many requests) wait as Toast says, then try again.
+ */
+import { businessDateParam, type ToastOrder, type ToastPayment, type ToastSettings } from "./toast-api";
+
+type Fetch = (url: string, init: RequestInit) => Promise<Response>;
+
+export class ToastApiError extends Error {}
+
+const PAGE_SIZE = 100;
+/** 100 pages of 100 orders is far more than a shop sells in a day; stop rather than loop forever. */
+const MAX_PAGES = 100;
+const TIMEOUT_MS = 20_000;
+
+export class ToastClient {
+  private token: { value: string; expiresAt: number } | null = null;
+
+  constructor(
+    private settings: Pick<ToastSettings, "host" | "clientId" | "clientSecret">,
+    private fetchFn: Fetch = (url, init) => fetch(url, init),
+    private sleep: (ms: number) => Promise<void> = (ms) => new Promise((r) => setTimeout(r, ms)),
+  ) {}
+
+  private async call(url: string, init: RequestInit): Promise<Response> {
+    for (let attempt = 1; ; attempt++) {
+      let res: Response;
+      try {
+        res = await this.fetchFn(url, { ...init, signal: AbortSignal.timeout(TIMEOUT_MS) });
+      } catch {
+        throw new ToastApiError("Couldn't reach Toast. Check the internet connection and TOAST_API_HOST.");
+      }
+      if (res.status !== 429 || attempt >= 4) return res;
+      const wait = Number(res.headers.get("retry-after"));
+      await this.sleep(Number.isFinite(wait) && wait > 0 ? Math.min(wait, 30) * 1000 : 1000 * attempt);
+    }
+  }
+
+  /** Signs in (or reuses the token until a minute before it runs out). */
+  private async accessToken(): Promise<string> {
+    if (this.token && Date.now() < this.token.expiresAt) return this.token.value;
+    const res = await this.call(`${this.settings.host}/authentication/v1/authentication/login`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        clientId: this.settings.clientId,
+        clientSecret: this.settings.clientSecret,
+        userAccessType: "TOAST_MACHINE_CLIENT",
+      }),
+    });
+    if (res.status === 401 || res.status === 403) {
+      throw new ToastApiError("Toast refused the credentials. Check TOAST_CLIENT_ID and TOAST_CLIENT_SECRET.");
+    }
+    if (!res.ok) throw new ToastApiError(`Toast's sign-in failed (error ${res.status}). Try again later.`);
+    const body = (await res.json().catch(() => null)) as { token?: { accessToken?: string; expiresIn?: number } } | null;
+    const value = body?.token?.accessToken;
+    if (!value) throw new ToastApiError("Toast's sign-in answer had no token.");
+    const seconds = Number(body?.token?.expiresIn) || 3600;
+    this.token = { value, expiresAt: Date.now() + Math.max(seconds - 60, 30) * 1000 };
+    return value;
+  }
+
+  private async get<T>(path: string, restaurantGuid: string, query: Record<string, string>): Promise<T> {
+    const url = `${this.settings.host}${path}?${new URLSearchParams(query)}`;
+    const res = await this.call(url, {
+      method: "GET",
+      headers: {
+        Authorization: `Bearer ${await this.accessToken()}`,
+        "Toast-Restaurant-External-ID": restaurantGuid,
+        Accept: "application/json",
+      },
+    });
+    if (res.status === 401 || res.status === 403) {
+      throw new ToastApiError(
+        "Toast refused the request. Check that the credentials include this shop and the orders:read scope.",
+      );
+    }
+    if (res.status === 429) throw new ToastApiError("Toast says too many requests. Try again in a few minutes.");
+    if (!res.ok) throw new ToastApiError(`Toast answered with error ${res.status}. Try again later.`);
+    return (await res.json()) as T;
+  }
+
+  /** Checks the credentials work (signs in). */
+  async check(): Promise<void> {
+    this.token = null;
+    await this.accessToken();
+  }
+
+  /** Every order of one shop's business day ("YYYY-MM-DD"), all pages. */
+  async ordersForDay(restaurantGuid: string, date: string): Promise<ToastOrder[]> {
+    const all: ToastOrder[] = [];
+    for (let page = 1; page <= MAX_PAGES; page++) {
+      const batch = await this.get<ToastOrder[]>("/orders/v2/ordersBulk", restaurantGuid, {
+        businessDate: businessDateParam(date),
+        pageSize: String(PAGE_SIZE),
+        page: String(page),
+      });
+      if (!Array.isArray(batch)) throw new ToastApiError("Toast's orders answer wasn't a list.");
+      all.push(...batch);
+      if (batch.length < PAGE_SIZE) return all;
+      await this.sleep(250); // Toast allows five ordersBulk requests a second per shop
+    }
+    throw new ToastApiError(`More than ${MAX_PAGES * PAGE_SIZE} orders on ${date}: stopped, to be safe.`);
+  }
+
+  /** The payments refunded during one business day (they can belong to earlier orders). */
+  async refundsForDay(restaurantGuid: string, date: string): Promise<ToastPayment[]> {
+    const guids = await this.get<string[]>("/orders/v2/payments", restaurantGuid, {
+      refundBusinessDate: businessDateParam(date),
+    });
+    if (!Array.isArray(guids)) throw new ToastApiError("Toast's refunds answer wasn't a list.");
+    const out: ToastPayment[] = [];
+    for (const guid of guids) {
+      if (typeof guid !== "string" || !/^[0-9a-f-]{36}$/i.test(guid)) continue;
+      out.push(await this.get<ToastPayment>(`/orders/v2/payments/${guid}`, restaurantGuid, {}));
+    }
+    return out;
+  }
+}

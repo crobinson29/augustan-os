@@ -1,0 +1,241 @@
+/**
+ * Toast's API ("standard API access", read-only): turning one shop's orders for one business
+ * day into the same day totals the POS Daily Summary import records (see pos-import.ts).
+ *
+ * Field names follow Toast's Orders API (orders/v2). Toast sends amounts as JSON numbers in
+ * dollars; they become whole cents here, at the edge, and nothing after this uses decimals.
+ *
+ * Pure functions (no database, no network), tested in tests/toast-api.test.ts. The network
+ * part is toast-client.ts; recording is toast-sync.ts.
+ */
+import { MAX_OVER_SHORT_CENTS, owed, paid, type AmountField } from "./pos-import";
+
+// The parts of Toast's objects these totals use. Everything else Toast sends is ignored.
+export type ToastPayment = {
+  guid?: string;
+  /** CASH, CREDIT, GIFTCARD, HOUSE_ACCOUNT, REWARDCARD, LEVELUP, TOAST_SV, OTHER, UNDETERMINED. */
+  type?: string | null;
+  /** Excludes the tip. */
+  amount?: number | null;
+  tipAmount?: number | null;
+  /** For card payments: CAPTURED, AUTHORIZED, VOIDED, DENIED, … */
+  paymentStatus?: string | null;
+  voidInfo?: unknown;
+  refundStatus?: string | null;
+  refund?: { refundAmount?: number | null; tipRefundAmount?: number | null; refundBusinessDate?: number | null } | null;
+};
+export type ToastSelection = {
+  price?: number | null;
+  tax?: number | null;
+  voided?: boolean | null;
+  /** True for deferred revenue, such as a gift card sale. */
+  deferred?: boolean | null;
+};
+export type ToastServiceCharge = {
+  chargeAmount?: number | null;
+  gratuity?: boolean | null;
+  /** SERVICE_CHARGE, CREDIT_CARD_SURCHARGE, FUNDRAISING_CAMPAIGN, CASH_ROUNDING. */
+  serviceChargeCategory?: string | null;
+};
+export type ToastCheck = {
+  voided?: boolean | null;
+  deleted?: boolean | null;
+  taxAmount?: number | null;
+  selections?: ToastSelection[] | null;
+  appliedServiceCharges?: ToastServiceCharge[] | null;
+  payments?: ToastPayment[] | null;
+};
+export type ToastOrder = {
+  guid?: string;
+  voided?: boolean | null;
+  deleted?: boolean | null;
+  /** yyyyMMdd as a number, e.g. 20261214. */
+  businessDate?: number | null;
+  checks?: ToastCheck[] | null;
+};
+
+/** Dollars from Toast (e.g. 8.5) → cents (850n). Missing or unreadable is zero. */
+export function toCents(n: number | null | undefined): bigint {
+  if (typeof n !== "number" || !Number.isFinite(n)) return 0n;
+  return BigInt(Math.round(n * 100));
+}
+
+/** Card payments that never went through don't count; neither does anything voided. */
+const DEAD_STATUSES = new Set([
+  "VOIDED",
+  "DENIED",
+  "CANCELLED",
+  "ERROR",
+  "ERROR_NETWORK",
+  "PROCESSING_VOID",
+  "VOIDED_AT_RISK",
+  "OPEN",
+]);
+export function paymentCounts(p: ToastPayment): boolean {
+  if (p.voidInfo) return false;
+  return !DEAD_STATUSES.has(String(p.paymentStatus ?? "").toUpperCase());
+}
+
+/** Which day total a payment type goes to. Gift and Toast stored-value cards use up gift cards. */
+function paymentField(type: string | null | undefined): "card" | "cash" | "giftRedeemed" | "otherPayments" {
+  switch (String(type ?? "").toUpperCase()) {
+    case "CREDIT":
+      return "card";
+    case "CASH":
+      return "cash";
+    case "GIFTCARD":
+    case "TOAST_SV":
+      return "giftRedeemed";
+    default:
+      return "otherPayments"; // OTHER (e.g. Scan to Pay), house accounts, rewards, …
+  }
+}
+
+export type ToastDay = Record<AmountField, bigint> & {
+  /** How many orders were added up. */
+  orders: number;
+  /** Payments minus what was owed. */
+  difference: bigint;
+};
+
+const zero = (): Record<AmountField, bigint> => ({
+  netSales: 0n,
+  serviceCharges: 0n,
+  refunds: 0n,
+  tax: 0n,
+  tips: 0n,
+  giftCardSales: 0n,
+  card: 0n,
+  cash: 0n,
+  giftRedeemed: 0n,
+  otherPayments: 0n,
+  fees: 0n,
+});
+
+/**
+ * Adds up one business day: the day's orders, plus the payments refunded that day (from
+ * Toast's payments list, which can belong to orders of earlier days).
+ *
+ * - Voided or deleted orders and checks, and voided items, are left out.
+ * - Items: gift card sales (deferred) apart; everything else is net sales (after discounts).
+ * - Service charges: gratuities are tips owed to staff; cash rounding is left to over/short.
+ * - Payments by type, tip included (Toast's amount excludes it); card payments that failed or
+ *   were voided are left out.
+ * - Refunds made that day: sales and the payment's type go down, and so do tips.
+ */
+export function toastDayTotals(orders: readonly ToastOrder[], refundedPayments: readonly ToastPayment[] = []): ToastDay {
+  const t = zero();
+  let count = 0;
+  for (const order of orders) {
+    if (order.voided || order.deleted) continue;
+    count++;
+    for (const check of order.checks ?? []) {
+      if (check.voided || check.deleted) continue;
+      t.tax += toCents(check.taxAmount);
+      for (const s of check.selections ?? []) {
+        if (s.voided) continue;
+        if (s.deferred) t.giftCardSales += toCents(s.price);
+        else t.netSales += toCents(s.price);
+      }
+      for (const c of check.appliedServiceCharges ?? []) {
+        if (String(c.serviceChargeCategory ?? "").toUpperCase() === "CASH_ROUNDING") continue;
+        if (c.gratuity) t.tips += toCents(c.chargeAmount);
+        else t.serviceCharges += toCents(c.chargeAmount);
+      }
+      for (const p of check.payments ?? []) {
+        if (!paymentCounts(p)) continue;
+        // Toast's amount excludes the tip, but the guest paid both.
+        const tip = toCents(p.tipAmount);
+        t[paymentField(p.type)] += toCents(p.amount) + tip;
+        t.tips += tip;
+      }
+    }
+  }
+  for (const p of refundedPayments) {
+    const amount = toCents(p.refund?.refundAmount);
+    const tip = toCents(p.refund?.tipRefundAmount);
+    t.refunds += amount;
+    t.tips -= tip;
+    t[paymentField(p.type)] -= amount + tip;
+  }
+  return { ...t, orders: count, difference: paid(t) - owed(t) };
+}
+
+/** Why a day can't be recorded as it is, or null. A few cents off go to cash over/short. */
+export function toastDayProblem(d: ToastDay): string | null {
+  const abs = d.difference < 0n ? -d.difference : d.difference;
+  if (abs <= MAX_OVER_SHORT_CENTS) return null;
+  const dollars = (n: bigint) => `$${(Number(n) / 100).toFixed(2)}`;
+  return (
+    `payments and sales differ by ${dollars(abs)}, more than the ${dollars(MAX_OVER_SHORT_CENTS)} allowed. ` +
+    "Check for open (unpaid) checks in Toast, then fetch the day again."
+  );
+}
+
+/** "2026-12-14" → "20261214", Toast's business date. */
+export function businessDateParam(date: string): string {
+  return date.replaceAll("-", "");
+}
+
+/** Today's date ("YYYY-MM-DD") where the shops are. */
+export function todayIn(timeZone: string, now = new Date()): string {
+  return new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
+}
+
+/** The day before a "YYYY-MM-DD" date, or after it with +1. */
+export function addDays(date: string, days: number): string {
+  const d = new Date(`${date}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+}
+
+/** Every date from `from` to `to`, both included (empty if to is before from). */
+export function datesFrom(from: string, to: string): string[] {
+  const out: string[] = [];
+  for (let d = from; d <= to; d = addDays(d, 1)) out.push(d);
+  return out;
+}
+
+/** Toast restaurant IDs are GUIDs like 3f2504e0-4f89-11d3-9a0c-0305e82c3301. */
+export function readToastGuid(text: string): string | null | "invalid" {
+  const s = text.trim().toLowerCase();
+  if (s === "") return null;
+  return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(s) ? s : "invalid";
+}
+
+export type ToastSettings = {
+  host: string;
+  clientId: string;
+  clientSecret: string;
+  /** The one organization (by slug) these credentials may be used for. */
+  organizationSlug: string;
+  timeZone: string;
+};
+
+/**
+ * Reads the Toast settings from environment variables (never from the database, so the
+ * secret stays out of backups and screens). Returns the names of any that are missing.
+ */
+export function toastSettings(env: Record<string, string | undefined>): ToastSettings | { missing: string[] } {
+  const get = (k: string) => (env[k] ?? "").trim();
+  const missing = ["TOAST_API_HOST", "TOAST_CLIENT_ID", "TOAST_CLIENT_SECRET", "TOAST_ORG"].filter((k) => !get(k));
+  if (missing.length > 0) return { missing };
+  let host = get("TOAST_API_HOST").replace(/\/+$/, "");
+  if (!/^https?:\/\//.test(host)) host = `https://${host}`;
+  // Plain http only for a test server on this computer; the real Toast is always https.
+  const local = /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(host);
+  if (!host.startsWith("https://") && !local) return { missing: ["TOAST_API_HOST (must start with https://)"] };
+  const timeZone = get("TOAST_TIME_ZONE") || "America/Chicago";
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone });
+  } catch {
+    return { missing: [`TOAST_TIME_ZONE ("${timeZone}" isn't a time zone, e.g. America/Chicago)`] };
+  }
+  return {
+    host,
+    clientId: get("TOAST_CLIENT_ID"),
+    clientSecret: get("TOAST_CLIENT_SECRET"),
+    organizationSlug: get("TOAST_ORG"),
+    timeZone,
+  };
+}

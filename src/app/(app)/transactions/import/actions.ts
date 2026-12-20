@@ -5,6 +5,7 @@ import { recordAudit } from "@/lib/audit";
 import { db } from "@/lib/db";
 import { hasRole } from "@/lib/roles";
 import { requireRole } from "@/lib/session";
+import { salesCoverage } from "@/modules/finance/sales-coverage";
 import { readXlsx, XlsxError } from "@/lib/xlsx";
 import { typeOfGroup } from "@/modules/finance/accounts";
 import {
@@ -387,9 +388,8 @@ type ResolvedPosDay = PosDay & {
   ref: string;
 };
 
-/** A shop's day from any POS file. Days from the older Toast-only import used "toast:". */
+/** A shop's day from any POS file (or the Toast link). Days from the older Toast-only import used "toast:". */
 const posRef = (locationId: string, date: string) => `pos:${locationId}:${date}`;
-const oldToastRef = (locationId: string, date: string) => `toast:${locationId}:${date}`;
 
 function formMapping(form: FormData, headers: string[]) {
   const values: Partial<Record<PosField, string>> = {};
@@ -440,31 +440,13 @@ function resolvePos(entity: LoadedEntity, form: FormData, csv: string) {
   return { days, problems, headers, mapping, detected: detectPos(headers) };
 }
 
-/** Which shop-days are already in: from this import, the older Toast daily one, or a Sales Summary (month or week). */
+/** Which shop-days are already in, from any import (daily files, the Toast link, Sales Summaries). */
 async function posStatus(entityId: string, days: ResolvedPosDay[]) {
-  const done = await existingRefs(entityId, [
-    ...days.map((d) => d.ref),
-    ...days.map((d) => oldToastRef(d.location.id, d.date)),
-    ...days.map((d) => `toast-month:${d.location.id}:${d.date.slice(0, 7)}`),
-  ]);
-  const shopMonths = [...new Set(days.map((d) => `toast-sum:${d.location.id}:${d.date.slice(0, 7)}-`))];
-  const parts = shopMonths.length
-    ? await db.journalEntry.findMany({
-        where: {
-          entityId,
-          OR: shopMonths.map((prefix) => ({
-            externalRef: { startsWith: prefix },
-          })),
-        },
-        select: { externalRef: true },
-      })
-    : [];
-  const ranges = parts.map((e) => refDays(e.externalRef!)).filter((r) => r !== null);
-  return (d: ResolvedPosDay) =>
-    done.has(d.ref) ||
-    done.has(oldToastRef(d.location.id, d.date)) ||
-    done.has(`toast-month:${d.location.id}:${d.date.slice(0, 7)}`) ||
-    ranges.some((r) => r.shop === d.location.id && rangesOverlap(r, { from: d.date, to: d.date }));
+  const covered = await salesCoverage(
+    entityId,
+    days.map((d) => ({ locationId: d.location.id, date: d.date })),
+  );
+  return (d: ResolvedPosDay) => covered(d.location.id, d.date);
 }
 
 /** Step 1: read the file (with the guessed or chosen columns) and show each shop's day. */

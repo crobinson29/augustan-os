@@ -4,7 +4,9 @@ import { PageHeader } from "@/components/page-header";
 import { db } from "@/lib/db";
 import { hasRole } from "@/lib/roles";
 import { requireMember } from "@/lib/session";
+import { toastSettingsFor } from "@/modules/finance/toast-sync";
 import { BankImport, PosImport, ToastMonthImport } from "./import-forms";
+import { ToastPanel } from "./toast-panel";
 
 export default function ImportPage({ searchParams }: PageProps<"/transactions/import">) {
   return (
@@ -29,7 +31,8 @@ async function ImportView({ searchParams }: { searchParams: PageProps<"/transact
   const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?? "";
   const asked = one(params.type);
   // "toast" was the old name of the POS daily tab; old links still open it.
-  const type = asked === "pos" || asked === "toast" ? "pos" : asked === "toast-month" ? asked : "bank";
+  const type =
+    asked === "pos" || asked === "toast" ? "pos" : asked === "toast-month" || asked === "toast-api" ? asked : "bank";
 
   const entities = await db.entity.findMany({
     where: { organizationId: organization.id, archivedAt: null },
@@ -43,7 +46,7 @@ async function ImportView({ searchParams }: { searchParams: PageProps<"/transact
       locations: {
         where: { archivedAt: null },
         orderBy: [{ code: "asc" }, { name: "asc" }],
-        select: { id: true, name: true, code: true },
+        select: { id: true, name: true, code: true, toastGuid: true },
       },
     },
   });
@@ -53,7 +56,7 @@ async function ImportView({ searchParams }: { searchParams: PageProps<"/transact
     entityId: entity.id,
     currency: entity.currency,
     accounts: entity.accounts,
-    locations: entity.locations,
+    locations: entity.locations.map(({ id, name, code }) => ({ id, name, code })),
   };
   const tab = (t: typeof type, label: string) => (
     <Link
@@ -87,12 +90,22 @@ async function ImportView({ searchParams }: { searchParams: PageProps<"/transact
         {tab("bank", "Bank Statements")}
         {tab("pos", "POS Daily Summary")}
         {tab("toast-month", "POS Weekly / Monthly Summary")}
+        {tab("toast-api", "Toast (automatic)")}
       </nav>
       <section className="rounded-lg border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-950">
         {type === "bank" ? (
           <BankImport {...common} startAccountId={one(params.account)} />
         ) : type === "pos" ? (
           <PosImport {...common} />
+        ) : type === "toast-api" ? (
+          <ToastPanel
+            entityId={entity.id}
+            shops={entity.locations.map(({ id, name, toastGuid }) => ({ id, name, toastGuid }))}
+            setupProblem={((s) => ("problem" in s ? s.problem : null))(toastSettingsFor(organization.slug))}
+            isAdmin={hasRole(role, "ADMIN")}
+            nightly={Boolean(process.env.CRON_SECRET)}
+            organizationSlug={organization.slug}
+          />
         ) : (
           <ToastMonthImport {...common} />
         )}

@@ -63,6 +63,11 @@ describe("access checks", () => {
     expect(CHECK.test(pdfHelper)).toBe(true);
     const missing: string[] = [];
     for (const file of all.filter((f) => /route\.ts$/.test(f) && !rel(f).startsWith("src/app/api/auth/"))) {
+      // Nightly jobs have no signed-in person: they must check CRON_SECRET instead.
+      if (rel(file).startsWith("src/app/api/cron/")) {
+        if (!/process\.env\.CRON_SECRET/.test(read(file)) || !/status: 401/.test(read(file))) missing.push(rel(file));
+        continue;
+      }
       const fns = functions(read(file));
       for (const fn of fns.filter((f) => f.exported)) {
         if (!checks(fn, fns, [/\binvoicePdfResponse\(/])) missing.push(`${rel(file)}#${fn.name}`);

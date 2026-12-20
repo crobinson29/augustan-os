@@ -116,7 +116,7 @@ Shared test code lives in `tests/support/`.)
 
 ## Status: what's built and what's missing
 
-_Checked 2026-12-20: 490 tests passing._
+_Checked 2026-12-20: 504 tests passing._
 
 ### 1. Dashboard: mostly built
 
@@ -371,7 +371,19 @@ PDFs come from our own small writer ([src/lib/pdf.ts](src/lib/pdf.ts)), no packa
     refunds), tax 2200, tips 2310. Refs `pos:<shop>:<date>`; the old `toast:` refs and monthly
     summaries count as already in (and the monthly import checks both). POS files up to 3 MB.
     The bank import's guess for Square and Clover payouts is 1100. Sample
-    `docs/samples/square-transactions-sample.csv`. **Next: Square live** (check Square's API
+    `docs/samples/square-transactions-sample.csv`. **Toast link** (Import → **Toast (automatic)**): Toast's
+    "standard API access" (read-only; each shop needs Toast RMS Essentials or higher, price unconfirmed). Credentials only in env vars (`TOAST_API_HOST`,
+    `TOAST_CLIENT_ID`, `TOAST_CLIENT_SECRET`, `TOAST_ORG` = the one org slug allowed to use them, `TOAST_TIME_ZONE`);
+    each shop's Toast restaurant GUID in `Location.toastGuid` (migration `location_toast_guid`, admins set it on
+    that tab). [toast-api.ts](src/modules/finance/toast-api.ts) (pure: `toastDayTotals` from ordersBulk orders +
+    that day's refunded payments; payment amount excludes the tip, so card = amount + tip; deferred items = gift
+    cards sold; gratuity service charges = tips; cash rounding to over/short), [toast-client.ts](src/modules/finance/toast-client.ts)
+    (sign-in, paging, 429 retry; fake fetch in tests), [toast-sync.ts](src/modules/finance/toast-sync.ts) (records
+    each shop-day like a POS file, ref `pos:<shop>:<date>`; without dates looks back 14 days; at most 31 days).
+    Duplicate check shared with the file imports in [sales-coverage.ts](src/modules/finance/sales-coverage.ts).
+    Nightly: `/api/cron/toast` (vercel.json cron 11:00 UTC, `Authorization: Bearer CRON_SECRET`, acts as the org's
+    owner; skipped by proxy.ts). Tests in `tests/toast-api.test.ts`. Checked end to end against a fake Toast on
+    127.0.0.1 (http allowed only for localhost). **Next: Square live** (check Square's API
     costs first; needs an app the owner registers), **then payroll**.
 18. **Payroll** decision (2026-12-19): **calculate only**: wages, hours, tips, withholding, pay
     stubs, journal entries, and an export for tax deposits and filings. No direct deposit and
