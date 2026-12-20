@@ -20,6 +20,7 @@ import {
 import { formatEntryNumber, parseEntryDate, toDateInput } from "@/modules/finance/journal";
 import { loadScope, readPeriod } from "@/modules/finance/report-data";
 import { quickPeriods } from "@/modules/finance/reports";
+import { BankImport } from "../transactions/import/import-forms";
 
 /** More lines than this in one view are cut off (with a note): pick fewer days or one account. */
 const MAX_LINES = 1500;
@@ -170,6 +171,19 @@ async function BankView({ searchParams }: { searchParams: PageProps<"/bank">["se
   const filtered = Boolean(search || direction || code);
   const codeName = code ? [...spent, ...received, ...rows.flatMap((r) => r.parts)].find((p) => p.code === code)?.name : null;
   const canImport = hasRole(role, "MEMBER") && scope.key !== "all";
+  // The import panel: the same upload → check → record steps as Transactions → Import.
+  const importInto = canImport
+    ? await db.entity.findFirst({
+        where: { id: scope.key, organizationId: organization.id, archivedAt: null },
+        select: {
+          id: true,
+          currency: true,
+          accounts: { where: { archivedAt: null }, orderBy: { code: "asc" }, select: { id: true, code: true, name: true, type: true } },
+          locations: { where: { archivedAt: null }, orderBy: [{ code: "asc" }, { name: "asc" }], select: { id: true, name: true, code: true } },
+        },
+      })
+    : null;
+  const importOpen = one(params.import) === "1";
 
   return (
     <div className="mt-6 flex flex-col gap-5">
@@ -256,12 +270,12 @@ async function BankView({ searchParams }: { searchParams: PageProps<"/bank">["se
           <button type="submit" className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-white hover:opacity-90">
             Show
           </button>
-          {canImport ? (
+          {importInto ? (
             <Link
-              href={`/transactions/import?entity=${scope.key}&type=bank${selected ? `&account=${selected.id}` : ""}`}
+              href={`${href({})}&import=1#bank-import`}
               className="ml-auto rounded-md border border-line px-4 py-2 text-sm hover:bg-page"
             >
-              Import a bank file
+              Import a bank statement
             </Link>
           ) : null}
         </form>
@@ -274,6 +288,32 @@ async function BankView({ searchParams }: { searchParams: PageProps<"/bank">["se
         </p>
         {scope.problem ? <p className="mt-2 text-xs text-warn">{scope.problem}</p> : null}
       </section>
+
+      {/* Import a bank statement */}
+      {importInto ? (
+        <details id="bank-import" open={importOpen} className="rounded-[10px] border border-line bg-panel">
+          <summary className="cursor-pointer px-5 py-3 text-sm font-semibold text-ink">
+            Import a bank statement <span className="font-normal text-muted">(CSV, OFX, QFX or QBO from your bank&apos;s website)</span>
+          </summary>
+          <div className="border-t border-line p-5">
+            <BankImport
+              entityId={importInto.id}
+              currency={importInto.currency}
+              accounts={importInto.accounts}
+              locations={importInto.locations}
+              startAccountId={selected?.id}
+            />
+            <p className="mt-3 text-xs text-muted">
+              You check every line before anything is recorded, and importing the same file twice never records anything twice.
+              POS sales files go in{" "}
+              <Link href={`/transactions/import?entity=${importInto.id}&type=pos`} className="text-accent hover:underline">
+                Transactions → Import
+              </Link>
+              .
+            </p>
+          </div>
+        </details>
+      ) : null}
 
       {/* Summary */}
       <section aria-label="Summary" className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">

@@ -90,6 +90,18 @@ model Verification {
   @@map("verifications")
 }
 
+/// Failed sign-ins per email address, for locking an account after too many (src/lib/lockout.ts).
+/// Kept by email whether or not an account exists; a successful sign-in deletes the row.
+model SignInLock {
+  email        String    @id
+  failedCount  Int       @default(0) @map("failed_count")
+  lastFailedAt DateTime? @map("last_failed_at")
+  lockedUntil  DateTime? @map("locked_until")
+  updatedAt    DateTime  @updatedAt @map("updated_at")
+
+  @@map("sign_in_locks")
+}
+
 /// A customer of Augustan: a whole business or group, e.g. a franchisee with four shops.
 /// Every piece of business data belongs to exactly one organization, and data from
 /// different organizations is never mixed.

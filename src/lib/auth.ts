@@ -1,8 +1,12 @@
 import "server-only";
 import { betterAuth } from "better-auth";
 import { prismaAdapter } from "better-auth/adapters/prisma";
+import { APIError, createAuthMiddleware, getSessionFromCtx, isAPIError } from "better-auth/api";
 import { nextCookies } from "better-auth/next-js";
 import { db } from "@/lib/db";
+import { lockedMessage } from "@/lib/lockout";
+import { activeLock, clearSignInLock, recordFailedSignIn } from "@/lib/lockout-data";
+import { PASSWORD_MAX, PASSWORD_MIN, passwordProblem } from "@/lib/password-policy";
 
 /**
  * Sign-in configuration (Better Auth). Users sign up and sign in with email + password.
@@ -11,7 +15,21 @@ import { db } from "@/lib/db";
  *
  * Needs BETTER_AUTH_SECRET and BETTER_AUTH_URL in .env. Open sign-up only works when
  * ALLOW_SIGNUP="true" (on your own computer); online, admins add people from Settings.
+ *
+ * Two extra rules run inside every sign-in request, so no page can skip them:
+ * - Passwords must pass `passwordProblem` (src/lib/password-policy.ts) whenever one is set.
+ * - 5 failed sign-ins in a row lock the email for a while (src/lib/lockout.ts).
  */
+
+/** Endpoints that set a password, and the field holding the new one. */
+const passwordFields: Record<string, string> = {
+  "/sign-up/email": "password",
+  "/change-password": "newPassword",
+  "/reset-password": "newPassword",
+  "/set-password": "newPassword",
+};
+
+const textOf = (v: unknown) => (typeof v === "string" ? v : "");
 /** Whether anyone may create an account (true only when ALLOW_SIGNUP="true"). */
 export function signUpAllowed(): boolean {
   return process.env.ALLOW_SIGNUP === "true";
@@ -21,8 +39,35 @@ export const auth = betterAuth({
   database: prismaAdapter(db, { provider: "postgresql" }),
   emailAndPassword: {
     enabled: true,
-    minPasswordLength: 10,
+    minPasswordLength: PASSWORD_MIN,
+    maxPasswordLength: PASSWORD_MAX,
     disableSignUp: !signUpAllowed(),
+  },
+  hooks: {
+    before: createAuthMiddleware(async (ctx) => {
+      if (ctx.path === "/sign-in/email") {
+        const lock = await activeLock(textOf(ctx.body?.email));
+        if (lock?.lockedUntil) throw new APIError("TOO_MANY_REQUESTS", { message: lockedMessage(lock.lockedUntil, new Date()) });
+        return;
+      }
+      const field = passwordFields[ctx.path];
+      if (!field) return;
+      // Changing a password: check it against the signed-in person's email and name too.
+      const session = ctx.path === "/sign-up/email" ? null : await getSessionFromCtx(ctx).catch(() => null);
+      const problem = passwordProblem(textOf(ctx.body?.[field]), {
+        email: textOf(ctx.body?.email) || session?.user.email,
+        name: textOf(ctx.body?.name) || session?.user.name,
+      });
+      if (problem) throw new APIError("BAD_REQUEST", { message: problem });
+    }),
+    after: createAuthMiddleware(async (ctx) => {
+      if (ctx.path !== "/sign-in/email") return;
+      const email = textOf(ctx.body?.email);
+      if (!email) return;
+      const returned = ctx.context.returned;
+      if (!isAPIError(returned)) await clearSignInLock(email);
+      else if (returned.statusCode === 401) await recordFailedSignIn(email);
+    }),
   },
   advanced: {
     database: {

@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { Field, FormError, SubmitButton, inputClass } from "@/components/form";
 import { authClient } from "@/lib/auth-client";
+import { PASSWORD_MIN, PASSWORD_RULE, passwordProblem } from "@/lib/password-policy";
 
 export function ChangePasswordForm() {
   const [error, setError] = useState<string | null>(null);
@@ -18,6 +19,12 @@ export function ChangePasswordForm() {
     setDone(false);
     if (next !== String(form.get("confirm"))) {
       setError("The two new passwords don't match.");
+      return;
+    }
+    // The server checks this too (with your email and name); this just answers sooner.
+    const problem = passwordProblem(next);
+    if (problem) {
+      setError(problem);
       return;
     }
     setPending(true);
@@ -47,11 +54,11 @@ export function ChangePasswordForm() {
       <Field label="Current password">
         <input name="currentPassword" type="password" autoComplete="current-password" required className={inputClass} />
       </Field>
-      <Field label="New password" hint="At least 10 characters.">
-        <input name="newPassword" type="password" autoComplete="new-password" minLength={10} required className={inputClass} />
+      <Field label="New password" hint={PASSWORD_RULE}>
+        <input name="newPassword" type="password" autoComplete="new-password" minLength={PASSWORD_MIN} required className={inputClass} />
       </Field>
       <Field label="New password again">
-        <input name="confirm" type="password" autoComplete="new-password" minLength={10} required className={inputClass} />
+        <input name="confirm" type="password" autoComplete="new-password" minLength={PASSWORD_MIN} required className={inputClass} />
       </Field>
       <SubmitButton pending={pending}>{pending ? "Changing…" : "Change password"}</SubmitButton>
     </form>

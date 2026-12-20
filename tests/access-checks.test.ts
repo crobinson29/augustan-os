@@ -1,0 +1,98 @@
+/**
+ * A safety net for the hard rule in CLAUDE.md: every server action, download route and
+ * signed-in page checks who is signed in (requireMember / requireRole) before touching data,
+ * and that check is what limits every query to the person's own organization. This reads the
+ * source files, so a new action or page that forgets the check fails here instead of in production.
+ */
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import { join, relative } from "node:path";
+import { describe, expect, it } from "vitest";
+
+const root = join(process.cwd(), "src", "app");
+const CHECK = /\b(requireMember|requireRole|requireUser)\(/;
+
+function files(dir: string, out: string[] = []): string[] {
+  for (const name of readdirSync(dir)) {
+    const p = join(dir, name);
+    if (statSync(p).isDirectory()) files(p, out);
+    else if (/\.tsx?$/.test(name)) out.push(p);
+  }
+  return out;
+}
+const all = files(root);
+const rel = (p: string) => relative(process.cwd(), p).replace(/\\/g, "/");
+const read = (p: string) => readFileSync(p, "utf8");
+
+/** Each top-level function's name and body (up to the next top-level function). */
+function functions(source: string): { name: string; exported: boolean; body: string }[] {
+  const re = /^(export\s+)?(?:default\s+)?async\s+function\s+(\w+)/gm;
+  const marks = [...source.matchAll(re)];
+  return marks.map((m, i) => ({
+    name: m[2],
+    exported: Boolean(m[1]),
+    body: source.slice(m.index, marks[i + 1]?.index ?? source.length),
+  }));
+}
+
+/** True when the function checks access itself or calls a function in the same file that does. */
+function checks(fn: { body: string }, siblings: { name: string; body: string }[], helpers: RegExp[] = []): boolean {
+  if (CHECK.test(fn.body) || helpers.some((h) => h.test(fn.body))) return true;
+  return siblings.some((s) => s.body !== fn.body && CHECK.test(s.body) && new RegExp(`\\b${s.name}\\(`).test(fn.body));
+}
+
+/** Allowed exceptions, each with the reason. */
+const EXEMPT: Record<string, string> = {
+  "src/app/(auth)/sign-in/actions.ts#signInAsDemo": "Signs in the demo account; refused in production.",
+};
+
+describe("access checks", () => {
+  it("every server action checks who is signed in", () => {
+    const missing: string[] = [];
+    for (const file of all.filter((f) => /^\s*["']use server["']/.test(read(f)))) {
+      const fns = functions(read(file));
+      for (const fn of fns.filter((f) => f.exported)) {
+        const key = `${rel(file)}#${fn.name}`;
+        if (!EXEMPT[key] && !checks(fn, fns)) missing.push(key);
+      }
+    }
+    expect(missing).toEqual([]);
+  });
+
+  it("every download route checks who is signed in (Better Auth's own route aside)", () => {
+    const pdfHelper = read(join(root, "(app)", "invoices", "pdf-response.ts"));
+    expect(CHECK.test(pdfHelper)).toBe(true);
+    const missing: string[] = [];
+    for (const file of all.filter((f) => /route\.ts$/.test(f) && !rel(f).startsWith("src/app/api/auth/"))) {
+      const fns = functions(read(file));
+      for (const fn of fns.filter((f) => f.exported)) {
+        if (!checks(fn, fns, [/\binvoicePdfResponse\(/])) missing.push(`${rel(file)}#${fn.name}`);
+      }
+    }
+    expect(missing).toEqual([]);
+  });
+
+  it("every signed-in page checks access, or only uses loaders that do", () => {
+    // Shared loaders that start with requireMember themselves.
+    const loaders = [
+      { file: join(process.cwd(), "src", "components", "invoices", "invoice-pages.tsx"), from: "@/components/invoices/invoice-pages" },
+      { file: join(process.cwd(), "src", "modules", "finance", "tools.ts"), from: "@/modules/finance/tools" },
+    ];
+    for (const l of loaders) {
+      const exported = functions(read(l.file)).filter((f) => f.exported);
+      expect(exported.length).toBeGreaterThan(0);
+      for (const fn of exported.filter((f) => /^[A-Z]|^runTool$/.test(f.name))) expect(CHECK.test(fn.body), `${l.from}#${fn.name}`).toBe(true);
+    }
+    const missing: string[] = [];
+    for (const file of all.filter((f) => /page\.tsx$/.test(f) && rel(f).startsWith("src/app/(app)/"))) {
+      const source = read(file);
+      if (CHECK.test(source)) continue;
+      // Without its own check a page may not read the database or any data loader directly.
+      const imports = [...source.matchAll(/from\s+["']([^"']+)["']/g)].map((m) => m[1]);
+      const risky = imports.filter((i) => i === "@/lib/db" || /-data$|\/report-data|\/session$/.test(i));
+      const usesLoader = imports.some((i) => loaders.some((l) => l.from === i));
+      const readsNothing = !/await\s+(db|loadScope|load\w+)\b/.test(source);
+      if (risky.length > 0 || (!usesLoader && !readsNothing)) missing.push(rel(file));
+    }
+    expect(missing).toEqual([]);
+  });
+});

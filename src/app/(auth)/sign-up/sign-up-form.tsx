@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Field, FormError, SubmitButton, largeInputClass } from "@/components/form";
 import { authClient } from "@/lib/auth-client";
+import { PASSWORD_MIN, PASSWORD_RULE, passwordProblem } from "@/lib/password-policy";
 
 export function SignUpForm() {
   const router = useRouter();
@@ -13,8 +14,14 @@ export function SignUpForm() {
   async function onSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
-    setPending(true);
     setError(null);
+    // The server checks this too; this just answers sooner.
+    const problem = passwordProblem(String(form.get("password")), { email: String(form.get("email")), name: String(form.get("name")) });
+    if (problem) {
+      setError(problem);
+      return;
+    }
+    setPending(true);
     const { error } = await authClient.signUp.email({
       name: String(form.get("name")).trim(),
       email: String(form.get("email")).trim(),
@@ -39,12 +46,12 @@ export function SignUpForm() {
       <Field label="Email">
         <input name="email" type="email" autoComplete="email" required className={largeInputClass} />
       </Field>
-      <Field label="Password" hint="At least 10 characters.">
+      <Field label="Password" hint={PASSWORD_RULE}>
         <input
           name="password"
           type="password"
           autoComplete="new-password"
-          minLength={10}
+          minLength={PASSWORD_MIN}
           required
           className={largeInputClass}
         />
