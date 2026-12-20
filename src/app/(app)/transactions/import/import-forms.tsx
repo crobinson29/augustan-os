@@ -139,7 +139,18 @@ function BankImportSteps({
                 {rows.map((r, i) => (
                   <tr key={i} className="border-t border-zinc-100 dark:border-zinc-900">
                     <td className="px-3 py-1.5 whitespace-nowrap tabular-nums">{r.date}</td>
-                    <td className="py-1.5 pr-3">{r.description}</td>
+                    <td className="py-1.5 pr-3">
+                      {r.description}
+                      {r.possibleMatch ? (
+                        <span className="mt-0.5 block text-xs text-warn">
+                          Looks already recorded:{" "}
+                          <Link href={`/transactions/${r.possibleMatch.entryId}`} target="_blank" className="underline">
+                            {r.possibleMatch.label}
+                          </Link>
+                          . Left out so it isn&apos;t counted twice; pick a category only if it&apos;s a different payment.
+                        </span>
+                      ) : null}
+                    </td>
                     <td
                       className={`py-1.5 pr-3 text-right whitespace-nowrap tabular-nums ${r.amount.startsWith("-") ? "" : "text-green-700 dark:text-green-400"}`}
                     >
@@ -380,7 +391,8 @@ export function ToastMonthImport(props: Common) {
 const monthStatusLabels = {
   new: null,
   imported: "already imported",
-  daily: "daily sales already imported",
+  overlap: "another summary already covers some of these days",
+  daily: "daily sales already imported for some of these days",
 } as const;
 
 /**
@@ -431,7 +443,7 @@ function ToastMonthImportSteps({ entityId, currency, locations, onRestart }: Com
         <div className="sm:col-span-2">
           <Field
             label="Sales Summary files"
-            hint="Reads Toast's monthly Sales Summary (.xlsx) for now. In Toast: Reports → Sales summary, one month and one shop, then Export as Excel. Choose as many files as you like. Another POS's monthly totals can go through POS Daily Summary, one row per shop dated the month's last day."
+            hint="Reads Toast's Sales Summary (.xlsx) for a week or a whole month. In Toast: Reports → Sales summary, one shop and the dates (e.g. last Monday to Sunday; a week that runs into a new month goes in two files), then Export as Excel. Choose as many files as you like. Another POS's totals can go through POS Daily Summary."
           >
             <input
               name="files"
@@ -455,8 +467,8 @@ function ToastMonthImportSteps({ entityId, currency, locations, onRestart }: Com
       {rows && !previewing ? (
         <div className="flex flex-col gap-3">
           <p className="text-sm text-zinc-600 dark:text-zinc-400">
-            {rows.length} {rows.length === 1 ? "month" : "months"}, {fresh.length} new, net sales{" "}
-            {fmt(totalSales.toString())}. Each shop&apos;s month becomes one entry on its last day: card and cash in,
+            {rows.length} {rows.length === 1 ? "file" : "files"}, {fresh.length} new, net sales{" "}
+            {fmt(totalSales.toString())}. Each file becomes one entry on the last day it covers: card and cash in,
             sales and discounts, sales tax, tips and gift cards. Nothing is recorded until you press Import.
           </p>
           <FormError message={result.error} />
@@ -464,7 +476,7 @@ function ToastMonthImportSteps({ entityId, currency, locations, onRestart }: Com
             <table className="w-full text-sm tabular-nums">
               <thead className="text-left text-xs text-zinc-500">
                 <tr>
-                  <th className="px-3 py-2 font-medium">Month</th>
+                  <th className="px-3 py-2 font-medium">Dates</th>
                   <th className="py-2 pr-3 font-medium">Shop</th>
                   {["Gross sales", "Discounts", "Net sales", "Tax", "Tips", "Card", "Cash", "Gift cards used", "Gift cards sold", "Over/short"].map((h) => (
                     <th key={h} className="py-2 pr-3 text-right font-medium">
@@ -521,7 +533,7 @@ function ToastMonthImportSteps({ entityId, currency, locations, onRestart }: Com
               disabled={committing || fresh.length === 0}
               className={buttonClass}
             >
-              {committing ? "Importing…" : `Import ${fresh.length} ${fresh.length === 1 ? "month" : "months"}`}
+              {committing ? "Importing…" : `Import ${fresh.length} ${fresh.length === 1 ? "summary" : "summaries"}`}
             </button>
             <button type="button" onClick={onRestart} className={secondaryClass}>
               Start over

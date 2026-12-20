@@ -6,6 +6,7 @@ import {
   parseBankCsv,
   parseImportAmount,
   parseImportDate,
+  possibleMatches,
   suggestCategory,
 } from "@/modules/finance/imports";
 
@@ -131,5 +132,49 @@ describe("franchise fees", () => {
     expect(r?.lastDay.toISOString().slice(0, 10)).toBe("2026-11-30");
     expect(monthRange("2026-13")).toBeNull();
     expect(previousMonth(new Date("2026-01-15T00:00:00Z"))).toBe("2025-12");
+  });
+});
+
+describe("bank lines already in the books", () => {
+  const book = [
+    { entryId: "a", number: 10, date: "2026-12-02", memo: "Bill: Dairy Co", amount: -45_000n },
+    { entryId: "b", number: 11, date: "2026-12-09", memo: "Card payment", amount: -120_000n },
+    { entryId: "c", number: 12, date: "2026-12-09", memo: "Card payment", amount: -120_000n },
+  ];
+
+  test("same amount and direction within 4 days is a possible match", () => {
+    const m = possibleMatches([{ date: "2026-12-05", amount: -45_000n }], book);
+    expect(m[0]?.entryId).toBe("a");
+  });
+
+  test("too far apart, other direction or other amount is not", () => {
+    const m = possibleMatches(
+      [
+        { date: "2026-12-08", amount: -45_000n },
+        { date: "2026-12-02", amount: 45_000n },
+        { date: "2026-12-02", amount: -45_001n },
+      ],
+      book,
+    );
+    expect(m).toEqual([null, null, null]);
+  });
+
+  test("each recorded entry matches one line only", () => {
+    const rows = [
+      { date: "2026-12-10", amount: -120_000n },
+      { date: "2026-12-10", amount: -120_000n },
+      { date: "2026-12-10", amount: -120_000n },
+    ];
+    const m = possibleMatches(rows, book);
+    expect(m.map((x) => x?.entryId ?? null)).toEqual(["b", "c", null]);
+  });
+
+  test("the nearest date wins, and lines already imported are skipped", () => {
+    const near = [
+      { entryId: "x", number: 1, date: "2026-12-01", memo: "", amount: -500n },
+      { entryId: "y", number: 2, date: "2026-12-04", memo: "", amount: -500n },
+    ];
+    expect(possibleMatches([{ date: "2026-12-05", amount: -500n }], near)[0]?.entryId).toBe("y");
+    expect(possibleMatches([{ date: "2026-12-05", amount: -500n, alreadyImported: true }], near)).toEqual([null]);
   });
 });

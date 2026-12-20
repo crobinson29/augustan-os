@@ -8,7 +8,10 @@ import { requireRole } from "@/lib/session";
 import { readXlsx, XlsxError } from "@/lib/xlsx";
 import { typeOfGroup } from "@/modules/finance/accounts";
 import {
-  monthLabel,
+  periodLabel,
+  rangesOverlap,
+  refDays,
+  summaryRef,
   parseToastSummary,
   toastMonthAccounts,
   toastMonthCodes,
@@ -17,7 +20,15 @@ import {
 } from "@/modules/finance/toast-summary";
 import type { Prisma } from "@/generated/prisma/client";
 import { parseCsv } from "@/lib/csv";
-import { matchLocation, parseBankFile, suggestWithPayroll, type BankRow } from "@/modules/finance/imports";
+import {
+  MATCH_DAYS,
+  matchLocation,
+  parseBankFile,
+  possibleMatches,
+  suggestWithPayroll,
+  type BankRow,
+  type BookLine,
+} from "@/modules/finance/imports";
 import {
   detectPos,
   posAccounts,
@@ -28,7 +39,7 @@ import {
   type PosDay,
   type PosField,
 } from "@/modules/finance/pos-import";
-import { moneyInLines, moneyOutLines, parseEntryDate } from "@/modules/finance/journal";
+import { formatEntryNumber, moneyInLines, moneyOutLines, parseEntryDate } from "@/modules/finance/journal";
 import { PostingError, postEntry } from "@/modules/finance/post-entry";
 
 /** Uploads bigger than this are refused (about 10,000 bank lines). */
@@ -43,6 +54,8 @@ export type PreviewBankRow = {
   amount: string;
   suggestedAccountId: string;
   alreadyImported: boolean;
+  /** An entry already in the books that looks like this same payment (then left out by default). */
+  possibleMatch?: { entryId: string; label: string };
 };
 
 export type PreviewPosDay = {
@@ -80,7 +93,8 @@ export type PreviewToastMonth = {
   otherPayments: string;
   overShort: string;
   /** new; already imported; or that shop's daily sales for the month are already in. */
-  status: "new" | "imported" | "daily";
+  /** imported: this file's days are in; overlap: another Sales Summary covers some of them; daily: daily sales for some of them are in. */
+  status: "new" | "imported" | "overlap" | "daily";
 };
 
 export type ImportState = {
@@ -106,10 +120,19 @@ type Ctx = Awaited<ReturnType<typeof requireRole>>;
 
 async function loadEntity(ctx: Ctx, form: FormData) {
   return db.entity.findFirst({
-    where: { id: String(form.get("entityId") ?? ""), organizationId: ctx.organization.id },
+    where: {
+      id: String(form.get("entityId") ?? ""),
+      organizationId: ctx.organization.id,
+    },
     include: {
-      accounts: { where: { archivedAt: null }, select: { id: true, code: true, type: true } },
-      locations: { where: { archivedAt: null }, select: { id: true, name: true, code: true } },
+      accounts: {
+        where: { archivedAt: null },
+        select: { id: true, code: true, type: true },
+      },
+      locations: {
+        where: { archivedAt: null },
+        select: { id: true, name: true, code: true },
+      },
     },
   });
 }
@@ -171,10 +194,16 @@ export async function previewBankImport(_prev: ImportState, form: FormData): Pro
   if ("error" in parsed) return { error: parsed.error };
   if (parsed.rows.length === 0) return { error: "No lines could be read.", problems: parsed.problems };
 
-  const done = await existingRefs(entity.id, parsed.rows.map((r) => bankRef(bankAccount.id, r)));
+  const done = await existingRefs(
+    entity.id,
+    parsed.rows.map((r) => bankRef(bankAccount.id, r)),
+  );
   const byCode = new Map(entity.accounts.map((a) => [a.code, a.id]));
   // Once pay runs are recorded, a payroll service's withdrawal pays 2300 Payroll liabilities.
-  const payRunsRecorded = (await db.payRun.count({ where: { entityId: entity.id, journalEntryId: { not: null } } })) > 0;
+  const payRunsRecorded =
+    (await db.payRun.count({
+      where: { entityId: entity.id, journalEntryId: { not: null } },
+    })) > 0;
   let balanceCheck: ImportState["balanceCheck"];
   if (parsed.balance) {
     const end = new Date(parseEntryDate(parsed.balance.date)!.getTime() + 86_400_000);
@@ -184,21 +213,88 @@ export async function previewBankImport(_prev: ImportState, form: FormData): Pro
     });
     // Debits minus credits: a card statement shows what is owed as a negative, like this.
     const books = (sum._sum.debit ?? 0n) - (sum._sum.credit ?? 0n);
-    balanceCheck = { date: parsed.balance.date, bank: parsed.balance.amount.toString(), books: books.toString() };
+    balanceCheck = {
+      date: parsed.balance.date,
+      bank: parsed.balance.amount.toString(),
+      books: books.toString(),
+    };
   }
+  const imported = parsed.rows.map((r) => done.has(bankRef(bankAccount.id, r)));
+  const matches = possibleMatches(
+    parsed.rows.map((r, i) => ({
+      date: r.date,
+      amount: r.amount,
+      alreadyImported: imported[i],
+    })),
+    await bookLinesNear(
+      entity.id,
+      bankAccount.id,
+      parsed.rows.map((r) => r.date),
+    ),
+  );
   return {
     balanceCheck,
     csv: file.csv,
     fileName: file.fileName,
     problems: parsed.problems,
-    bankRows: parsed.rows.map((r) => ({
-      date: r.date,
-      description: r.description,
-      amount: r.amount.toString(),
-      suggestedAccountId: ((code) => (code && byCode.get(code)) || "")(payRunsRecorded ? suggestWithPayroll(r.description, r.amount, true) : r.suggestedCode),
-      alreadyImported: done.has(bankRef(bankAccount.id, r)),
-    })),
+    bankRows: parsed.rows.map((r, i) => {
+      const match = matches[i];
+      const suggested = ((code) => (code && byCode.get(code)) || "")(
+        payRunsRecorded ? suggestWithPayroll(r.description, r.amount, true) : r.suggestedCode,
+      );
+      return {
+        date: r.date,
+        description: r.description,
+        amount: r.amount.toString(),
+        // A line that's probably in the books already starts on "Leave out", so it isn't recorded twice.
+        suggestedAccountId: match ? "" : suggested,
+        alreadyImported: imported[i],
+        possibleMatch: match
+          ? {
+              entryId: match.entryId,
+              label: `${formatEntryNumber(match.number)} on ${match.date}: ${match.memo}`,
+            }
+          : undefined,
+      };
+    }),
   };
+}
+
+/**
+ * Lines already in the books on the statement's account around the file's dates, except lines
+ * this account's own bank imports made (those are caught by their reference instead).
+ */
+async function bookLinesNear(entityId: string, accountId: string, dates: string[]): Promise<BookLine[]> {
+  if (dates.length === 0) return [];
+  const sorted = [...dates].sort();
+  const pad = MATCH_DAYS * 86_400_000;
+  const from = new Date(parseEntryDate(sorted[0])!.getTime() - pad);
+  const to = new Date(parseEntryDate(sorted[sorted.length - 1])!.getTime() + pad + 86_400_000);
+  const lines = await db.journalLine.findMany({
+    where: {
+      accountId,
+      entry: {
+        entityId,
+        date: { gte: from, lt: to },
+        OR: [{ externalRef: null }, { NOT: { externalRef: { startsWith: `${accountId}:` } } }],
+        // A reversed entry (and its reversal) cancel out: neither is a payment still in the books.
+        reversesId: null,
+        reversedBy: { is: null },
+      },
+    },
+    select: {
+      debit: true,
+      credit: true,
+      entry: { select: { id: true, number: true, date: true, memo: true } },
+    },
+  });
+  return lines.map((l) => ({
+    entryId: l.entry.id,
+    number: l.entry.number,
+    date: l.entry.date.toISOString().slice(0, 10),
+    memo: l.entry.memo,
+    amount: l.debit - l.credit,
+  }));
 }
 
 /** Step 2: record every line that has a category chosen. */
@@ -214,7 +310,10 @@ export async function commitBankImport(_prev: ImportState, form: FormData): Prom
   if ("error" in parsed) return { error: parsed.error };
 
   const accountIds = new Set(entity.accounts.map((a) => a.id));
-  const done = await existingRefs(entity.id, parsed.rows.map((r) => bankRef(bankAccount.id, r)));
+  const done = await existingRefs(
+    entity.id,
+    parsed.rows.map((r) => bankRef(bankAccount.id, r)),
+  );
   let imported = 0;
   let skipped = 0;
   let duplicates = 0;
@@ -239,8 +338,16 @@ export async function commitBankImport(_prev: ImportState, form: FormData): Prom
           const base = { amount, locationId: location?.id ?? null };
           const lines =
             row.amount > 0n
-              ? moneyInLines({ ...base, depositAccountId: bankAccount.id, categoryAccountId: categoryId })
-              : moneyOutLines({ ...base, paidFromAccountId: bankAccount.id, categoryAccountId: categoryId });
+              ? moneyInLines({
+                  ...base,
+                  depositAccountId: bankAccount.id,
+                  categoryAccountId: categoryId,
+                })
+              : moneyOutLines({
+                  ...base,
+                  paidFromAccountId: bankAccount.id,
+                  categoryAccountId: categoryId,
+                });
           await postEntry(tx, {
             organizationId: ctx.organization.id,
             entityId: entity.id,
@@ -275,7 +382,10 @@ function summary(imported: number, skipped: number, duplicates: number, noun: st
 
 // ─── POS daily sales (Toast, Square, Clover or any other) ───────────────────
 
-type ResolvedPosDay = PosDay & { location: LoadedEntity["locations"][number]; ref: string };
+type ResolvedPosDay = PosDay & {
+  location: LoadedEntity["locations"][number];
+  ref: string;
+};
 
 /** A shop's day from any POS file. Days from the older Toast-only import used "toast:". */
 const posRef = (locationId: string, date: string) => `pos:${locationId}:${date}`;
@@ -295,7 +405,14 @@ function resolvePos(entity: LoadedEntity, form: FormData, csv: string) {
   const mapping = formMapping(form, headers);
   const parsed = readPosFile(csv, entity.currency, mapping);
   if ("error" in parsed) return { error: parsed.error, headers, mapping };
-  const needed: string[] = [posAccounts.card, posAccounts.cash, posAccounts.giftCards, posAccounts.sales, posAccounts.tax, posAccounts.tips];
+  const needed: string[] = [
+    posAccounts.card,
+    posAccounts.cash,
+    posAccounts.giftCards,
+    posAccounts.sales,
+    posAccounts.tax,
+    posAccounts.tips,
+  ];
   if (parsed.days.some((d) => d.fees > 0n)) needed.push(posAccounts.cardFees);
   const missing = needed.filter((code) => !entity.accounts.some((a) => a.code === code));
   if (missing.length > 0) {
@@ -310,7 +427,7 @@ function resolvePos(entity: LoadedEntity, form: FormData, csv: string) {
   const problems = [...parsed.problems];
   const unknown = new Set<string>();
   for (const day of parsed.days) {
-    const location = day.locationName ? matchLocation(day.locationName, entity.locations) ?? fallback : fallback;
+    const location = day.locationName ? (matchLocation(day.locationName, entity.locations) ?? fallback) : fallback;
     if (!location) {
       if (day.locationName) unknown.add(day.locationName);
       else problems.push(`${day.date}: choose which shop this file is for.`);
@@ -318,19 +435,36 @@ function resolvePos(entity: LoadedEntity, form: FormData, csv: string) {
     }
     days.push({ ...day, location, ref: posRef(location.id, day.date) });
   }
-  for (const name of unknown) problems.push(`No shop called "${name}": choose a shop for the whole file, or rename the shop to match.`);
+  for (const name of unknown)
+    problems.push(`No shop called "${name}": choose a shop for the whole file, or rename the shop to match.`);
   return { days, problems, headers, mapping, detected: detectPos(headers) };
 }
 
-/** Which shop-days are already in: from this import, the older Toast daily one, or a monthly summary. */
+/** Which shop-days are already in: from this import, the older Toast daily one, or a Sales Summary (month or week). */
 async function posStatus(entityId: string, days: ResolvedPosDay[]) {
   const done = await existingRefs(entityId, [
     ...days.map((d) => d.ref),
     ...days.map((d) => oldToastRef(d.location.id, d.date)),
-    ...days.map((d) => monthRef(d.location.id, d.date.slice(0, 7))),
+    ...days.map((d) => `toast-month:${d.location.id}:${d.date.slice(0, 7)}`),
   ]);
+  const shopMonths = [...new Set(days.map((d) => `toast-sum:${d.location.id}:${d.date.slice(0, 7)}-`))];
+  const parts = shopMonths.length
+    ? await db.journalEntry.findMany({
+        where: {
+          entityId,
+          OR: shopMonths.map((prefix) => ({
+            externalRef: { startsWith: prefix },
+          })),
+        },
+        select: { externalRef: true },
+      })
+    : [];
+  const ranges = parts.map((e) => refDays(e.externalRef!)).filter((r) => r !== null);
   return (d: ResolvedPosDay) =>
-    done.has(d.ref) || done.has(oldToastRef(d.location.id, d.date)) || done.has(monthRef(d.location.id, d.date.slice(0, 7)));
+    done.has(d.ref) ||
+    done.has(oldToastRef(d.location.id, d.date)) ||
+    done.has(`toast-month:${d.location.id}:${d.date.slice(0, 7)}`) ||
+    ranges.some((r) => r.shop === d.location.id && rangesOverlap(r, { from: d.date, to: d.date }));
 }
 
 /** Step 1: read the file (with the guessed or chosen columns) and show each shop's day. */
@@ -341,11 +475,29 @@ export async function previewPosImport(_prev: ImportState, form: FormData): Prom
   const file = await readFile(form, "pos");
   if ("error" in file) return { error: file.error };
   const result = resolvePos(entity, form, file.csv);
-  const columns = { posHeaders: result.headers, posMapping: result.mapping, posDetected: detectPos(result.headers) };
+  const columns = {
+    posHeaders: result.headers,
+    posMapping: result.mapping,
+    posDetected: detectPos(result.headers),
+  };
   // A file whose columns weren't found still comes back, so the person can choose them.
-  if ("error" in result) return { error: result.error, csv: file.csv, fileName: file.fileName, ...columns, posDays: [] };
+  if ("error" in result)
+    return {
+      error: result.error,
+      csv: file.csv,
+      fileName: file.fileName,
+      ...columns,
+      posDays: [],
+    };
   if (result.days.length === 0) {
-    return { error: "No days could be read.", problems: result.problems, csv: file.csv, fileName: file.fileName, ...columns, posDays: [] };
+    return {
+      error: "No days could be read.",
+      problems: result.problems,
+      csv: file.csv,
+      fileName: file.fileName,
+      ...columns,
+      posDays: [],
+    };
   }
   const isDone = await posStatus(entity.id, result.days);
   return {
@@ -381,7 +533,7 @@ async function addOverShortAccount(tx: Prisma.TransactionClient, ctx: Ctx, entit
       name: "Cash over/short",
       group,
       type: typeOfGroup(group),
-      description: "Small differences between what customers paid and what they owed (Toast's \"unpaid orders\").",
+      description: 'Small differences between what customers paid and what they owed (Toast\'s "unpaid orders").',
     },
   });
   await recordAudit(tx, {
@@ -446,7 +598,9 @@ export async function commitPosImport(_prev: ImportState, form: FormData): Promi
     throw error;
   }
   refresh();
-  return { done: summary(fresh.length, 0, result.days.length - fresh.length, "shop-day") };
+  return {
+    done: summary(fresh.length, 0, result.days.length - fresh.length, "shop-day"),
+  };
 }
 
 // ─── Toast monthly sales summaries ──────────────────────────────────────────
@@ -455,9 +609,6 @@ export async function commitPosImport(_prev: ImportState, form: FormData): Promi
 const MAX_XLSX_BYTES = 1_000_000;
 const MAX_XLSX_FILES = 60;
 const MAX_XLSX_TOTAL = 3_500_000;
-
-/** The fingerprint of one shop's month, so it's never recorded twice. */
-const monthRef = (locationId: string, month: string) => `toast-month:${locationId}:${month}`;
 
 type ResolvedMonth = {
   fileName: string;
@@ -475,9 +626,16 @@ async function readXlsxFiles(form: FormData): Promise<{ name: string; bytes: Uin
   const tooBig = files.find((f) => f.size > MAX_XLSX_BYTES);
   if (tooBig) return { error: `${tooBig.name} is too big to be a Sales Summary.` };
   if (files.reduce((t, f) => t + f.size, 0) > MAX_XLSX_TOTAL) {
-    return { error: "Those files are too big to import together. Choose fewer at a time." };
+    return {
+      error: "Those files are too big to import together. Choose fewer at a time.",
+    };
   }
-  return Promise.all(files.map(async (f) => ({ name: f.name, bytes: new Uint8Array(await f.arrayBuffer()) })));
+  return Promise.all(
+    files.map(async (f) => ({
+      name: f.name,
+      bytes: new Uint8Array(await f.arrayBuffer()),
+    })),
+  );
 }
 
 /** Reads every file, matches each to a shop, and lists what can't be imported and why. */
@@ -505,8 +663,7 @@ function resolveMonths(entity: LoadedEntity, form: FormData, files: { name: stri
       continue;
     }
     const m = parsed.month;
-    const location =
-      chosen ?? matchLocation(m.locationName ?? file.name.replace(/\.xlsx$/i, ""), entity.locations);
+    const location = chosen ?? matchLocation(m.locationName ?? file.name.replace(/\.xlsx$/i, ""), entity.locations);
     if (!location) {
       problems.push(
         m.locationName
@@ -515,39 +672,54 @@ function resolveMonths(entity: LoadedEntity, form: FormData, files: { name: stri
       );
       continue;
     }
-    const ref = monthRef(location.id, m.month);
-    if (rows.some((r) => r.ref === ref)) {
-      problems.push(`${file.name}: another file is also ${location.name}, ${monthLabel(m.month)}.`);
+    const ref = summaryRef(location.id, m);
+    const clash = rows.find((r) => r.location.id === location.id && rangesOverlap(r.month, m));
+    if (clash) {
+      problems.push(
+        `${file.name}: ${location.name}, ${periodLabel(m)} overlaps another file (${clash.fileName}, ${periodLabel(clash.month)}).`,
+      );
       continue;
     }
     rows.push({ fileName: file.name, month: m, location, ref });
   }
-  rows.sort((a, b) => a.month.month.localeCompare(b.month.month) || a.location.name.localeCompare(b.location.name));
+  rows.sort((a, b) => a.month.from.localeCompare(b.month.from) || a.location.name.localeCompare(b.location.name));
   return { rows, problems };
 }
 
-/** For each row: already imported, or that shop's daily sales for the month are already in. */
+/**
+ * For each row: its days are already in (this file imported before), another Sales Summary
+ * covers some of them (a month and a week, or two weeks that overlap), or that shop's daily
+ * sales for some of them came in through the daily import.
+ */
 async function monthStatus(entityId: string, rows: ResolvedMonth[]) {
-  if (rows.length === 0) return { done: new Set<string>(), daily: new Set<string>() };
-  const done = await existingRefs(entityId, rows.map((r) => r.ref));
-  const dailyEntries = await db.journalEntry.findMany({
+  if (rows.length === 0) return () => "new" as const;
+  const prefixes = [
+    ...new Set(
+      rows.flatMap((r) => [
+        `toast-month:${r.location.id}:${r.month.month}`,
+        `toast-sum:${r.location.id}:${r.month.month}-`,
+        `toast:${r.location.id}:${r.month.month}-`,
+        `pos:${r.location.id}:${r.month.month}-`,
+      ]),
+    ),
+  ];
+  const entries = await db.journalEntry.findMany({
     where: {
       entityId,
-      OR: rows.flatMap((r) => [
-        { externalRef: { startsWith: `toast:${r.location.id}:${r.month.month}-` } },
-        { externalRef: { startsWith: `pos:${r.location.id}:${r.month.month}-` } },
-      ]),
+      OR: prefixes.map((prefix) => ({ externalRef: { startsWith: prefix } })),
     },
     select: { externalRef: true },
   });
-  // "pos:<shop>:2026-07-14" (or the older "toast:…") → the month's ref, "toast-month:<shop>:2026-07".
-  const daily = new Set(
-    dailyEntries.map((e) => {
-      const [, shop, date] = e.externalRef!.split(":");
-      return monthRef(shop, date.slice(0, 7));
-    }),
-  );
-  return { done, daily };
+  const refs = entries.map((e) => e.externalRef!);
+  const done = new Set(refs);
+  const covered = refs.map((ref) => ({ ref, days: refDays(ref) })).filter((c) => c.days !== null);
+  return (row: ResolvedMonth): PreviewToastMonth["status"] => {
+    if (done.has(row.ref)) return "imported";
+    const hits = covered.filter((c) => c.days!.shop === row.location.id && rangesOverlap(c.days!, row.month));
+    if (hits.some((c) => c.ref.startsWith("toast-"))) return "overlap";
+    if (hits.length > 0) return "daily";
+    return "new";
+  };
 }
 
 /** Step 1: read every file and show one row per shop and month. Nothing is recorded. */
@@ -559,28 +731,38 @@ export async function previewToastMonthImport(_prev: ImportState, form: FormData
   if ("error" in files) return { error: files.error };
   const result = resolveMonths(entity, form, files);
   if ("error" in result) return { error: result.error };
-  if (result.rows.length === 0) return { error: "None of the files could be imported.", problems: result.problems };
+  if (result.rows.length === 0)
+    return {
+      error: "None of the files could be imported.",
+      problems: result.problems,
+    };
 
-  const { done, daily } = await monthStatus(entity.id, result.rows);
+  const statusOf = await monthStatus(entity.id, result.rows);
   return {
     problems: result.problems,
-    monthRows: result.rows.map(({ fileName, month: m, location, ref }) => ({
-      fileName,
-      label: monthLabel(m.month),
-      locationName: location.name,
-      grossSales: m.grossSales.toString(),
-      discounts: m.discounts.toString(),
-      netSales: m.netSales.toString(),
-      tax: m.tax.toString(),
-      tips: m.tips.toString(),
-      giftCardsSold: m.giftCardsSold.toString(),
-      card: m.card.toString(),
-      cash: m.cash.toString(),
-      giftCardsRedeemed: m.giftCardsRedeemed.toString(),
-      otherPayments: m.otherPayments.toString(),
-      overShort: m.overShort.toString(),
-      status: done.has(ref) ? "imported" : daily.has(ref) ? "daily" : "new",
+    monthRows: result.rows.map((row) => ({
+      fileName: row.fileName,
+      label: periodLabel(row.month),
+      locationName: row.location.name,
+      ...amounts(row.month),
+      status: statusOf(row),
     })),
+  };
+}
+
+function amounts(m: ToastMonth) {
+  return {
+    grossSales: m.grossSales.toString(),
+    discounts: m.discounts.toString(),
+    netSales: m.netSales.toString(),
+    tax: m.tax.toString(),
+    tips: m.tips.toString(),
+    giftCardsSold: m.giftCardsSold.toString(),
+    card: m.card.toString(),
+    cash: m.cash.toString(),
+    giftCardsRedeemed: m.giftCardsRedeemed.toString(),
+    otherPayments: m.otherPayments.toString(),
+    overShort: m.overShort.toString(),
   };
 }
 
@@ -594,8 +776,8 @@ export async function commitToastMonthImport(_prev: ImportState, form: FormData)
   const result = resolveMonths(entity, form, files);
   if ("error" in result) return { error: result.error };
 
-  const { done, daily } = await monthStatus(entity.id, result.rows);
-  const fresh = result.rows.filter((r) => !done.has(r.ref) && !daily.has(r.ref));
+  const statusOf = await monthStatus(entity.id, result.rows);
+  const fresh = result.rows.filter((r) => statusOf(r) === "new");
   const byCode = new Map(entity.accounts.map((a) => [a.code, a.id]));
   const needsOverShort = fresh.some((r) => toastMonthCodes(r.month).includes(toastMonthAccounts.overShort));
   const overShortMissing = needsOverShort && !byCode.has(toastMonthAccounts.overShort);
@@ -617,7 +799,7 @@ export async function commitToastMonthImport(_prev: ImportState, form: FormData)
             organizationId: ctx.organization.id,
             entityId: entity.id,
             date: parseEntryDate(row.month.to)!,
-            memo: `Toast sales, ${row.location.name}, ${monthLabel(row.month.month)}`,
+            memo: `Toast sales, ${row.location.name}, ${periodLabel(row.month)}`,
             kind: "MONEY_IN",
             source: "POS_IMPORT",
             lines: toastMonthLines(row.month).map((l) => ({
@@ -640,10 +822,12 @@ export async function commitToastMonthImport(_prev: ImportState, form: FormData)
   }
   refresh();
   const skipped = result.rows.length - fresh.length;
-  const plural = (n: number) => `${n} month${n === 1 ? "" : "s"}`;
+  const plural = (n: number) => `${n} sales summar${n === 1 ? "y" : "ies"}`;
   return {
     done:
-      `Imported ${plural(imported)} of sales.` +
-      (skipped ? ` ${plural(skipped)} were already in the books, so they were skipped.` : ""),
+      `Imported ${plural(imported)}.` +
+      (skipped
+        ? ` ${plural(skipped)} covered days already in the books, so ${skipped === 1 ? "it was" : "they were"} skipped.`
+        : ""),
   };
 }

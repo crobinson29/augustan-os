@@ -1,7 +1,7 @@
 /**
- * Reads Toast "Sales Summary" exports: one Excel file per shop per month, with sheets
+ * Reads Toast "Sales Summary" exports: one Excel file per shop per month (or week), with sheets
  * such as "Revenue summary", "Net sales summary" and "Payments summary". Each file
- * becomes one journal entry, dated the last day of the month.
+ * becomes one journal entry, dated the last day it covers.
  *
  * Pure functions (no database), tested in tests/toast-summary.test.ts.
  */
@@ -22,11 +22,16 @@ export const toastMonthAccounts = {
 } as const;
 
 export type ToastMonth = {
-  /** First and last day the report covers, "YYYY-MM-DD"; always one whole calendar month. */
+  /**
+   * First and last day the report covers, "YYYY-MM-DD": a whole calendar month, or any days
+   * within one month (a week, say). Never crosses into another month.
+   */
   from: string;
   to: string;
   /** "YYYY-MM". */
   month: string;
+  /** True when the report covers the whole calendar month. */
+  wholeMonth: boolean;
   /** The shop name in the report (e.g. "Riverside Creamery"), or null if it has none. */
   locationName: string | null;
   // All amounts in cents.
@@ -110,7 +115,81 @@ function findLocations(sheets: Sheet[]): string[] {
   return names;
 }
 
+/** True for real dates "YYYY-MM-DD". */
+function isDate(s: string): boolean {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
+  if (!m) return false;
+  const [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  return mo >= 1 && mo <= 12 && d >= 1 && d <= lastDayOfMonth(y, mo);
+}
+
+/** True when from–to is exactly one calendar month. */
+export function isWholeMonth(from: string, to: string): boolean {
+  const [y, m, d] = from.split("-").map(Number);
+  return d === 1 && to === `${from.slice(0, 8)}${String(lastDayOfMonth(y, m)).padStart(2, "0")}`;
+}
+
+/**
+ * Why a report's dates can't be imported, or null when they can: any days within one
+ * calendar month (a week, a whole month). A week that runs into the next month is refused,
+ * so every month's sales stay in that month.
+ */
+export function summaryRangeProblem(from: string, to: string): string | null {
+  if (!isDate(from) || !isDate(to)) return `The report's dates (${from} to ${to}) can't be read.`;
+  if (to < from) return `The report ends (${to}) before it starts (${from}).`;
+  if (from.slice(0, 7) !== to.slice(0, 7)) {
+    const [y, m] = from.split("-").map(Number);
+    const lastDay = `${from.slice(0, 8)}${String(lastDayOfMonth(y, m)).padStart(2, "0")}`;
+    return (
+      `The report covers ${from} to ${to}, which runs into the next month. In Toast, export ` +
+      `${from} to ${lastDay} and ${to.slice(0, 8)}01 to ${to} as two files, so each month's sales stay in that month.`
+    );
+  }
+  return null;
+}
+
+/**
+ * The fingerprint of one shop's Sales Summary, so the same days are never recorded twice:
+ * "toast-month:<shop>:2026-07" for a whole month, "toast-sum:<shop>:2026-07-06:2026-07-12"
+ * for part of one.
+ */
+export function summaryRef(locationId: string, m: Pick<ToastMonth, "from" | "to" | "month" | "wholeMonth">): string {
+  return m.wholeMonth ? `toast-month:${locationId}:${m.month}` : `toast-sum:${locationId}:${m.from}:${m.to}`;
+}
+
+/**
+ * Which shop and days an imported sales entry covers, read from its fingerprint: monthly or
+ * part-month summaries ("toast-month:", "toast-sum:") and daily imports ("pos:", "toast:").
+ * Null for anything else.
+ */
+export function refDays(ref: string): { shop: string; from: string; to: string } | null {
+  const parts = ref.split(":");
+  const [kind, shop] = parts;
+  if (!shop) return null;
+  if (kind === "toast-month" && /^\d{4}-\d{2}$/.test(parts[2] ?? "")) {
+    const [y, m] = parts[2].split("-").map(Number);
+    if (m < 1 || m > 12) return null;
+    return { shop, from: `${parts[2]}-01`, to: `${parts[2]}-${String(lastDayOfMonth(y, m)).padStart(2, "0")}` };
+  }
+  if (kind === "toast-sum" && isDate(parts[2] ?? "") && isDate(parts[3] ?? "")) return { shop, from: parts[2], to: parts[3] };
+  if ((kind === "pos" || kind === "toast") && isDate(parts[2] ?? "")) return { shop, from: parts[2], to: parts[2] };
+  return null;
+}
+
+/** True when two date ranges share at least one day. */
+export function rangesOverlap(a: { from: string; to: string }, b: { from: string; to: string }): boolean {
+  return a.from <= b.to && b.from <= a.to;
+}
+
 const monthNames = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+
+/** "July 2026" for a whole month; "July 6–12, 2026" for part of one. */
+export function periodLabel(m: Pick<ToastMonth, "from" | "to" | "month" | "wholeMonth">): string {
+  if (m.wholeMonth) return monthLabel(m.month);
+  const [y, mo] = m.month.split("-").map(Number);
+  const [d1, d2] = [Number(m.from.slice(8)), Number(m.to.slice(8))];
+  return `${monthNames[mo - 1]} ${d1 === d2 ? d1 : `${d1}–${d2}`}, ${y}`;
+}
 
 /** "2026-07" → "July 2026". */
 export function monthLabel(month: string): string {
@@ -128,15 +207,10 @@ export function parseToastSummary(sheets: Sheet[], fileName: string, currency: s
   const fmt = (cents: bigint) => formatMoney(money(cents, currency));
 
   const period = findPeriod(sheets, fileName);
-  if (!period) return { error: "Couldn't find which month the report covers." };
-  const [y, m, d] = period.from.split("-").map(Number);
-  const wholeMonth =
-    d === 1 && period.to === `${period.from.slice(0, 8)}${String(lastDayOfMonth(y, m)).padStart(2, "0")}`;
-  if (!wholeMonth) {
-    return {
-      error: `The report covers ${period.from} to ${period.to}. Export one whole calendar month per file.`,
-    };
-  }
+  if (!period) return { error: "Couldn't find which dates the report covers." };
+  const rangeProblem = summaryRangeProblem(period.from, period.to);
+  if (rangeProblem) return { error: rangeProblem };
+  const wholeMonth = isWholeMonth(period.from, period.to);
 
   const locations = findLocations(sheets);
   if (locations.length > 1) {
@@ -248,6 +322,7 @@ export function parseToastSummary(sheets: Sheet[], fileName: string, currency: s
     month: {
       ...period,
       month: period.from.slice(0, 7),
+      wholeMonth,
       locationName: locations[0] ?? null,
       grossSales: n.gross,
       discounts: -(n.discounts + n.refunds),

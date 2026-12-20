@@ -116,7 +116,7 @@ Shared test code lives in `tests/support/`.)
 
 ## Status: what's built and what's missing
 
-_Checked 2026-12-19: 470 tests passing._
+_Checked 2026-12-20: 490 tests passing._
 
 ### 1. Dashboard: mostly built
 
@@ -315,6 +315,10 @@ PDFs come from our own small writer ([src/lib/pdf.ts](src/lib/pdf.ts)), no packa
     way round). Entries typed by hand or from the demo data are not detected. Upload limit
     raised to 4 MB (`experimental.serverActions.bodySizeLimit`). Checked against the pilot's
     48 real files (they stay in Downloads, never in git or AI mode): all read and balance.
+    **Weekly too** (tab "POS Weekly / Monthly Summary"): any days within one calendar month; a week
+    running into the next month is refused with how to split it (`summaryRangeProblem`). Part months
+    get refs `toast-sum:<shop>:<from>:<to>` (`summaryRef`), dated the last day covered; overlaps with
+    other summaries or daily imports are found through `refDays` / `rangesOverlap`, both ways.
 13. ~~Trends tool.~~ Done (`trends`). **Expenses** moved from Chart of accounts to
     Reports → Expenses (`/reports/expenses`, [expenses.ts](src/modules/finance/expenses.ts),
     tests in `tests/expenses.test.ts`): every expense account with what was spent per shop,
@@ -347,7 +351,10 @@ PDFs come from our own small writer ([src/lib/pdf.ts](src/lib/pdf.ts)), no packa
     reads **OFX / QFX / QBO** too (`parseOfx`, `parseBankFile` in imports.ts): refs `ofx:<FITID>`,
     so a CSV and a QFX of the same lines would both import (one kind per account); the file's
     LEDGERBAL is shown next to the books' balance in the preview. Sample
-    `docs/samples/bank-statement-sample.qfx`. **Payroll** (`/payroll`, sidebar under Business)
+    `docs/samples/bank-statement-sample.qfx`. **Possible matches** (`possibleMatches`, `MATCH_DAYS` = 4):
+    a bank line with the same amount and direction as an entry already on that account within 4 days
+    (bill paid in Augustan, card payment seen in both files, hand-typed deposit) is shown with a link
+    and left out by default. **Payroll** (`/payroll`, sidebar under Business)
     is a placeholder listing what's still needed; staffing per shop is known (10–15 hourly staff:
     about half at minimum wage, the rest minimum + $2, one manager minimum + $8).
 17. ~~Any-POS file import~~ (pilot request 4, first half). Done: Import → **POS Daily Summary**
@@ -467,6 +474,25 @@ PDFs come from our own small writer ([src/lib/pdf.ts](src/lib/pdf.ts)), no packa
     check). Other states' income tax still uses the 2026 brackets until the Tax Foundation's 2027
     table is out (about February): update `states2027` then. Oregon and DC change July 1. Add 2028
     rates each December.
+
+## Sign-in security (before the first real user, 2026-12-20)
+
+- **Passwords**: `passwordProblem` in [password-policy.ts](src/lib/password-policy.ts) (12+ characters
+  with three of lower/upper/number/symbol, or 16+; not common, not the email or name) runs inside
+  Better Auth's `hooks.before` in [auth.ts](src/lib/auth.ts) for sign-up, change, reset and set
+  password, and in the forms for a quick hint. Temporary passwords from Settings pass it.
+- **Lockout**: 5 failed sign-ins in a row lock the email for 15 minutes, then 1 hour, then 24 hours
+  ([lockout.ts](src/lib/lockout.ts) rules, [lockout-data.ts](src/lib/lockout-data.ts), table
+  `sign_in_locks`; Better Auth `hooks.after` counts 401s, a success deletes the row). Locked by email
+  whether or not an account exists. No admin unlock screen yet: delete the row, or wait.
+- **Access checks**: `tests/access-checks.test.ts` fails if a server action, download route or
+  signed-in page skips requireMember/requireRole (exceptions listed in the test with reasons).
+- **Secrets**: only in environment variables (`.env` locally, Vercel settings online); `.env*` is
+  git-ignored except `.env.example` (blanks). History scanned 2026-12-20: no secrets in any commit.
+- Security review 2026-12-20 (whole app): no findings. Note: managers' wages show per shop in the
+  books (account 6010), which members and viewers can read.
+- The Bank page has the bank statement import built in (same `BankImport` and actions as
+  Transactions → Import), shown when one company is selected and the user is a member or above.
 
 ## Known out-of-date docs (fix when touching them)
 

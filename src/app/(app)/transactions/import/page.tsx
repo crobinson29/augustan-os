@@ -86,7 +86,7 @@ async function ImportView({ searchParams }: { searchParams: PageProps<"/transact
       <nav aria-label="Kind of file" className="flex gap-2">
         {tab("bank", "Bank Statements")}
         {tab("pos", "POS Daily Summary")}
-        {tab("toast-month", "POS Monthly Summary")}
+        {tab("toast-month", "POS Weekly / Monthly Summary")}
       </nav>
       <section className="rounded-lg border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-950">
         {type === "bank" ? (

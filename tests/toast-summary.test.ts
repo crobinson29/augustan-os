@@ -1,9 +1,15 @@
 import { describe, expect, it } from "vitest";
 import { readXlsx } from "@/lib/xlsx";
 import {
+  isWholeMonth,
   monthLabel,
   parseToastSummary,
+  periodLabel,
+  rangesOverlap,
   readCellAmount,
+  refDays,
+  summaryRangeProblem,
+  summaryRef,
   toastMonthCodes,
   toastMonthLines,
   type ToastMonth,
@@ -64,6 +70,7 @@ describe("parseToastSummary", () => {
       from: "2026-07-01",
       to: "2026-07-31",
       month: "2026-07",
+      wholeMonth: true,
       locationName: "Riverside Creamery",
       grossSales: 1020000n,
       discounts: 20000n,
@@ -121,11 +128,20 @@ describe("parseToastSummary", () => {
     expect(ok(parse({ shop: null } as never)).locationName).toBeNull();
   });
 
-  it("refuses anything but one whole month", () => {
-    expect(parse({ from: "2026-07-01", to: "2026-07-15" })).toEqual({
-      error: "The report covers 2026-07-01 to 2026-07-15. Export one whole calendar month per file.",
+  it("reads a week (any days within one month)", () => {
+    const week = ok(parse({ from: "2026-07-06", to: "2026-07-12" }));
+    expect(week.wholeMonth).toBe(false);
+    expect(week.month).toBe("2026-07");
+    expect(week.to).toBe("2026-07-12");
+    expect(ok(parse({ from: "2026-02-01", to: "2026-02-28" })).wholeMonth).toBe(true);
+  });
+
+  it("refuses a week that runs into the next month, saying how to split it", () => {
+    expect(parse({ from: "2026-06-29", to: "2026-07-05" })).toEqual({
+      error:
+        "The report covers 2026-06-29 to 2026-07-05, which runs into the next month. In Toast, export " +
+        "2026-06-29 to 2026-06-30 and 2026-07-01 to 2026-07-05 as two files, so each month's sales stay in that month.",
     });
-    expect("error" in parse({ from: "2026-02-01", to: "2026-02-28" })).toBe(false);
   });
 
   it("refuses reports for several shops", () => {
@@ -173,5 +189,42 @@ describe("the sample file in docs/samples", () => {
     expect(m.locationName).toBe("Demo Creamery Riverside");
     expect(m.netSales).toBe(2429755n);
     expect(m.overShort).toBe(125n);
+  });
+});
+
+describe("Sales Summary date ranges", () => {
+  it("checks the dates", () => {
+    expect(summaryRangeProblem("2026-07-06", "2026-07-12")).toBeNull();
+    expect(summaryRangeProblem("2026-07-12", "2026-07-06")).toMatch(/ends .* before it starts/);
+    expect(summaryRangeProblem("2026-02-30", "2026-02-30")).toMatch(/can't be read/);
+    expect(isWholeMonth("2026-07-01", "2026-07-31")).toBe(true);
+    expect(isWholeMonth("2026-07-01", "2026-07-30")).toBe(false);
+    expect(isWholeMonth("2028-02-01", "2028-02-29")).toBe(true);
+  });
+
+  it("gives whole months and parts of months their own fingerprints", () => {
+    const month = { from: "2026-07-01", to: "2026-07-31", month: "2026-07", wholeMonth: true };
+    const week = { from: "2026-07-06", to: "2026-07-12", month: "2026-07", wholeMonth: false };
+    expect(summaryRef("S2", month)).toBe("toast-month:S2:2026-07");
+    expect(summaryRef("S2", week)).toBe("toast-sum:S2:2026-07-06:2026-07-12");
+    expect(periodLabel(month)).toBe("July 2026");
+    expect(periodLabel(week)).toBe("July 6–12, 2026");
+    expect(periodLabel({ ...week, to: "2026-07-06" })).toBe("July 6, 2026");
+  });
+
+  it("reads which shop and days an imported entry covers", () => {
+    expect(refDays("toast-month:S2:2026-02")).toEqual({ shop: "S2", from: "2026-02-01", to: "2026-02-28" });
+    expect(refDays("toast-sum:S2:2026-07-06:2026-07-12")).toEqual({ shop: "S2", from: "2026-07-06", to: "2026-07-12" });
+    expect(refDays("pos:S2:2026-07-09")).toEqual({ shop: "S2", from: "2026-07-09", to: "2026-07-09" });
+    expect(refDays("toast:S2:2026-07-09")).toEqual({ shop: "S2", from: "2026-07-09", to: "2026-07-09" });
+    expect(refDays("bank1:abc")).toBeNull();
+    expect(refDays("ofx:123")).toBeNull();
+  });
+
+  it("finds overlapping days", () => {
+    const week = { from: "2026-07-06", to: "2026-07-12" };
+    expect(rangesOverlap(week, { from: "2026-07-12", to: "2026-07-18" })).toBe(true);
+    expect(rangesOverlap(week, { from: "2026-07-13", to: "2026-07-19" })).toBe(false);
+    expect(rangesOverlap(week, { from: "2026-07-01", to: "2026-07-31" })).toBe(true);
   });
 });

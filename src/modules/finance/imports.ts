@@ -293,3 +293,40 @@ export function matchLocation<T extends { name: string; code: string | null }>(
       t.includes(l.name.toLowerCase()),
   );
 }
+
+/** A line already in the books on the account a bank file is for (amount: + money in, − money out). */
+export type BookLine = { entryId: string; number: number; date: string; memo: string; amount: bigint };
+
+/** How many days apart a bank line and a recorded entry can be and still look like the same payment. */
+export const MATCH_DAYS = 4;
+
+/**
+ * For each bank line, an entry already in the books that is probably the same payment: same
+ * amount and direction on the same account, within a few days. This catches things recorded
+ * another way first: a bill paid in Augustan, a card payment imported from the checking
+ * account's file, a hand-typed deposit. Each recorded entry matches at most one line (the
+ * closest date first). Lines already imported get null; so do lines with no likely match.
+ */
+export function possibleMatches(
+  rows: readonly { date: string; amount: bigint; alreadyImported?: boolean }[],
+  book: readonly BookLine[],
+  days = MATCH_DAYS,
+): (BookLine | null)[] {
+  const dayNumber = (s: string) => Date.parse(`${s}T00:00:00Z`) / 86_400_000;
+  const used = new Set<BookLine>();
+  return rows.map((r) => {
+    if (r.alreadyImported) return null;
+    let best: BookLine | null = null;
+    let bestGap = Infinity;
+    for (const b of book) {
+      if (used.has(b) || b.amount !== r.amount) continue;
+      const gap = Math.abs(dayNumber(b.date) - dayNumber(r.date));
+      if (gap <= days && gap < bestGap) {
+        best = b;
+        bestGap = gap;
+      }
+    }
+    if (best) used.add(best);
+    return best;
+  });
+}
