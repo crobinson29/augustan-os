@@ -117,7 +117,7 @@ async function TransactionsView({
           <div className="mb-3 flex items-center justify-between gap-3">
             <h2 className="text-sm font-semibold">Record a transaction</h2>
             <Link href={`/transactions/import?entity=${entity.id}`} className="text-sm underline">
-              Import a bank or Toast file
+              Import a Bank or POS file
             </Link>
           </div>
           <EntryForm

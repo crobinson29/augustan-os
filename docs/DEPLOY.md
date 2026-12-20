@@ -20,7 +20,7 @@ Augustan earns nothing; move to Pro ($20/month) once it does.
   first (`scripts/vercel-build.mjs`); preview deploys never touch the database.
 - **Nightly Toast fetch** at 11:00 UTC (5 am Chicago in winter, 6 am in summer), set in
   `vercel.json`. It only runs when `CRON_SECRET` is set, and only for companies that saved a Toast
-  connection on **Import → Toast (automatic)**.
+  connection on **Settings → POS Connection**.
 - **Security headers** on every page, strong passwords, lockout after 5 wrong passwords.
 - **No demo online.** The "Try the demo" button only exists on your computer, and the online
   database never gets the demo company.
@@ -102,7 +102,7 @@ doesn't linger. Then on the website:
 
 ## 4. Connect Toast (when the credentials arrive)
 
-1. Signed in as an Owner or Admin, open **Import → Toast (automatic)** → **1. Connection**. Type the
+1. Signed in as an Owner or Admin, open **Settings → POS Connection** → **1. Connection**. Type the
    API hostname, the shops' time zone, and the client ID and secret from Toast Web (type them straight
    into the page: never in email, chat or a file). **Save**, then **Test connection**. The secret is
    never shown again; to change one, type just that one.

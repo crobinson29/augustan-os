@@ -5,6 +5,7 @@ import { db } from "@/lib/db";
 import { hasRole, roleLabels } from "@/lib/roles";
 import { requireMember } from "@/lib/session";
 import { AddMemberForm } from "./add-member-form";
+import { SettingsTabs } from "./settings-tabs";
 
 export default function SettingsPage() {
   return (
@@ -13,6 +14,7 @@ export default function SettingsPage() {
         title="Settings"
         description="Your organization, its companies, members and permissions."
       />
+      <SettingsTabs active="organization" />
       <Suspense fallback={<p className="mt-6 text-sm text-zinc-500">Loading…</p>}>
         <OrganizationOverview />
       </Suspense>
@@ -49,7 +51,7 @@ async function OrganizationOverview() {
   if (!org) notFound();
 
   return (
-    <div className="mt-6 grid gap-6 lg:grid-cols-2">
+    <div className="mt-4 grid gap-6 lg:grid-cols-2">
       <Card title="Organization">
         <dl className="grid grid-cols-[8rem_1fr] gap-y-1 text-sm">
           <dt className="text-zinc-500">Name</dt>

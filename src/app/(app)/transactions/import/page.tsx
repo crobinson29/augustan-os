@@ -1,12 +1,11 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { PageHeader } from "@/components/page-header";
 import { db } from "@/lib/db";
 import { hasRole } from "@/lib/roles";
 import { requireMember } from "@/lib/session";
-import { toastConnectionInfo, toastSettingsFor } from "@/modules/finance/toast-sync";
 import { BankImport, PosImport, ToastMonthImport } from "./import-forms";
-import { ToastPanel } from "./toast-panel";
 
 export default function ImportPage({ searchParams }: PageProps<"/transactions/import">) {
   return (
@@ -30,9 +29,11 @@ async function ImportView({ searchParams }: { searchParams: PageProps<"/transact
   const params = await searchParams;
   const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?? "";
   const asked = one(params.type);
+  // The Toast link moved to Settings → POS Connection; old links go there.
+  if (asked === "toast-api") redirect(`/settings/pos${params.entity ? `?entity=${encodeURIComponent(one(params.entity))}` : ""}`);
   // "toast" was the old name of the POS daily tab; old links still open it.
   const type =
-    asked === "pos" || asked === "toast" ? "pos" : asked === "toast-month" || asked === "toast-api" ? asked : "bank";
+    asked === "pos" || asked === "toast" ? "pos" : asked === "toast-month" ? asked : "bank";
 
   const entities = await db.entity.findMany({
     where: { organizationId: organization.id, archivedAt: null },
@@ -46,27 +47,17 @@ async function ImportView({ searchParams }: { searchParams: PageProps<"/transact
       locations: {
         where: { archivedAt: null },
         orderBy: [{ code: "asc" }, { name: "asc" }],
-        select: { id: true, name: true, code: true, toastGuid: true },
+        select: { id: true, name: true, code: true },
       },
     },
   });
   if (entities.length === 0) return <p className="mt-6 text-sm text-zinc-600">No companies yet.</p>;
   const entity = entities.find((e) => e.id === one(params.entity)) ?? entities[0];
-  // The Toast tab: this organization's saved connection (never the ID or secret themselves).
-  const toast =
-    type === "toast-api"
-      ? await Promise.all([toastConnectionInfo(organization.id), toastSettingsFor(organization.id)]).then(([info, settings]) => ({
-          connection: info
-            ? { apiHost: info.apiHost, clientIdHint: info.clientIdHint, timeZone: info.timeZone, updatedAt: info.updatedAt.toISOString().slice(0, 10) }
-            : null,
-          setupProblem: "problem" in settings ? settings.problem : null,
-        }))
-      : null;
   const common = {
     entityId: entity.id,
     currency: entity.currency,
     accounts: entity.accounts,
-    locations: entity.locations.map(({ id, name, code }) => ({ id, name, code })),
+    locations: entity.locations,
   };
   const tab = (t: typeof type, label: string) => (
     <Link
@@ -100,23 +91,12 @@ async function ImportView({ searchParams }: { searchParams: PageProps<"/transact
         {tab("bank", "Bank Statements")}
         {tab("pos", "POS Daily Summary")}
         {tab("toast-month", "POS Weekly / Monthly Summary")}
-        {tab("toast-api", "Toast (automatic)")}
       </nav>
       <section className="rounded-lg border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-950">
         {type === "bank" ? (
           <BankImport {...common} startAccountId={one(params.account)} />
         ) : type === "pos" ? (
           <PosImport {...common} />
-        ) : type === "toast-api" && toast ? (
-          <ToastPanel
-            entityId={entity.id}
-            shops={entity.locations.map(({ id, name, toastGuid }) => ({ id, name, toastGuid }))}
-            connection={toast.connection}
-            setupProblem={toast.setupProblem}
-            isAdmin={hasRole(role, "ADMIN")}
-            nightly={Boolean(process.env.CRON_SECRET)}
-            organizationName={organization.name}
-          />
         ) : (
           <ToastMonthImport {...common} />
         )}
