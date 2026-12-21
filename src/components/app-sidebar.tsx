@@ -12,6 +12,7 @@ const sections: { title: string; items: NavItem[] }[] = [
     title: "Finance",
     items: [
       { href: "/", label: "Dashboard" },
+      { href: "/flash", label: "Daily flash" },
       { href: "/command", label: "Ask Augustan" },
       { href: "/accounts", label: "Chart of accounts" },
       { href: "/transactions", label: "Transactions" },

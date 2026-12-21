@@ -267,6 +267,13 @@ export async function syncToast(input: {
             actorId: input.actorId,
             externalRef: `pos:${shop.id}:${date}`,
           });
+          // The order count isn't money, so it isn't in the books: kept for the Daily flash.
+          const day0 = parseEntryDate(date)!;
+          await tx.salesDayStat.upsert({
+            where: { locationId_date: { locationId: shop.id, date: day0 } },
+            create: { locationId: shop.id, date: day0, orders: total.orders, source: "pos-link" },
+            update: { orders: total.orders, source: "pos-link" },
+          });
         });
         days.push({ shop: shop.name, date, status: "recorded", detail: `${total.orders} orders` });
       }

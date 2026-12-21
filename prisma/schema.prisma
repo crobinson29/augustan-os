@@ -242,6 +242,8 @@ model Location {
   employees   Employee[]
   payLines    PayRunLine[]
 
+  salesDayStats SalesDayStat[]
+
   @@unique([entityId, name])
   @@map("locations")
 }
@@ -1071,4 +1073,22 @@ model CloseTaskTemplate {
 
   @@index([entityId])
   @@map("close_task_templates")
+}
+
+/// Counts for one shop's day that the books don't hold (money is in the journal): how many
+/// orders the POS rang up. Filled by the automatic POS link and the demo data; used by the
+/// Daily flash (average check). One row per shop per day.
+model SalesDayStat {
+  id         String   @id @default(uuid(7)) @db.Uuid
+  locationId String   @map("location_id") @db.Uuid
+  date       DateTime @db.Date
+  orders     Int
+  /// Where the count came from: "pos-link", "demo".
+  source     String
+  updatedAt  DateTime @updatedAt @map("updated_at")
+
+  location Location @relation(fields: [locationId], references: [id], onDelete: Cascade)
+
+  @@unique([locationId, date])
+  @@map("sales_day_stats")
 }

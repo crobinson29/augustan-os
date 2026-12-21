@@ -254,7 +254,9 @@ Built ([prisma/seed.ts](prisma/seed.ts) saves what [prisma/demo-data.ts](prisma/
 builds; tests in `tests/demo-data.test.ts`): **Demo Creamery Group** (fictional), one company
 "Demo Creamery LLC", four ice cream shops (Downtown S1, Riverside S2, Mall S3, Lakeside S4),
 food-franchise chart of accounts, 6% royalty + 2% brand fund, opening balances on
-2024-11-30, and about 3,450 transactions over **two years**, December 2024 to November 2026,
+2024-11-30, and about 8,350 transactions over **two years** (sales one card and one cash entry per shop
+per day since Module 2: each week's money shared out by fixed weekday weights, `splitByWeights`, so every
+month's totals are exactly what the weekly version gave; order counts per shop-day for the flash), December 2024 to November 2026,
 with seasons (July sells about 4× January). The first year (`demoYears`) sells about 8% less
 and is built after the second from its own seed, so 2026's numbers stayed exactly the same;
 Lakeside was already overstaffed then, but less. Planted findings (`demoFindings`): Riverside's July 2026
@@ -529,6 +531,20 @@ PDFs come from our own small writer ([src/lib/pdf.ts](src/lib/pdf.ts)), no packa
 - **Module 1 is done** (A, B, D, C, all pushed 2026-12-20). Next is Module 2 (daily sales flash): show
   the plan first.
 - Audit records copied from database rows go through `auditJson` (src/lib/audit.ts): bigints become text.
+
+## Module 2: daily sales flash (2026-12-20)
+
+**Daily flash** (`/flash`, sidebar under Finance after Dashboard): one company, one day (default yesterday,
+else the newest day when at least half the shops sold, `latestSalesDay`). Per shop and in total: net sales
+(REVENUE + CONTRA_REVENUE, as on the P&L), vs the same weekday last week and last year (364 days back),
+vs budget (the month's net sales budget shared by days, `budgetToDay`), orders and average check (when known),
+discounts, tips (credits to 2310), cash over/short (6950, positive = short), week and month to date vs last
+year (month = same calendar dates) and budget; notes (`flashNotes`: shops not in yet, ±10% days, cash ±$20);
+a 14-day chart vs last year. Pure logic in [flash.ts](src/modules/finance/flash.ts) (tests in `tests/flash.test.ts`),
+data in flash-data.ts (only entries with a sales line count; year-end closes left out). Figures link to the P&L
+or the account ledger. New table `sales_day_stats` (orders per shop per day; the POS link saves Toast's order
+count, source "pos-link"; demo "demo"). Not done: emailing the flash each morning (needs an email service),
+labor per day (comes with Module 6 scheduling).
 
 ## No brand or company names on screen (2026-12-21, user rule)
 

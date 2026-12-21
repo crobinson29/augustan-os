@@ -78,6 +78,7 @@ async function main() {
   await ensureDemoBudget();
   await ensureDemoPayroll();
   await ensureDemoPayRuns();
+  await ensureDemoOrderCounts();
 }
 
 /** True if the demo company has activity but none from its first year (December 2024 – November 2025). */
@@ -509,4 +510,32 @@ async function ensureDemoPayRuns() {
     });
   }
   console.log(`Added ${demoPayRuns.length} demo pay runs (December 2026; the first is in the books).`);
+}
+
+/**
+ * Order counts for the Daily flash's average check. The POS link saves real ones; the demo
+ * makes them from each shop-day's net sales and a fixed average check per shop (a little
+ * higher at weekends), so they come out the same every time.
+ */
+async function ensureDemoOrderCounts() {
+  const entity = await db.entity.findFirst({ where: { organization: { slug: DEMO_SLUG } }, select: { id: true } });
+  if (!entity) return;
+  if ((await db.salesDayStat.count({ where: { location: { entityId: entity.id } } })) > 0) return;
+  const added = await db.$executeRaw`
+    INSERT INTO sales_day_stats (id, location_id, date, orders, source, updated_at)
+    SELECT gen_random_uuid(), x.location_id, x.date,
+      GREATEST(1, ROUND(x.sales::numeric / (CASE l.code WHEN 'S1' THEN 1150 WHEN 'S2' THEN 1050 WHEN 'S3' THEN 980 ELSE 1100 END
+        + CASE WHEN EXTRACT(DOW FROM x.date) IN (0, 6) THEN 120 ELSE 0 END)))::int,
+      'demo', now()
+    FROM (
+      SELECT jl.location_id, je.date, SUM(jl.credit - jl.debit) AS sales
+      FROM journal_lines jl
+      JOIN journal_entries je ON je.id = jl.entry_id
+      JOIN ledger_accounts la ON la.id = jl.account_id
+      WHERE je.entity_id = ${entity.id}::uuid AND la."group" IN ('REVENUE', 'CONTRA_REVENUE')
+        AND je.kind = 'MONEY_IN' AND jl.location_id IS NOT NULL
+      GROUP BY jl.location_id, je.date
+      HAVING SUM(jl.credit - jl.debit) > 0
+    ) x JOIN locations l ON l.id = x.location_id`;
+  console.log(`Added ${added} demo order counts (shop-days).`);
 }

@@ -138,10 +138,18 @@ export function buildDemoYear(account: (code: string) => string, shops: readonly
           sales += stretch;
           cardSales += card;
           if (end <= 14) firstHalfSales += stretch;
-          const range = start === end ? `${shortDate(day(start))}` : `${shortDate(day(start))}–${end}`;
+          // One card and one cash entry per day (for the Daily flash), the stretch's money shared
+          // out by fixed weekday weights: no extra random numbers, so every total stays the same.
+          const days = Array.from({ length: end - start + 1 }, (_, i) => start + i);
+          const weights = days.map((d) => WEEKDAY_WEIGHT[day(d).getUTCDay()]);
+          const cardByDay = splitByWeights(card, weights);
+          const cashByDay = splitByWeights(cash, weights);
+          days.forEach((d, i) => {
+            const date = day(d);
+            if (cardByDay[i] > 0n) drafts.push({ date, memo: `Card sales, ${shortDate(date)}`, kind: "MONEY_IN", lines: moneyInLines({ locationId: at, amount: cardByDay[i], depositAccountId: a.bank, categoryAccountId: a.sales }) });
+            if (cashByDay[i] > 0n) drafts.push({ date, memo: `Cash sales, ${shortDate(date)}`, kind: "MONEY_IN", lines: moneyInLines({ locationId: at, amount: cashByDay[i], depositAccountId: a.cash, categoryAccountId: a.sales }) });
+          });
           drafts.push(
-            { date: day(end), memo: `Card sales, ${range}`, kind: "MONEY_IN", lines: moneyInLines({ locationId: at, amount: card, depositAccountId: a.bank, categoryAccountId: a.sales }) },
-            { date: day(end), memo: `Cash sales, ${range}`, kind: "MONEY_IN", lines: moneyInLines({ locationId: at, amount: cash, depositAccountId: a.cash, categoryAccountId: a.sales }) },
             { date: day(Math.min(end + 1, lastDay)), memo: "Cash deposit to bank", kind: "TRANSFER", lines: transferLines({ locationId: at, amount: cash, fromAccountId: a.cash, toAccountId: a.bank }) },
           );
           // Food is bought during each stretch: about 22% of its sales.
@@ -326,4 +334,15 @@ export function buildDemoBudget(shopCodes: readonly string[]): DemoBudgetLine[] 
     add("7000", null, m, (balance * 75n + 6000n) / 12000n);
   }
   return lines;
+}
+
+/** How busy each weekday is (Sunday first), for sharing a week's sales out by day. */
+const WEEKDAY_WEIGHT = [120, 80, 80, 90, 100, 125, 145];
+
+/** An amount in cents shared out by whole-number weights; the last share takes the rounding. */
+export function splitByWeights(amount: bigint, weights: readonly number[]): bigint[] {
+  const total = BigInt(weights.reduce((a, b) => a + b, 0));
+  const shares = weights.map((w) => (amount * BigInt(w)) / total);
+  shares[shares.length - 1] += amount - shares.reduce((a, b) => a + b, 0n);
+  return shares;
 }
