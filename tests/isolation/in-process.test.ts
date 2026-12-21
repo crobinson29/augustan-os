@@ -70,6 +70,10 @@ async function bravoRows(): Promise<string> {
       db.document.findMany({ where: org, orderBy: { id: "asc" } }),
       db.shift.findMany({ where: entity, orderBy: { id: "asc" } }),
       db.scheduleWeek.findMany({ where: { location: { entityId: b.entityId } }, orderBy: { id: "asc" } }),
+      // The clock itself counts wrong PINs, so only what makes it Bravo's is compared.
+      db.timeClock.findMany({ where: entity, orderBy: { id: "asc" }, select: { id: true, name: true, locationId: true, timeZone: true, tokenDigest: true, revokedAt: true } }),
+      db.timeClockPin.findMany({ where: entity, orderBy: { id: "asc" } }),
+      db.timePunch.findMany({ where: entity, orderBy: { id: "asc" } }),
       db.chatMessage.findMany({ where: org, orderBy: { id: "asc" } }),
       db.shopClosedDay.findMany({ where: { locationId: b.locationId }, orderBy: { id: "asc" } }),
       db.sensitiveId.findMany({ where: org, orderBy: { id: "asc" } }),
@@ -176,6 +180,7 @@ describe("server actions handed Bravo's IDs", () => {
     const pos = await r("@/app/(app)/settings/pos/toast-actions");
     const schedule = await r("@/app/(app)/schedule/actions");
     const timecards = await r("@/app/(app)/schedule/timecards/actions");
+    const clock = await r("@/app/(app)/schedule/time-clock/actions");
 
     const B = b.ids;
     const attempts: [string, (...args: never[]) => unknown, Record<string, string | string[]>][] = [
@@ -216,6 +221,10 @@ describe("server actions handed Bravo's IDs", () => {
       ["save timecards in Bravo's shop", timecards.saveTimecardsAction, { entity: b.entityId, shop: b.locationId, week: "2026-11-09" }],
       ["timecards from Bravo's schedule", timecards.copyScheduleAction, { entity: b.entityId, shop: b.locationId, week: "2026-11-09" }],
       ["approve Bravo's timecards", timecards.approveTimecardsAction, { entity: b.entityId, shop: b.locationId, week: "2026-11-09" }],
+      ["time clock for Bravo's shop", clock.addClockAction, { shop: b.locationId, name: "Taken over", timeZone: "America/Chicago" }],
+      ["turn off Bravo's time clock", clock.revokeClockAction, { clock: b.clockId }],
+      ["PIN for Bravo's employee", clock.setPinAction, { shop: b.locationId, employee: b.ids.employeeId, pin: "4826" }],
+      ["remove PIN of Bravo's employee", clock.setPinAction, { shop: b.locationId, employee: b.ids.employeeId, remove: "yes" }],
     ];
 
     const results: Record<string, unknown> = {};
@@ -231,6 +240,24 @@ describe("server actions handed Bravo's IDs", () => {
     }
     // Bravo's owner was not pulled into Alpha's organization.
     expect(await db.membership.count({ where: { userId: b.userId, organizationId: a.organizationId } })).toBe(0);
+  });
+
+  test("a time clock only knows its own company's PINs", async () => {
+    const { greet, punch } = await import("@/modules/scheduling/time-clock-data");
+    // Each PIN works at its own company's clock (looking only, nothing recorded).
+    expect(await greet(b.clockToken, b.pin)).toMatchObject({ firstName: "Bravo", state: "out" });
+    expect(await greet(a.clockToken, a.pin)).toMatchObject({ firstName: "Alpha", state: "out" });
+    // Alpha's PIN at Bravo's clock, and the other way round, match no one.
+    for (const [token, pin] of [[b.clockToken, a.pin], [a.clockToken, b.pin]]) {
+      expect(await greet(token, pin)).toHaveProperty("error");
+      expect(await punch(token, pin, "in")).toHaveProperty("error");
+    }
+    // A made-up or mangled link opens nothing.
+    expect(await greet("x".repeat(32), a.pin)).toHaveProperty("error");
+    expect(await greet(`${b.clockToken.slice(0, 31)}${b.clockToken.endsWith("A") ? "B" : "A"}`, b.pin)).toHaveProperty("error");
+    expect(await db.timePunch.count()).toBe(0);
+    expect(await bravoRows()).toBe(before);
+    await db.timeClock.updateMany({ data: { failedPins: 0, lockedUntil: null } });
   });
 
   test("the same actions still work on Alpha's own records", async () => {

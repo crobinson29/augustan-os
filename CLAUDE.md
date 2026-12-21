@@ -113,12 +113,13 @@ After editing `prisma/schema.prisma`: `npm run db:migrate -- --name what_changed
 (Vitest's disk cache is off in `vitest.config.mts` (`fsModuleCache: false`): a stale copy
 made every test file fail with "reading 'config'". Keep it off. The same error still shows up
 now and then on the first run after files change; running `npm test` again clears it. It happens most after `prisma generate`, a build or many changed
-files, and can fail every file once more: just run it again (deleting `node_modules/.vite/vitest` doesn't prevent it).
+files, and can fail every file once more: just run it again (deleting `node_modules/.vite/vitest` doesn't prevent it). When it keeps
+failing from Git Bash, run `npm test` once from PowerShell (folder `c:\Users\carso\atlas-os`): that clears it.
 Shared test code lives in `tests/support/`.)
 
 ## Status: what's built and what's missing
 
-_Checked 2026-12-21: 820 tests passing, plus 101 organization-isolation tests (`npm run test:isolation`)._
+_Checked 2026-12-21: 837 tests passing, plus 103 organization-isolation tests (`npm run test:isolation`)._
 
 ### 1. Dashboard: mostly built
 
@@ -647,7 +648,22 @@ Bills (`/bills`) gained, with pure rules in [bills.ts](src/modules/operations/bi
   not scheduled, started 10+ min late/early (`LATE_MINUTES`), left early or stayed 15+ min (`LONG_MINUTES`), shift counts. Wages and
   labor % for admins/owners only. Demo: timecards for the first 4 weeks (first 3 approved), small fixed differences, every 40th
   shift missed (`buildDemoTimecards`).
-- Not done: clock-in on a device (timecards are typed in), staff logins to see their schedule, shift swaps and availability, texting or
+- **Time clock** (Schedule → **Time clock** tab, `/schedule/time-clock`): staff clock in and out on a tablet at the shop with a
+  PIN. Admins and owners make a clock link per shop (name and time zone, no default; `createTimeClock`): `/clock/<code>`, a
+  32-character random code shown **once** in the form (never in an address bar or stored; only its SHA-256, `time_clocks.token_digest`),
+  and turn clocks off. PINs (4–6 digits, no repeats or runs like 1234, unique per company) are set on the same tab and stored as
+  an HMAC with a key from BETTER_AUTH_SECRET (`pinDigest`, table `time_clock_pins`; changing that secret means setting PINs again).
+  The tablet page (src/app/clock/[token], public in proxy.ts, no index, no referrer) asks for the PIN, then offers Clock in /
+  Start break / End break / Clock out (`time_punches`, one open per person under an advisory lock); clocking out makes a WORKED
+  shift dated the local day it started (`punchShift`: real minutes, so DST is right; under a minute makes none) and marks the
+  week's timecards saved and not approved. Five wrong PINs lock the clock for 5 minutes. A clock-in over 16 hours old is a missed
+  clock-out (no shift; listed under "Forgot to clock out"). The tab also lists who is clocked in now. Rules in
+  [time-clock.ts](src/modules/scheduling/time-clock.ts) (tests in `tests/time-clock.test.ts`), data in time-clock-data.ts (the only
+  code that reads PINs). Audited (TimeClock, TimeClockPin, TimePunch with no actor); never the PIN or the code. The tablet's
+  `clockAction` is the one server action without requireMember (listed in access-checks.test.ts). Saving a week on Timecards
+  replaces its shifts, clocked ones included. `logging.serverFunctions: false` in next.config.ts: `next dev` would print typed PINs
+  and SSNs. The demo has no clocks or PINs.
+- Not done: photos at clock-in, location checks (the tablet stays at the shop), staff logins to see their schedule, shift swaps and availability, texting or
   emailing the schedule (needs an outside service).
 
 ## Module 7: forecasting (2026-12-21)
@@ -781,8 +797,8 @@ against the company). Two gaps were found and fixed:
 
 **Isolation tests** (`npm run test:isolation`, config `vitest.isolation.config.mts`, files in `tests/isolation/`, kept out
 of `npm test`): a separate local database named after `DATABASE_URL`'s plus `_isolation_test` (refuses anything not on
-localhost or not ending in `_test`), emptied and given two organizations, Alpha and Bravo (seed.ts: owner, company, shop and
-one of every record kind). `website.test.ts` signs in as Alpha on the built app (port 3999): Bravo's record pages and
+localhost or not ending in `_test`), emptied and given two organizations, Alpha and Bravo (seed.ts: owner, company, shop, a time
+clock with a PIN, and one of every record kind; test-only `TEST_AUTH_SECRET` and `TEST_DATA_KEY`). `website.test.ts` signs in as Alpha on the built app (port 3999): Bravo's record pages and
 downloads are 404 (Alpha's own are 200), and no page, report or export shows Bravo's names, amounts or IDs, even with Bravo's
 company in the address. `in-process.test.ts` runs every Ask Augustan tool and the chat as Alpha, and 27 server actions with
 Bravo's IDs; Bravo's rows are compared before and after. Never point it at production.

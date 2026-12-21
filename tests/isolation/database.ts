@@ -10,6 +10,8 @@ import path from "node:path";
 export const TEST_DB_SUFFIX = "_isolation_test";
 /** The encryption key for the test organizations' SSNs and tax IDs: test data only, not a secret. */
 export const TEST_DATA_KEY = "isolation-tests-only-not-a-secret-0123456789";
+/** The app secret for the test database (sign-in, time clock PINs): test data only, not a secret. */
+export const TEST_AUTH_SECRET = "isolation-tests-only-not-the-app-secret-9876543210";
 const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "::1", "[::1]"]);
 
 /** DATABASE_URL from the environment, or from .env (the app's local database). */

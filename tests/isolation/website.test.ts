@@ -122,6 +122,7 @@ const listPages = (o: SeededOrg) => {
     `/payroll/taxes?${e}&year=2026`,
     `/schedule?${e}&shop=${o.locationId}`,
     `/schedule/timecards?${e}&shop=${o.locationId}`,
+    `/schedule/time-clock?${e}&shop=${o.locationId}`,
     `/command`,
     `/tools`,
     `/settings`,

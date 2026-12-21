@@ -9,7 +9,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { createRequire } from "node:module";
 import type { TestProject } from "vitest/node";
-import { assertSafeTestDatabase, isolationDatabase, TEST_DATA_KEY } from "./database";
+import { assertSafeTestDatabase, isolationDatabase, TEST_AUTH_SECRET, TEST_DATA_KEY } from "./database";
 
 export const PORT = 3999;
 export const BASE_URL = `http://localhost:${PORT}`;
@@ -64,7 +64,7 @@ async function startApp(url: string): Promise<ChildProcess> {
   }
   const next = path.join(process.cwd(), "node_modules", "next", "dist", "bin", "next");
   const child = spawn(process.execPath, [next, "start", "-p", String(PORT)], {
-    env: { ...process.env, DATABASE_URL: url, BETTER_AUTH_URL: BASE_URL, ALLOW_SIGNUP: "", ANTHROPIC_API_KEY: "", DATA_ENCRYPTION_KEY: TEST_DATA_KEY },
+    env: { ...process.env, DATABASE_URL: url, BETTER_AUTH_URL: BASE_URL, ALLOW_SIGNUP: "", ANTHROPIC_API_KEY: "", DATA_ENCRYPTION_KEY: TEST_DATA_KEY, BETTER_AUTH_SECRET: TEST_AUTH_SECRET },
     stdio: ["ignore", "pipe", "pipe"],
   });
   let output = "";
@@ -88,6 +88,7 @@ export default async function setup(project: TestProject) {
   const { url, name, adminUrl } = isolationDatabase();
   process.env.DATABASE_URL = url;
   process.env.DATA_ENCRYPTION_KEY = TEST_DATA_KEY;
+  process.env.BETTER_AUTH_SECRET = TEST_AUTH_SECRET;
   await prepareDatabase(url, name, adminUrl);
   const { seedTwoOrgs } = await import("./seed");
   const seed = await seedTwoOrgs();
