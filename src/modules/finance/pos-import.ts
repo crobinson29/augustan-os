@@ -69,7 +69,7 @@ export function guessMapping(headers: readonly string[]): PosMapping {
 export function detectPos(headers: readonly string[]): string | null {
   const h = new Set(headers.map(norm));
   if (h.has("square gift card") || (h.has("net total") && h.has("total collected"))) return "Square";
-  if (h.has("credit/debit") || h.has("business date")) return "Toast";
+  if (h.has("credit/debit") || h.has("business date")) return "daily summary";
   if (h.has("tender") || h.has("payment id") || h.has("order id")) return "Clover";
   return null;
 }

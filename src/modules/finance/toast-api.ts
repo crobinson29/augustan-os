@@ -168,7 +168,7 @@ export function toastDayProblem(d: ToastDay): string | null {
   const dollars = (n: bigint) => `$${(Number(n) / 100).toFixed(2)}`;
   return (
     `payments and sales differ by ${dollars(abs)}, more than the ${dollars(MAX_OVER_SHORT_CENTS)} allowed. ` +
-    "Check for open (unpaid) checks in Toast, then fetch the day again."
+    "Check for open (unpaid) checks in the POS, then fetch the day again."
   );
 }
 
@@ -212,8 +212,6 @@ export type ToastSettings = {
   timeZone: string;
 };
 
-/** Where the shops are when no time zone is given (Central time). */
-export const DEFAULT_TOAST_TIME_ZONE = "America/Chicago";
 
 /**
  * Toast's API address as typed ("ws-api.toasttab.com" or "https://…/"), or null. Only Toast's
@@ -271,20 +269,22 @@ export function readToastConnection(
   opts: { allowLocal?: boolean } = {},
 ): { values: ToastConnectionValues } | { error: string } {
   const apiHost = readToastHost(text.apiHost, opts);
-  if (!apiHost) return { error: "Type Toast's API hostname as Toast shows it, e.g. ws-api.toasttab.com (only Toast's own addresses)." };
+  if (!apiHost) return { error: "Type the API hostname exactly as your POS shows it (only the POS's own addresses are allowed)." };
   const clientId = text.clientId.trim();
   const clientSecret = text.clientSecret.trim();
   if (!saved.hasCredentials) {
-    if (!clientId) return { error: "Type the client ID from Toast." };
-    if (!clientSecret) return { error: "Type the client secret from Toast." };
+    if (!clientId) return { error: "Type the client ID from your POS." };
+    if (!clientSecret) return { error: "Type the client secret from your POS." };
   }
   if (/\s/.test(clientId) || /\s/.test(clientSecret)) {
-    return { error: "The client ID and secret have no spaces: copy them again from Toast." };
+    return { error: "The client ID and secret have no spaces: copy them again from your POS." };
   }
   if (clientId.length > 200 || clientSecret.length > 500) {
-    return { error: "That client ID or secret is too long: copy it again from Toast." };
+    return { error: "That client ID or secret is too long: copy it again from your POS." };
   }
-  const timeZone = text.timeZone.trim() || DEFAULT_TOAST_TIME_ZONE;
+  // No time zone is assumed: each company chooses where its shops are.
+  const timeZone = text.timeZone.trim();
+  if (!timeZone) return { error: "Choose the shops' time zone." };
   if (!isTimeZone(timeZone)) return { error: `"${timeZone}" isn't a time zone, e.g. America/Chicago.` };
   return { values: { apiHost, clientId: clientId || null, clientSecret: clientSecret || null, timeZone } };
 }
@@ -383,7 +383,7 @@ export async function runBackfill(
       if (answer.error || stuck) {
         failures += 1;
         if (failures > 1) {
-          return { ...totals, done: i, failed: { chunk: i + 1, ...chunk, error: answer.error ?? "Toast answered too slowly to make progress." } };
+          return { ...totals, done: i, failed: { chunk: i + 1, ...chunk, error: answer.error ?? "The POS answered too slowly to make progress." } };
         }
         // Try again from the shop-day that failed (days before it are in).
         if (answer.resume) resume = answer.resume;

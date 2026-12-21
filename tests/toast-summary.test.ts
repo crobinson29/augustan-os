@@ -139,7 +139,7 @@ describe("parseToastSummary", () => {
   it("refuses a week that runs into the next month, saying how to split it", () => {
     expect(parse({ from: "2026-06-29", to: "2026-07-05" })).toEqual({
       error:
-        "The report covers 2026-06-29 to 2026-07-05, which runs into the next month. In Toast, export " +
+        "The report covers 2026-06-29 to 2026-07-05, which runs into the next month. In your POS, export " +
         "2026-06-29 to 2026-06-30 and 2026-07-01 to 2026-07-05 as two files, so each month's sales stay in that month.",
     });
   });
@@ -169,7 +169,7 @@ describe("parseToastSummary", () => {
       "x.xlsx",
       "USD",
     );
-    expect("error" in result && result.error).toMatch(/doesn't look like a Toast Sales Summary/);
+    expect("error" in result && result.error).toMatch(/doesn't look like a POS Sales Summary/);
   });
 });
 
@@ -183,8 +183,8 @@ describe("monthLabel", () => {
 describe("the sample file in docs/samples", () => {
   it("imports as Riverside, December 2026", async () => {
     const { readFileSync } = await import("node:fs");
-    const bytes = new Uint8Array(readFileSync("docs/samples/toast-monthly-summary-sample.xlsx"));
-    const m = ok(parseToastSummary(readXlsx(bytes), "toast-monthly-summary-sample.xlsx", "USD"));
+    const bytes = new Uint8Array(readFileSync("docs/samples/pos-sales-summary-sample.xlsx"));
+    const m = ok(parseToastSummary(readXlsx(bytes), "pos-sales-summary-sample.xlsx", "USD"));
     expect(m.month).toBe("2026-12");
     expect(m.locationName).toBe("Demo Creamery Riverside");
     expect(m.netSales).toBe(2429755n);

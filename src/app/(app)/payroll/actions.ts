@@ -15,7 +15,8 @@ import {
   type EmployeeFormText,
   type PayChange,
 } from "@/modules/payroll/employees";
-import { dayText, dayValue, loadEmployee, todayText, wageRulesFor } from "@/modules/payroll/payroll-data";
+import { PAYROLL_SETTINGS_FIRST } from "@/modules/payroll/employees";
+import { dayText, dayValue, loadEmployee, loadPayrollSettings, todayText, wageRulesFor } from "@/modules/payroll/payroll-data";
 import { ratesOrLatest } from "@/modules/payroll/tax-rates";
 
 // Payroll is for admins and owners only: wages and tax details are private.
@@ -69,6 +70,8 @@ export async function createEmployee(_prev: PayrollFormState, form: FormData): P
   const shopIds = await shopsOf(ctx.organization.id, entityId);
   if (!shopIds) return { error: "Company not found." };
   const typed = employeeText(form);
+  // No state is assumed: the minimum wage check needs the company's own.
+  if (!(await loadPayrollSettings(entityId)).saved) return { error: PAYROLL_SETTINGS_FIRST, values: typed };
   const rules = await wageRulesFor(entityId);
   const result = readEmployee(typed, { isNew: true, rules, today: todayText(), shopIds });
   if ("error" in result) return { error: result.error, values: typed };

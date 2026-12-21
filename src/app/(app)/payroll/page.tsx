@@ -89,6 +89,12 @@ async function PayrollView({ searchParams }: { searchParams: PageProps<"/payroll
       ) : null}
 
       <section className="flex flex-wrap items-center justify-between gap-3 rounded-[10px] border border-line bg-panel px-5 py-4 text-sm">
+        {!settings.saved ? (
+          <p className="text-ink">
+            <span className="font-medium">Payroll isn&apos;t set up yet.</span>
+            <span className="text-muted"> Choose the state the shops are in and the pay schedule before adding staff.</span>
+          </p>
+        ) : (
         <p className="text-ink">
           <span className="font-medium">{stateName}</span>
           <span className="text-muted"> · minimum wage {perHour(minimum)} · </span>
@@ -97,9 +103,10 @@ async function PayrollView({ searchParams }: { searchParams: PageProps<"/payroll
           {settings.cardTipPayout === "PAYCHECK" ? "with the paycheck" : "from the day's cash"}
           {!settings.federalEin ? <span className="text-muted"> · EIN not set</span> : null}
         </p>
+        )}
         <span className="flex items-center gap-4">
           <Link href={`/payroll/settings${entities.length > 1 ? `?entity=${entity.id}` : ""}`} className="text-accent hover:underline">
-            Change settings
+            {settings.saved ? "Change settings" : "Set up payroll"}
           </Link>
           <Link href={`/payroll/taxes${entities.length > 1 ? `?entity=${entity.id}` : ""}`} className="text-accent hover:underline">
             Payroll taxes

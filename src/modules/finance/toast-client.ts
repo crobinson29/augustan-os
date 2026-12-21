@@ -57,7 +57,7 @@ export class ToastClient {
         res = await this.fetchFn(url, { ...init, signal: AbortSignal.timeout(Math.min(TIMEOUT_MS, this.left())) });
       } catch {
         if (this.left() < MIN_LEFT_MS) throw new ToastTimeUp();
-        throw new ToastApiError("Couldn't reach Toast. Check the internet connection and the API hostname under Connection.");
+        throw new ToastApiError("Couldn't reach the POS. Check the internet connection and the API hostname under Connection.");
       }
       if (res.status !== 429 || attempt >= 4) return res;
       const header = Number(res.headers.get("retry-after"));
@@ -80,12 +80,12 @@ export class ToastClient {
       }),
     });
     if (res.status === 401 || res.status === 403) {
-      throw new ToastApiError("Toast refused the credentials. Check the client ID and secret under Connection.");
+      throw new ToastApiError("The POS refused the credentials. Check the client ID and secret under Connection.");
     }
-    if (!res.ok) throw new ToastApiError(`Toast's sign-in failed (error ${res.status}). Try again later.`);
+    if (!res.ok) throw new ToastApiError(`The POS sign-in failed (error ${res.status}). Try again later.`);
     const body = (await res.json().catch(() => null)) as { token?: { accessToken?: string; expiresIn?: number } } | null;
     const value = body?.token?.accessToken;
-    if (!value) throw new ToastApiError("Toast's sign-in answer had no token.");
+    if (!value) throw new ToastApiError("The POS sign-in answer had no token.");
     const seconds = Number(body?.token?.expiresIn) || 3600;
     this.token = { value, expiresAt: Date.now() + Math.max(seconds - 60, 30) * 1000 };
     return value;
@@ -103,11 +103,11 @@ export class ToastClient {
     });
     if (res.status === 401 || res.status === 403) {
       throw new ToastApiError(
-        "Toast refused the request. Check that the credentials include this shop and the orders:read scope.",
+        "The POS refused the request. Check that the credentials include this location and can read orders.",
       );
     }
-    if (res.status === 429) throw new ToastApiError("Toast says too many requests. Try again in a few minutes.");
-    if (!res.ok) throw new ToastApiError(`Toast answered with error ${res.status}. Try again later.`);
+    if (res.status === 429) throw new ToastApiError("The POS says too many requests. Try again in a few minutes.");
+    if (!res.ok) throw new ToastApiError(`The POS answered with error ${res.status}. Try again later.`);
     return (await res.json()) as T;
   }
 
@@ -126,7 +126,7 @@ export class ToastClient {
         pageSize: String(PAGE_SIZE),
         page: String(page),
       });
-      if (!Array.isArray(batch)) throw new ToastApiError("Toast's orders answer wasn't a list.");
+      if (!Array.isArray(batch)) throw new ToastApiError("The POS orders answer wasn't a list.");
       all.push(...batch);
       if (batch.length < PAGE_SIZE) return all;
       await this.sleep(250); // Toast allows five ordersBulk requests a second per shop
@@ -139,7 +139,7 @@ export class ToastClient {
     const guids = await this.get<string[]>("/orders/v2/payments", restaurantGuid, {
       refundBusinessDate: businessDateParam(date),
     });
-    if (!Array.isArray(guids)) throw new ToastApiError("Toast's refunds answer wasn't a list.");
+    if (!Array.isArray(guids)) throw new ToastApiError("The POS refunds answer wasn't a list.");
     const out: ToastPayment[] = [];
     for (const guid of guids) {
       if (typeof guid !== "string" || !/^[0-9a-f-]{36}$/i.test(guid)) continue;

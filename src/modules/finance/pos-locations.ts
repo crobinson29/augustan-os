@@ -39,7 +39,7 @@ export function planLocations(rows: LocationRow[], existing: ExistingLocation[])
     if (name.length > 80) return { error: `${label}: the name is too long (80 characters at most).` };
     const posId = readToastGuid(typedId);
     if (posId === "invalid") {
-      return { error: `${label}: a Toast location ID looks like 3f2504e0-4f89-11d3-9a0c-0305e82c3301.` };
+      return { error: `${label}: a POS location ID looks like 3f2504e0-4f89-11d3-9a0c-0305e82c3301.` };
     }
     if (seenNames.has(key(name))) return { error: `${name} is listed twice.` };
     seenNames.add(key(name));

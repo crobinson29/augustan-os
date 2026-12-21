@@ -80,10 +80,10 @@ export async function toastConnectionInfo(organizationId: string): Promise<Toast
 /** The organization's Toast settings, or why they can't be used. */
 export async function toastSettingsFor(organizationId: string): Promise<ToastSettings | { problem: string }> {
   const row = await db.toastConnection.findUnique({ where: { organizationId } });
-  if (!row) return { problem: "Not connected yet: type the Toast API details under 1. Connection." };
+  if (!row) return { problem: "Not connected yet: type the POS API details under 1. Connection." };
   const credentials = openToastCredentials(organizationId, row.credentials);
   if (!credentials) {
-    return { problem: "The saved Toast credentials can't be read (the app's secret was changed): type the client ID and secret again." };
+    return { problem: "The saved POS credentials can't be read (the app's secret was changed): type the client ID and secret again." };
   }
   return { host: row.apiHost, timeZone: row.timeZone, ...credentials };
 }
@@ -116,7 +116,7 @@ export async function saveToastConnection(input: {
       organizationId,
       actorId,
       action: row ? "update" : "create",
-      objectType: "ToastConnection",
+      objectType: "PosConnection",
       objectId: saved.id,
       before: row ? { apiHost: row.apiHost, timeZone: row.timeZone, clientIdEnding: row.clientIdHint } : undefined,
       after: {
@@ -141,7 +141,7 @@ export async function removeToastConnection(organizationId: string, actorId: str
       organizationId,
       actorId,
       action: "delete",
-      objectType: "ToastConnection",
+      objectType: "PosConnection",
       objectId: row.id,
       before: { apiHost: row.apiHost, timeZone: row.timeZone, clientIdEnding: row.clientIdHint },
     });
@@ -200,10 +200,10 @@ export async function syncToast(input: {
     },
   });
   if (!entity) return { days: [], error: "Company not found." };
-  if (entity.locations.length === 0) return { days: [], error: "No shop is linked to Toast yet: add each shop's Toast restaurant ID." };
+  if (entity.locations.length === 0) return { days: [], error: "No location is linked yet: add each location's POS location ID under 2. Locations." };
   const needed = [posAccounts.card, posAccounts.cash, posAccounts.giftCards, posAccounts.sales, posAccounts.tax, posAccounts.tips];
   const missing = needed.filter((c) => !entity.accounts.some((a) => a.code === c));
-  if (missing.length > 0) return { days: [], error: `The Toast link needs accounts ${needed.join(", ")}. Missing: ${missing.join(", ")}.` };
+  if (missing.length > 0) return { days: [], error: `The POS connection needs accounts ${needed.join(", ")}. Missing: ${missing.join(", ")}.` };
 
   const yesterday = addDays(todayIn(settings.timeZone), -1);
   const to = input.to && input.to < yesterday ? input.to : yesterday;
@@ -255,7 +255,7 @@ export async function syncToast(input: {
             organizationId: input.organizationId,
             entityId: entity.id,
             date: parseEntryDate(date)!,
-            memo: `Toast sales (from Toast), ${shop.name} (${total.orders} orders)`,
+            memo: `POS sales (automatic), ${shop.name} (${total.orders} orders)`,
             kind: "MONEY_IN",
             source: "POS_IMPORT",
             lines: posDayLines(day).map((l) => ({

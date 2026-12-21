@@ -12,7 +12,7 @@ export default function ImportPage({ searchParams }: PageProps<"/transactions/im
     <>
       <PageHeader
         title="Import"
-        description="Bring in bank statements and sales from your POS (Toast, Square, Clover…) instead of typing them. Importing the same file twice never records anything twice."
+        description="Bring in bank statements and sales from your POS instead of typing them. Importing the same file twice never records anything twice."
       />
       <Suspense fallback={<p className="mt-6 text-sm text-zinc-500">Loading…</p>}>
         <ImportView searchParams={searchParams} />
@@ -31,9 +31,13 @@ async function ImportView({ searchParams }: { searchParams: PageProps<"/transact
   const asked = one(params.type);
   // The Toast link moved to Settings → POS Connection; old links go there.
   if (asked === "toast-api") redirect(`/settings/pos${params.entity ? `?entity=${encodeURIComponent(one(params.entity))}` : ""}`);
-  // "toast" was the old name of the POS daily tab; old links still open it.
+  // Old tab names ("toast", "toast-month") move to the new addresses.
+  if (asked === "toast" || asked === "toast-month") {
+    const q = new URLSearchParams({ ...(params.entity ? { entity: one(params.entity) } : {}), type: asked === "toast" ? "pos" : "pos-summary" });
+    redirect(`/transactions/import?${q}`);
+  }
   const type =
-    asked === "pos" || asked === "toast" ? "pos" : asked === "toast-month" ? asked : "bank";
+    asked === "pos" || asked === "toast" ? "pos" : asked === "pos-summary" || asked === "toast-month" ? "pos-summary" : "bank";
 
   const entities = await db.entity.findMany({
     where: { organizationId: organization.id, archivedAt: null },
@@ -90,7 +94,7 @@ async function ImportView({ searchParams }: { searchParams: PageProps<"/transact
       <nav aria-label="Kind of file" className="flex gap-2">
         {tab("bank", "Bank Statements")}
         {tab("pos", "POS Daily Summary")}
-        {tab("toast-month", "POS Weekly / Monthly Summary")}
+        {tab("pos-summary", "POS Weekly / Monthly Summary")}
       </nav>
       <section className="rounded-lg border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-950">
         {type === "bank" ? (
@@ -103,8 +107,8 @@ async function ImportView({ searchParams }: { searchParams: PageProps<"/transact
       </section>
       <p className="text-xs text-zinc-500">
         Sample files to try, in <code>docs/samples/</code> in the project folder: <code>bank-statement-sample.csv</code>{" "}
-        or <code>.qfx</code>, <code>toast-daily-sales-sample.csv</code>, <code>square-transactions-sample.csv</code> and{" "}
-        <code>toast-monthly-summary-sample.xlsx</code>.
+        or <code>.qfx</code>, <code>pos-daily-sales-sample.csv</code>, <code>square-transactions-sample.csv</code> and{" "}
+        <code>pos-sales-summary-sample.xlsx</code>.
       </p>
     </div>
   );

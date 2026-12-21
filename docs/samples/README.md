@@ -2,7 +2,7 @@
 
 Made-up files for trying the import page (Transactions → Import) with the demo company.
 
-- `toast-daily-sales-sample.csv` (tab **POS Daily Summary**): Dec 1–7, 2026 for the four demo shops. One row per shop per
+- `pos-daily-sales-sample.csv` (tab **POS Daily Summary**): Dec 1–7, 2026 for the four demo shops. One row per shop per
   day; every row adds up (card + cash + gift cards = net sales + tax + tips).
 - `bank-statement-sample.csv`: Dec 1–10, 2026 for the operating bank account: Toast card
   payouts, rent, supplies, payroll, utilities, a cash deposit and fees. The last line
@@ -17,7 +17,7 @@ Made-up files for trying the import page (Transactions → Import) with the demo
 The POS Daily Summary tab guesses each column by its name and shows the guesses under
 **Columns**, so a file from another POS (Clover, or anything with a date, net sales, tax and
 payments) can be read by choosing its columns there.
-- `toast-monthly-summary-sample.xlsx`: a made-up Toast "Sales Summary" for the demo's Riverside
+- `pos-sales-summary-sample.xlsx`: a made-up Toast "Sales Summary" for the demo's Riverside
   shop, December 2026, laid out like a real Toast export (sheets "All data", "Revenue summary",
   "Net sales summary", "Payments summary", "Unpaid orders summary"…), for the **POS Monthly
   summary** tab. It includes discounts, gift cards sold and used, a Scan to Pay payment and

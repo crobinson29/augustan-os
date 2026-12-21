@@ -59,7 +59,7 @@ async function PosConnection({ searchParams }: { searchParams: PageProps<"/setti
   return (
     <div className="mt-4 flex flex-col gap-4">
       <p className="text-sm text-zinc-600">
-        Connect your POS so each shop&apos;s daily sales come in by themselves. Toast for now; files from any POS can
+        Connect your POS so each shop&apos;s daily sales come in by themselves. Files from any POS can
         still be imported on{" "}
         <Link href="/transactions/import?type=pos" className="underline">
           Transactions → Import

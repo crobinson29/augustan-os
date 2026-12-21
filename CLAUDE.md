@@ -387,7 +387,7 @@ PDFs come from our own small writer ([src/lib/pdf.ts](src/lib/pdf.ts)), no packa
     (sign-in, paging, 429 retry; fake fetch in tests), [toast-sync.ts](src/modules/finance/toast-sync.ts) (records
     each shop-day like a POS file, ref `pos:<shop>:<date>`; without dates looks back 14 days; at most 31 days).
     Duplicate check shared with the file imports in [sales-coverage.ts](src/modules/finance/sales-coverage.ts).
-    Nightly: `/api/cron/toast` (vercel.json cron 11:00 UTC, `Authorization: Bearer CRON_SECRET`, acts as the org's
+    Nightly: `/api/cron/pos-sales` (was /api/cron/toast) (vercel.json cron 11:00 UTC, `Authorization: Bearer CRON_SECRET`, acts as the org's
     owner; skipped by proxy.ts). Tests in `tests/toast-api.test.ts`. Checked end to end against a fake Toast on
     127.0.0.1 (http allowed only for localhost). **Next: Square live** (check Square's API
     costs first; needs an app the owner registers), **then payroll**.
@@ -498,6 +498,11 @@ PDFs come from our own small writer ([src/lib/pdf.ts](src/lib/pdf.ts)), no packa
     pensions, not payroll.) **Mississippi 2027: 3.75%** over $10,000 (HB 1 of 2025; 4% in 2026): dor.ms.gov
     refuses automated reads, so check Pub. 89-700. Tests in `tests/withholding-2027.test.ts` (the IRS page-6
     example: $31).
+
+## No brand or company names on screen (2026-12-21, user rule)
+
+- **"Toast" appears nowhere a user can see**: the connection is "your POS" (Settings → POS Connection), memos say "POS sales", the summary import is "POS Sales Summary", tab address `?type=pos-summary` (old `toast`/`toast-month` addresses redirect), sample files `pos-daily-sales-sample.csv` / `pos-sales-summary-sample.xlsx`, nightly job `/api/cron/pos-sales`, audit object `PosConnection`. Internal names (files `toast-*.ts`, `toastGuid`, refs `toast-month:`) stay: they are never shown. Migration `no_assumed_company_details` rewrote two template account descriptions.
+- **Nothing about one company is assumed**: no default time zone for the POS connection (must be chosen); no default payroll state (`payroll_settings.work_state` has no default; adding staff and starting a pay run first ask for Payroll → Settings, `PAYROLL_SETTINGS_FIRST`). Checked 2026-12-21: none of the pilot's shop names (from their report file names) appears in any tracked file.
 
 ## Sign-in security (before the first real user, 2026-12-20)
 

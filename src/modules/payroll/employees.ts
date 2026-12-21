@@ -417,7 +417,14 @@ export type PayrollSettingsValues = {
   employerAddress: string | null;
 };
 
-/** The settings a company has before anyone saves its own. */
+/**
+ * Placeholders until a company saves its own settings (`saved: false`): nothing is calculated
+ * with them, since adding staff and starting a pay run first ask for the state (see
+ * PAYROLL_SETTINGS_FIRST). The state here is only a stand-in, never assumed.
+ */
+export const PAYROLL_SETTINGS_FIRST =
+  "First choose the state the shops are in and the pay schedule on Payroll → Settings.";
+
 export const defaultPayrollSettings = (state: StateCode = "MS"): PayrollSettingsValues => ({
   workState: state,
   payFrequency: "BIWEEKLY",
