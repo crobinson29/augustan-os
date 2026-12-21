@@ -1,5 +1,6 @@
 import { recordAudit } from "@/lib/audit";
 import { db } from "@/lib/db";
+import { employeeSsns } from "@/lib/sensitive-data";
 import { requireMember } from "@/lib/session";
 import { loadTaxYear, taxFigures } from "@/modules/payroll/tax-export-data";
 import { depositsCsv, form940Csv, form941Csv, stateCsv, TAX_FILES, w2Csv, type TaxFile } from "@/modules/payroll/tax-files";
@@ -22,6 +23,8 @@ export async function GET(request: Request) {
   }
   const data = await loadTaxYear(entity.id, year);
   const f = taxFigures(data, quarter);
+  // Only the W-2 file holds Social Security numbers.
+  const ssns = name === "w2" ? await employeeSsns(organization.id, f.w2.map((w) => w.employeeId)) : null;
   const csv =
     name === "deposits"
       ? depositsCsv(year, quarter, f.deposits, data.employer)
@@ -31,7 +34,7 @@ export async function GET(request: Request) {
           ? form940Csv(f.f940, data.employer)
           : name === "state"
             ? stateCsv(year, quarter, f.states, data.people, data.employer)
-            : w2Csv(year, f.w2, data.people, data.employer);
+            : w2Csv(year, f.w2, data.people, data.employer, ssns ?? new Map());
   const fileName = name === "940" || name === "w2" ? `${name === "w2" ? "W-2" : "Form 940"} ${year}` : `${name === "941" ? "Form 941" : name === "state" ? "State payroll taxes" : "Federal deposits"} Q${quarter} ${year}`;
   await recordAudit(db, {
       organizationId: organization.id,
@@ -39,7 +42,7 @@ export async function GET(request: Request) {
       action: "export",
       objectType: "PayrollTaxes",
       objectId: entity.id,
-      after: { file: name, year, quarter },
+      after: { file: name, year, quarter, ...(ssns ? { socialSecurityNumbers: ssns.size } : {}) },
   });
   return new Response(`\uFEFF${csv}`, {
     headers: {

@@ -6,6 +6,7 @@ import { PageHeader } from "@/components/page-header";
 import { formatMoney, money } from "@/lib/money";
 import { requireMember } from "@/lib/session";
 import { vendorPayments } from "@/modules/operations/vendor-data";
+import { maskedTaxId } from "@/lib/tax-ids";
 import { necThreshold, vendor1099s } from "@/modules/operations/vendors";
 
 const card = "rounded-[10px] border border-line bg-panel p-5";
@@ -32,6 +33,7 @@ async function List({ searchParams }: { searchParams: PageProps<"/customers/1099
   const fmt = (n: bigint) => formatMoney(money(n, organization.baseCurrency));
   const needed = rows.filter((r) => r.needs1099);
   const missingW9 = needed.filter((r) => !r.w9OnFile);
+  const missingTaxId = needed.filter((r) => !r.taxIdLast4);
   const years = [thisYear - 2, thisYear - 1, thisYear];
 
   return (
@@ -49,6 +51,7 @@ async function List({ searchParams }: { searchParams: PageProps<"/customers/1099
         <p className="text-sm">
           <strong>{needed.length}</strong> vendor{needed.length === 1 ? "" : "s"} need a 1099-NEC for {year} (marked 1099 and paid {fmt(threshold.amount)} or more by cash, check or bank transfer).
           {missingW9.length > 0 ? <span className="text-warn"> {missingW9.length} without a W-9 on file: ask for one before January.</span> : null}
+          {missingTaxId.length > 0 ? <span className="text-warn"> {missingTaxId.length} without a tax ID: an admin can add it from the W-9 on the vendor&apos;s Details.</span> : null}
         </p>
         <p className="mt-1 text-xs text-muted">
           Forms are due to vendors and the IRS by January 31. Payments by credit card are left out: the card company reports them.
@@ -63,6 +66,7 @@ async function List({ searchParams }: { searchParams: PageProps<"/customers/1099
               <th className="py-1.5 font-medium">Vendor</th>
               <th className="py-1.5 font-medium">1099</th>
               <th className="py-1.5 font-medium">W-9</th>
+              <th className="py-1.5 font-medium">Tax ID</th>
               <th className="py-1.5 text-right font-medium">Paid</th>
               <th className="py-1.5 text-right font-medium">By card</th>
               <th className="py-1.5 text-right font-medium">Reportable</th>
@@ -75,6 +79,9 @@ async function List({ searchParams }: { searchParams: PageProps<"/customers/1099
                 <td className="py-1.5"><Link href={`/customers/${r.contactId}`} className="text-accent hover:underline">{r.name}</Link></td>
                 <td className="py-1.5 text-xs">{r.is1099 ? "Yes" : <span className="text-muted">No</span>}</td>
                 <td className="py-1.5 text-xs">{r.w9OnFile ? "On file" : r.is1099 ? <span className="text-warn">Missing</span> : <span className="text-muted">–</span>}</td>
+                <td className="py-1.5 text-xs tabular-nums">
+                  {r.taxIdKind && r.taxIdLast4 ? maskedTaxId(r.taxIdKind, r.taxIdLast4) : r.needs1099 ? <span className="text-warn">Missing</span> : <span className="text-muted">–</span>}
+                </td>
                 <td className="py-1.5 text-right tabular-nums">{fmt(r.paid)}</td>
                 <td className="py-1.5 text-right tabular-nums text-muted">{fmt(r.byCard)}</td>
                 <td className="py-1.5 text-right tabular-nums">{fmt(r.reportable)}</td>
@@ -82,7 +89,7 @@ async function List({ searchParams }: { searchParams: PageProps<"/customers/1099
               </tr>
             ))}
             {rows.length === 0 ? (
-              <tr><td colSpan={7} className="py-6 text-center text-muted">No bill payments recorded in {year}.</td></tr>
+              <tr><td colSpan={8} className="py-6 text-center text-muted">No bill payments recorded in {year}.</td></tr>
             ) : null}
           </tbody>
         </table>

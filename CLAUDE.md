@@ -118,7 +118,7 @@ Shared test code lives in `tests/support/`.)
 
 ## Status: what's built and what's missing
 
-_Checked 2026-12-21: 785 tests passing, plus 96 organization-isolation tests (`npm run test:isolation`)._
+_Checked 2026-12-21: 812 tests passing, plus 100 organization-isolation tests (`npm run test:isolation`)._
 
 ### 1. Dashboard: mostly built
 
@@ -429,7 +429,7 @@ PDFs come from our own small writer ([src/lib/pdf.ts](src/lib/pdf.ts)), no packa
     Employees point at shops, so deleting a company must delete its employees first (the demo reset does).
     **Room to become the payroll service later** (asked for by the user): calculation stays separate from
     paying and filing; pay history is kept by date; employer IDs and employee home addresses are stored.
-    Still missing for that: SSNs (need encryption at rest first), bank details for direct deposit, and
+    Still missing for that (SSNs are stored now, encrypted): bank details for direct deposit, and
     pay run states beyond approved (paid, filed). Doing it for real also means ACH origination through a
     bank, IRS/state e-filing enrollment, and state money-transmitter rules: cost and legal decisions for the user.
     **Step 3 done**: tables `pay_runs` (status DRAFT / APPROVED / VOID; keeps the frequency, state,
@@ -486,7 +486,7 @@ PDFs come from our own small writer ([src/lib/pdf.ts](src/lib/pdf.ts)), no packa
     (MONTHLY default / SEMIWEEKLY; migration `deposit_schedule`). Five CSV downloads
     ([tax-files.ts](src/modules/payroll/tax-files.ts), route `/payroll/taxes/export?entity=&year=&quarter=&file=deposits|941|940|state|w2`,
     admins and owners, each download audited as action "export"); `toCsv` in src/lib/csv.ts quotes
-    cells and defuses formulas. Not done: SSNs (W-2 file says to add them), lines 8/11 and 13+ (sick
+    cells and defuses formulas. Not done: lines 8/11 and 13+ (sick
     pay, credits, deposits made), FUTA credit reduction, local taxes, allocated tips (box 8), state
     return forms (only totals). The demo has pay runs only in December, so Q1–Q3 2026 are empty.
     **Payroll's 6 steps are done.** **2027 rates added** (tax-rates.ts): IRS 15-T 2027 tables, Social
@@ -681,7 +681,7 @@ Bills (`/bills`) gained, with pure rules in [bills.ts](src/modules/operations/bi
   payments (accounts 2100–2199, `isCardAccount`) are left out (1099-K). Needs a 1099-NEC when marked 1099 and reportable ≥
   `necThreshold(year)`: $600 for 2025, **$2,000 from 2026** (OBBBA; inflation-adjusted from 2027: add the figure to
   `NEC_THRESHOLDS` when the IRS publishes it). CSV at `/customers/1099/export?year=` (audited "export").
-- Not done: OCR of bills, e-filing 1099s (needs TINs, so encryption first), email reminders for expiring documents.
+- Not done: OCR of bills, e-filing 1099s (tax IDs are stored now; e-filing needs IRS IRIS enrollment), email reminders for expiring documents.
 
 ## Module 9: Ask Augustan across the business (2026-12-21)
 
@@ -774,6 +774,25 @@ one of every record kind). `website.test.ts` signs in as Alpha on the built app 
 downloads are 404 (Alpha's own are 200), and no page, report or export shows Bravo's names, amounts or IDs, even with Bravo's
 company in the address. `in-process.test.ts` runs every Ask Augustan tool and the chat as Alpha, and 27 server actions with
 Bravo's IDs; Bravo's rows are compared before and after. Never point it at production.
+
+## Social Security numbers and tax IDs (2026-12-21)
+
+Employees' SSNs (or ITINs) and vendors' tax IDs (SSN or EIN, from their W-9) are stored **encrypted** in their own table
+`sensitive_ids` (one row per employee or contact; a CHECK makes it exactly one; migration `sensitive_ids`), so no ordinary
+query, page, audit record, chat tool or browser form can carry them. Employee.ssnLast4 and Contact.taxIdKind / taxIdLast4
+are what screens show (`maskedTaxId`: •••-••-6789, ••-•••6789; pay stubs print XXX-XX-6789).
+- Checking ([tax-ids.ts](src/lib/tax-ids.ts), tests in `tests/tax-ids.test.ts`): `readSsn` (no area 000/666/9xx except ITIN
+  groups, no group 00 or serial 0000), `readEin` (no unused prefixes), `readTaxIdChange` (blank keeps, Remove deletes).
+- Encryption ([sensitive.ts](src/lib/sensitive.ts), pure; data in sensitive-data.ts, the only code that reads the table):
+  AES-256-GCM via secret-box.ts, bound to organization + record kind + id. Key from **`DATA_ENCRYPTION_KEY`** when set,
+  else BETTER_AUTH_SECRET; each value starts with which one sealed it (`d:` / `a:`), so adding the key later keeps old values
+  readable. Losing the key loses the numbers (they are then shown as missing in the W-2 / 1099 files).
+- Entry: the employee page (admins and owners: payroll) and the vendor page (**admins and owners** only; members see the
+  last 4). Never sent back to a form after a refusal. Audits say `ssn` / `taxId`: "set", "changed" or "removed".
+- In full only in two downloads: the **W-2 file** (column "Social Security number"; says how many are missing) and the
+  **1099 file** ("Tax ID", admins and owners; others get "Admins and owners only"). Their audit records count the numbers.
+- W-9 *uploads* are still refused: document files aren't encrypted.
+- The isolation tests seed both organizations with numbers (test key `TEST_DATA_KEY`) and prove neither can read the other's.
 
 ## Sign-in security (before the first real user, 2026-12-20)
 

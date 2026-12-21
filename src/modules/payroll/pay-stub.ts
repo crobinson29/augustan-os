@@ -100,7 +100,8 @@ export type PayStubData = {
   employerAddress: string | null;
   federalEin: string | null;
   shop: string;
-  employee: { name: string; jobTitle: string; addressLines: string[] };
+  /** ssnLast4: printed as XXX-XX-1234 (stubs never carry the full number). */
+  employee: { name: string; jobTitle: string; addressLines: string[]; ssnLast4?: string | null };
   periodStart: string;
   periodEnd: string;
   payDate: string;
@@ -144,7 +145,11 @@ function drawStub(pdf: PdfDocument, s: PayStubData) {
   pdf.text(LEFT, y, "EMPLOYEE", { size: 8, font: "bold", gray: 0.45 });
   pdf.text(LEFT, y + 15, fitText(s.employee.name, 260, 12, "bold"), { size: 12, font: "bold" });
   let ey = y + 29;
-  for (const line of [...s.employee.addressLines, [s.employee.jobTitle, s.shop].filter(Boolean).join(" · ")].filter(Boolean)) {
+  for (const line of [
+    ...s.employee.addressLines,
+    [s.employee.jobTitle, s.shop].filter(Boolean).join(" · "),
+    s.employee.ssnLast4 ? `SSN XXX-XX-${s.employee.ssnLast4}` : "",
+  ].filter(Boolean)) {
     pdf.text(LEFT, ey, fitText(line, 260, 9), { size: 9, gray: 0.25 });
     ey += 12;
   }

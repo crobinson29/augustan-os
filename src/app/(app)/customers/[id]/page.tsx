@@ -139,6 +139,7 @@ async function ContactView({ params, searchParams }: { params: PageProps<"/custo
                   w9OnFile: contact.w9OnFile,
                 }}
                 accounts={await billAccounts(organization.id)}
+                taxId={{ kind: contact.taxIdKind, last4: contact.taxIdLast4, canChange: contact.isVendor && hasRole(role, "ADMIN") }}
               />
               <form action={setContactArchived} className="mt-4 border-t border-zinc-200 pt-3 dark:border-zinc-800">
                 <input type="hidden" name="id" value={contact.id} />

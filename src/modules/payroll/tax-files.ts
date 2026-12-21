@@ -3,6 +3,7 @@
  * Amounts are plain dollars ("1234.56") so a spreadsheet adds them up.
  */
 import { toCsv } from "@/lib/csv";
+import { formatTaxId } from "@/lib/tax-ids";
 import {
   dollars,
   w3,
@@ -113,16 +114,29 @@ export function stateCsv(year: number, quarter: number, states: readonly StateQu
   return toCsv(rows);
 }
 
-export function w2Csv(year: number, forms: readonly W2[], people: Map<string, TaxPerson>, employer: Employer): string {
+/** `ssns`: employee id → 9 digits, from the encrypted store (only this file shows them in full). */
+export function w2Csv(
+  year: number,
+  forms: readonly W2[],
+  people: Map<string, TaxPerson>,
+  employer: Employer,
+  ssns: ReadonlyMap<string, string> = new Map(),
+): string {
   const sorted = [...forms].sort((a, b) => nameOf(people.get(a.employeeId)).localeCompare(nameOf(people.get(b.employeeId))));
   const t = w3(forms);
+  const missing = forms.filter((f) => !ssns.has(f.employeeId)).length;
   return toCsv([
     ...header(`W-2 data, ${year}`, employer),
     ["Employer address", (employer.address ?? "Not set").replace(/\n/g, ", ")],
-    ["Social Security numbers aren't stored in Augustan: add them before filing."],
+    [
+      missing === 0
+        ? "This file holds Social Security numbers: keep it private and delete it after filing."
+        : `${missing} of ${forms.length} employees have no Social Security number in Augustan: add them on their employee pages before filing.`,
+    ],
     [],
     [
       "Employee",
+      "Social Security number",
       "Address",
       "Box 1 Wages, tips, other",
       "Box 2 Federal tax",
@@ -142,11 +156,11 @@ export function w2Csv(year: number, forms: readonly W2[], people: Map<string, Ta
       const address = p ? [p.addressLine1, p.addressLine2, [p.city, p.homeState, p.postalCode].filter(Boolean).join(" ")].filter(Boolean).join(", ") : "";
       return f.states.map((s, i) =>
         i === 0
-          ? [nameOf(p), address, dollars(f.box1), dollars(f.box2), dollars(f.box3), dollars(f.box4), dollars(f.box5), dollars(f.box6), dollars(f.box7), dollars(f.box12A), dollars(f.box12B), s.state, dollars(s.wages), dollars(s.tax)]
-          : ["", "", "", "", "", "", "", "", "", "", "", s.state, dollars(s.wages), dollars(s.tax)],
+          ? [nameOf(p), ssns.has(f.employeeId) ? formatTaxId("SSN", ssns.get(f.employeeId)!) : "Missing", address, dollars(f.box1), dollars(f.box2), dollars(f.box3), dollars(f.box4), dollars(f.box5), dollars(f.box6), dollars(f.box7), dollars(f.box12A), dollars(f.box12B), s.state, dollars(s.wages), dollars(s.tax)]
+          : ["", "", "", "", "", "", "", "", "", "", "", "", s.state, dollars(s.wages), dollars(s.tax)],
       );
     }),
     [],
-    [`W-3 totals (${t.count} forms)`, "", dollars(t.box1), dollars(t.box2), dollars(t.box3), dollars(t.box4), dollars(t.box5), dollars(t.box6), dollars(t.box7), dollars(t.box12A), dollars(t.box12B), "", dollars(t.stateWages), dollars(t.stateTax)],
+    [`W-3 totals (${t.count} forms)`, "", "", dollars(t.box1), dollars(t.box2), dollars(t.box3), dollars(t.box4), dollars(t.box5), dollars(t.box6), dollars(t.box7), dollars(t.box12A), dollars(t.box12B), "", dollars(t.stateWages), dollars(t.stateTax)],
   ]);
 }

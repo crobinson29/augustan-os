@@ -132,6 +132,7 @@ async function EmployeeView({ params }: { params: PageProps<"/payroll/employees/
             <h2 className="mb-4 text-sm font-semibold text-ink">Details</h2>
             <EmployeeForm
               id={e.id}
+              ssnLast4={e.ssnLast4}
               entityId={e.entityId}
               shops={shops.map((s) => ({ value: s.id, label: s.name }))}
               states={stateOptions(rules.rates).map((s) => ({ value: s.code, label: s.name }))}

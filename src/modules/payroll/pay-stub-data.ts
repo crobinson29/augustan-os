@@ -72,6 +72,7 @@ export async function loadPayStubs(organizationId: string, runId: string, lineId
         name: `${e.firstName} ${e.lastName}`,
         jobTitle: e.jobTitle,
         addressLines: [e.addressLine1, e.addressLine2, cityLine].filter(Boolean),
+        ssnLast4: e.ssnLast4,
       },
       periodStart: dayText(run.periodStart),
       periodEnd: dayText(run.periodEnd),

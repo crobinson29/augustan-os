@@ -1,5 +1,6 @@
 // Vendor management (Module 8): spend and the yearly 1099 list. Pure (no database),
 // tested in tests/documents.test.ts.
+import { formatTaxId, type TaxIdKind } from "@/lib/tax-ids";
 
 /**
  * Form 1099-NEC / 1099-MISC (services) threshold per payment year, in cents. $600 through
@@ -21,6 +22,9 @@ export type VendorPayment = {
   name: string;
   is1099: boolean;
   w9OnFile: boolean;
+  /** The saved tax ID's kind and last 4 digits (the number itself is only in the encrypted store). */
+  taxIdKind?: TaxIdKind | null;
+  taxIdLast4?: string | null;
   /** Payment date, YYYY-MM-DD. */
   date: string;
   amount: bigint;
@@ -33,6 +37,9 @@ export type Vendor1099 = {
   name: string;
   is1099: boolean;
   w9OnFile: boolean;
+  /** The saved tax ID's kind and last 4 digits (the number itself is only in the encrypted store). */
+  taxIdKind?: TaxIdKind | null;
+  taxIdLast4?: string | null;
   /** Everything paid in the year. */
   paid: bigint;
   /** Of which by card (left out). */
@@ -52,7 +59,7 @@ export function vendor1099s(payments: readonly VendorPayment[], year: number): V
   const by = new Map<string, Vendor1099>();
   for (const p of payments) {
     if (Number(p.date.slice(0, 4)) !== year) continue;
-    const v = by.get(p.contactId) ?? { contactId: p.contactId, name: p.name, is1099: p.is1099, w9OnFile: p.w9OnFile, paid: 0n, byCard: 0n, reportable: 0n, needs1099: false };
+    const v = by.get(p.contactId) ?? { contactId: p.contactId, name: p.name, is1099: p.is1099, w9OnFile: p.w9OnFile, taxIdKind: p.taxIdKind ?? null, taxIdLast4: p.taxIdLast4 ?? null, paid: 0n, byCard: 0n, reportable: 0n, needs1099: false };
     v.paid += p.amount;
     if (p.byCard) v.byCard += p.amount;
     else v.reportable += p.amount;
@@ -62,11 +69,25 @@ export function vendor1099s(payments: readonly VendorPayment[], year: number): V
   return rows.sort((a, b) => Number(b.is1099) - Number(a.is1099) || (b.reportable > a.reportable ? 1 : b.reportable < a.reportable ? -1 : 0) || a.name.localeCompare(b.name));
 }
 
-/** CSV rows for the vendors that need a 1099 (amounts as decimal text from `fmt`). */
-export function vendor1099Csv(rows: readonly Vendor1099[], year: number, fmt: (cents: bigint) => string): string[][] {
+/**
+ * CSV rows for the vendors that need a 1099 (amounts as decimal text from `fmt`).
+ * `taxIds`: contact id → 9 digits from the encrypted store, for admins and owners; null for
+ * everyone else, whose file says so instead of showing any number.
+ */
+export function vendor1099Csv(
+  rows: readonly Vendor1099[],
+  year: number,
+  fmt: (cents: bigint) => string,
+  taxIds: ReadonlyMap<string, string> | null = null,
+): string[][] {
+  const taxIdText = (r: Vendor1099) => {
+    if (!taxIds) return "Admins and owners only";
+    const digits = taxIds.get(r.contactId);
+    return digits && r.taxIdKind ? `${r.taxIdKind} ${formatTaxId(r.taxIdKind, digits)}` : "Missing";
+  };
   return [
-    ["Vendor", "Year", "Nonemployee compensation (box 1)", "Paid by card (left out)", "W-9 on file"],
-    ...rows.filter((r) => r.needs1099).map((r) => [r.name, String(year), fmt(r.reportable), fmt(r.byCard), r.w9OnFile ? "Yes" : "No"]),
+    ["Vendor", "Year", "Nonemployee compensation (box 1)", "Paid by card (left out)", "W-9 on file", "Tax ID"],
+    ...rows.filter((r) => r.needs1099).map((r) => [r.name, String(year), fmt(r.reportable), fmt(r.byCard), r.w9OnFile ? "Yes" : "No", taxIdText(r)]),
   ];
 }
 

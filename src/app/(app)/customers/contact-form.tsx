@@ -3,6 +3,8 @@
 import { useActionState } from "react";
 import { FormError, inputClass } from "@/components/form";
 import type { ContactFormText } from "@/modules/operations/contacts";
+import type { TaxIdKind } from "@/lib/tax-ids";
+import { maskedTaxId } from "@/lib/tax-ids";
 import { createContact, updateContact, type ContactFormState } from "./actions";
 
 const empty: ContactFormText = {
@@ -22,7 +24,20 @@ const empty: ContactFormText = {
 export type AccountChoice = { code: string; name: string };
 
 /** Add a contact (no `id`) or edit one. */
-export function ContactForm({ id, initial, accounts = [] }: { id?: string; initial?: ContactFormText; accounts?: AccountChoice[] }) {
+/** The saved tax ID as screens may show it (last 4 only), and whether this person may change it. */
+export type TaxIdView = { kind: TaxIdKind | null; last4: string | null; canChange: boolean };
+
+export function ContactForm({
+  id,
+  initial,
+  accounts = [],
+  taxId = { kind: null, last4: null, canChange: false },
+}: {
+  id?: string;
+  initial?: ContactFormText;
+  accounts?: AccountChoice[];
+  taxId?: TaxIdView;
+}) {
   const [state, action, pending] = useActionState<ContactFormState, FormData>(id ? updateContact : createContact, {});
   const v = state.values ?? initial ?? empty;
   return (
@@ -80,8 +95,35 @@ export function ContactForm({ id, initial, accounts = [] }: { id?: string; initi
           <input type="checkbox" name="is1099" defaultChecked={v.is1099} /> Paid for services (a person, partnership or LLC, not a corporation): goes on the 1099 list
         </label>
         <label className="mt-1 flex items-center gap-2">
-          <input type="checkbox" name="w9OnFile" defaultChecked={v.w9OnFile} /> W-9 on file (keep the form itself outside Augustan: it has a tax ID)
+          <input type="checkbox" name="w9OnFile" defaultChecked={v.w9OnFile} /> W-9 on file (keep the form itself outside Augustan)
         </label>
+        {taxId.canChange ? (
+          <div className="mt-3 grid gap-3 sm:grid-cols-[10rem_1fr]">
+            <label>
+              <span className="font-medium">Tax ID type</span>
+              <select name="taxIdKind" defaultValue={taxId.kind ?? "EIN"} className={inputClass}>
+                <option value="EIN">EIN (business)</option>
+                <option value="SSN">SSN (a person)</option>
+              </select>
+            </label>
+            <label>
+              <span className="font-medium">
+                Tax ID from their W-9{taxId.kind && taxId.last4 ? `: saved ${maskedTaxId(taxId.kind, taxId.last4)}` : ""}
+              </span>
+              <input name="taxId" autoComplete="off" inputMode="numeric" spellCheck={false} className={inputClass} placeholder={taxId.last4 ? "Leave blank to keep it" : "12-3456789"} />
+              <span className="mt-1 block text-xs text-zinc-500">For the 1099 file. Saved encrypted; screens only show the last 4 digits.</span>
+            </label>
+            {taxId.last4 ? (
+              <label className="flex items-center gap-2 sm:col-span-2">
+                <input type="checkbox" name="taxIdRemove" /> Remove the saved tax ID
+              </label>
+            ) : null}
+          </div>
+        ) : taxId.kind && taxId.last4 ? (
+          <p className="mt-2 text-zinc-600 dark:text-zinc-400">
+            Tax ID: {maskedTaxId(taxId.kind, taxId.last4)} (only admins and owners can change it)
+          </p>
+        ) : null}
       </fieldset>
       <label className="text-sm sm:col-span-2">
         <span className="font-medium">Notes</span>

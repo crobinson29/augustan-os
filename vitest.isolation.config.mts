@@ -2,7 +2,7 @@
 // (*_isolation_test), two test organizations, and the built app on port 3999.
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitest/config";
-import { isolationDatabase } from "./tests/isolation/database";
+import { isolationDatabase, TEST_DATA_KEY } from "./tests/isolation/database";
 
 const { url } = isolationDatabase();
 
@@ -18,7 +18,7 @@ export default defineConfig({
     include: ["tests/isolation/**/*.test.ts"],
     globalSetup: ["tests/isolation/global-setup.ts"],
     // Every test process talks to the test database only.
-    env: { DATABASE_URL: url, ANTHROPIC_API_KEY: "" },
+    env: { DATABASE_URL: url, ANTHROPIC_API_KEY: "", DATA_ENCRYPTION_KEY: TEST_DATA_KEY },
     fileParallelism: false,
     testTimeout: 120_000,
     hookTimeout: 300_000,

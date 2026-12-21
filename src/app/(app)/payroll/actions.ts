@@ -5,6 +5,8 @@ import { redirect } from "next/navigation";
 import { recordAudit } from "@/lib/audit";
 import { db } from "@/lib/db";
 import { requireRole } from "@/lib/session";
+import { removeSensitive, saveSensitive } from "@/lib/sensitive-data";
+import { readTaxIdChange } from "@/lib/tax-ids";
 import {
   belowMinimum,
   readEmployee,
@@ -55,6 +57,9 @@ function employeeText(form: FormData): EmployeeFormText {
   };
 }
 
+/** The Social Security number box: blank keeps it, the Remove box deletes it. Never sent back to the form. */
+const ssnChange = (form: FormData) => readTaxIdChange("SSN", text(form, "ssn"), form.get("ssnRemove") === "on");
+
 async function shopsOf(organizationId: string, entityId: string) {
   const entity = await db.entity.findFirst({
     where: { id: entityId, organizationId },
@@ -75,11 +80,14 @@ export async function createEmployee(_prev: PayrollFormState, form: FormData): P
   const rules = await wageRulesFor(entityId);
   const result = readEmployee(typed, { isNew: true, rules, today: todayText(), shopIds });
   if ("error" in result) return { error: result.error, values: typed };
+  const ssn = ssnChange(form);
+  if ("error" in ssn) return { error: ssn.error, values: typed };
   const { hiredOn, ...v } = result.values;
   const id = await db.$transaction(async (tx) => {
     const employee = await tx.employee.create({
       data: {
         ...v,
+        ssnLast4: "digits" in ssn ? ssn.last4 : null,
         entityId,
         hiredOn: dayValue(hiredOn),
         payChanges: {
@@ -93,13 +101,14 @@ export async function createEmployee(_prev: PayrollFormState, form: FormData): P
         },
       },
     });
+    if ("digits" in ssn) await saveSensitive(tx, { organizationId: ctx.organization.id, employeeId: employee.id }, ssn.digits);
     await recordAudit(tx, {
       organizationId: ctx.organization.id,
       actorId: ctx.user.id,
       action: "create",
       objectType: "Employee",
       objectId: employee.id,
-      after: plain(result.values),
+      after: { ...plain(result.values), ssn: "digits" in ssn ? "set" : "not entered" },
     });
     return employee.id;
   });
@@ -124,9 +133,17 @@ export async function updateEmployee(_prev: PayrollFormState, form: FormData): P
   if (hiredOn !== found.now.hiredOn) {
     return { error: "The hire date is part of the pay history and can't be changed here.", values: typed };
   }
+  const ssn = ssnChange(form);
+  if ("error" in ssn) return { error: ssn.error, values: typed };
+  const owner = { organizationId: ctx.organization.id, employeeId: employee.id };
+  // What the audit log says about the number: never the number itself.
+  const ssnNote = "digits" in ssn ? (employee.ssnLast4 ? "changed" : "set") : "remove" in ssn && employee.ssnLast4 ? "removed" : undefined;
   const before = plain({ ...employee, payChanges: undefined, location: undefined });
   await db.$transaction(async (tx) => {
-    await tx.employee.update({ where: { id: employee.id }, data: { ...v, jobTitle } });
+    const ssnLast4 = "digits" in ssn ? ssn.last4 : "remove" in ssn ? null : employee.ssnLast4;
+    if ("digits" in ssn) await saveSensitive(tx, owner, ssn.digits);
+    if ("remove" in ssn) await removeSensitive(tx, owner);
+    await tx.employee.update({ where: { id: employee.id }, data: { ...v, jobTitle, ssnLast4 } });
     await recordAudit(tx, {
       organizationId: ctx.organization.id,
       actorId: ctx.user.id,
@@ -134,7 +151,7 @@ export async function updateEmployee(_prev: PayrollFormState, form: FormData): P
       objectType: "Employee",
       objectId: employee.id,
       before,
-      after: plain({ ...v, jobTitle }),
+      after: { ...plain({ ...v, jobTitle }), ...(ssnNote ? { ssn: ssnNote } : {}) },
     });
   });
   refresh();

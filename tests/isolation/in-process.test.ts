@@ -70,6 +70,7 @@ async function bravoRows(): Promise<string> {
       db.document.findMany({ where: org, orderBy: { id: "asc" } }),
       db.chatMessage.findMany({ where: org, orderBy: { id: "asc" } }),
       db.shopClosedDay.findMany({ where: { locationId: b.locationId }, orderBy: { id: "asc" } }),
+      db.sensitiveId.findMany({ where: org, orderBy: { id: "asc" } }),
     ]),
   );
 }
@@ -125,6 +126,36 @@ describe("Ask Augustan", () => {
   });
 });
 
+describe("Social Security numbers and tax IDs", () => {
+  test("are stored encrypted: the numbers appear nowhere in the table", async () => {
+    const rows = await db.sensitiveId.findMany();
+    expect(rows.length).toBe(4);
+    const text = JSON.stringify(rows);
+    for (const n of ["123451111", "123451112", "234564321", "234564322"]) expect(text).not.toContain(n);
+  });
+
+  test("Alpha can open its own, and never Bravo's", async () => {
+    const { employeeSsns, contactTaxIds } = await import("@/lib/sensitive-data");
+    expect([...(await employeeSsns(a.organizationId, [a.ids.employeeId, b.ids.employeeId]))]).toEqual([[a.ids.employeeId, "123451111"]]);
+    expect([...(await contactTaxIds(a.organizationId, [a.ids.contactId, b.ids.contactId]))]).toEqual([[a.ids.contactId, "123451112"]]);
+  });
+
+  test("a sealed value copied onto Alpha's record can't be opened there", async () => {
+    const { openSensitive, sealContext } = await import("@/lib/sensitive");
+    const bravo = await db.sensitiveId.findFirstOrThrow({ where: { employeeId: b.ids.employeeId } });
+    const env = { DATA_ENCRYPTION_KEY: process.env.DATA_ENCRYPTION_KEY };
+    expect(openSensitive(bravo.sealed, sealContext(b.organizationId, "employee", b.ids.employeeId), env)).toBe("234564321");
+    expect(openSensitive(bravo.sealed, sealContext(a.organizationId, "employee", a.ids.employeeId), env)).toBeNull();
+  });
+
+  test("Alpha's pages and actions never return the sealed text", async () => {
+    const { loadEmployee } = await import("@/modules/payroll/payroll-data");
+    const found = await loadEmployee(a.organizationId, a.ids.employeeId);
+    expect(found?.employee.ssnLast4).toBe("1111");
+    expect(JSON.stringify(found, (_k, v) => (typeof v === "bigint" ? String(v) : v))).not.toMatch(/"[da]:v1\./);
+  });
+});
+
 describe("server actions handed Bravo's IDs", () => {
   test("change nothing of Bravo's", async () => {
     const r = (p: string) => import(p);
@@ -147,6 +178,9 @@ describe("server actions handed Bravo's IDs", () => {
     const attempts: [string, (...args: never[]) => unknown, Record<string, string | string[]>][] = [
       ["archive contact", customers.setContactArchived, { id: B.contactId, archive: "yes" }],
       ["edit contact", customers.updateContact, { id: B.contactId, name: "Taken over", isVendor: "on" }],
+      ["set tax ID on Bravo's vendor", customers.updateContact, { id: B.contactId, name: "Bravo Vendor Co", isVendor: "on", taxIdKind: "EIN", taxId: "12-3456789" }],
+      ["remove tax ID of Bravo's vendor", customers.updateContact, { id: B.contactId, name: "Bravo Vendor Co", isVendor: "on", taxIdRemove: "on" }],
+      ["set SSN on Bravo's employee", payroll.updateEmployee, { id: B.employeeId, firstName: "X", lastName: "Y", ssn: "123-45-6789", hiredOn: "2026-01-05" }],
       ["reverse entry", transactions.reverseEntryAction, { entryId: B.saleEntryId }],
       [
         "record entry in Bravo's company",
@@ -198,6 +232,17 @@ describe("server actions handed Bravo's IDs", () => {
     await call(customers.setContactArchived, { id: a.ids.contactId, archive: "yes" });
     const contact = await db.contact.findUniqueOrThrow({ where: { id: a.ids.contactId } });
     expect(contact.archivedAt).not.toBeNull();
+
+    // A new tax ID on Alpha's own vendor: saved, encrypted, and the audit log only says "changed".
+    const saved = await call(customers.updateContact, { id: a.ids.contactId, name: "Alpha Vendor Co", isVendor: "on", isCustomer: "on", taxIdKind: "EIN", taxId: "12-3456789" });
+    expect(saved).toEqual({ saved: true });
+    expect((await db.contact.findUniqueOrThrow({ where: { id: a.ids.contactId } })).taxIdLast4).toBe("6789");
+    const { contactTaxIds } = await import("@/lib/sensitive-data");
+    expect((await contactTaxIds(a.organizationId, [a.ids.contactId])).get(a.ids.contactId)).toBe("123456789");
+    const audit = await db.auditLog.findFirstOrThrow({ where: { objectId: a.ids.contactId, action: "update" }, orderBy: { createdAt: "desc" } });
+    expect(JSON.stringify(audit)).toContain("\"taxId\":\"changed\"");
+    expect(JSON.stringify(audit)).not.toContain("123456789");
+    expect(JSON.stringify(audit)).not.toContain("3456789");
 
     // Put back, so the website tests still find it as it was.
     await call(customers.setContactArchived, { id: a.ids.contactId, archive: "no" });
