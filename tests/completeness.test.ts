@@ -2,6 +2,11 @@ import { describe, expect, test } from "vitest";
 import {
   checkCompleteness,
   completenessLines,
+  daysIn,
+  groupClosedDays,
+  parseRangeList,
+  readClosedRanges,
+  readWeekdays,
   finishedMonths,
   hasIssues,
   missingRanges,
@@ -78,7 +83,13 @@ describe("checkCompleteness", () => {
         ["s2", without(days("2026-11-01", "2026-11-30"), "2026-11-03", "2026-11-04", "2026-11-05", "2026-11-20")],
       ]),
     });
-    expect(r.missing).toEqual([{ kind: "sales", text: "POS sales missing Nov 3 to 5, Nov 20 for Riverside" }]);
+    expect(r.missing).toEqual([
+      {
+        kind: "sales",
+        text: "POS sales missing Nov 3 to 5, Nov 20 for Riverside",
+        gaps: { shopId: "s2", ranges: [{ from: "2026-11-03", to: "2026-11-05" }, { from: "2026-11-20", to: "2026-11-20" }] },
+      },
+    ]);
   });
 
   test("a shop with no sales at all, and days before a shop opened", () => {
@@ -105,7 +116,7 @@ describe("checkCompleteness", () => {
       expenses: new Set(),
       bankMonths: new Set(),
     });
-    expect(r.missing).toEqual([{ kind: "sales", text: "POS sales missing Dec 20 for Riverside" }]);
+    expect(r.missing).toEqual([{ kind: "sales", text: "POS sales missing Dec 20 for Riverside", gaps: { shopId: "s2", ranges: [{ from: "2026-12-20", to: "2026-12-20" }] } }]);
   });
 
   test("no payroll, no bills, no bank imports", () => {
@@ -185,5 +196,65 @@ describe("report downloads", () => {
     expect(text).toContain("(INCOMPLETE) Tj");
     expect(text).toContain("No payroll for Nov");
     expect(Buffer.from(exportPdf(table, [])).toString("latin1")).not.toContain("INCOMPLETE");
+  });
+});
+
+describe("closed days", () => {
+  // Riverside sold nothing on Mondays (Nov 2, 9, 16, 23, 30), Thanksgiving (Nov 26) or Nov 3 to 5.
+  const mondays = ["2026-11-02", "2026-11-09", "2026-11-16", "2026-11-23", "2026-11-30"];
+  const sold = without(days("2026-11-01", "2026-11-30"), ...mondays, "2026-11-26", "2026-11-03", "2026-11-04", "2026-11-05");
+  const input = (closed: { closedWeekdays?: number[]; closedDays?: Set<string> }): CompletenessInput => ({
+    ...complete,
+    shops: [shops[0], { ...shops[1], ...closed }],
+    salesDays: new Map([["s1", complete.salesDays.get("s1")!], ["s2", sold]]),
+  });
+
+  test("closed weekdays and closed dates don't count as missing", () => {
+    expect(checkCompleteness(input({})).missing[0].text).toBe("POS sales missing Nov 2 to 5, Nov 9, Nov 16, Nov 23, Nov 26, Nov 30 for Riverside");
+    expect(checkCompleteness(input({ closedWeekdays: [1] })).missing[0].text).toBe("POS sales missing Nov 3 to 5, Nov 26 for Riverside");
+    expect(checkCompleteness(input({ closedWeekdays: [1], closedDays: new Set(["2026-11-26", ...daysIn("2026-11-03", "2026-11-05")]) })).missing).toEqual([]);
+  });
+
+  test("a closed day only matters for the shop it belongs to", () => {
+    const r = checkCompleteness({
+      ...input({ closedWeekdays: [1], closedDays: new Set(["2026-11-26", ...daysIn("2026-11-03", "2026-11-05")]) }),
+      salesDays: new Map([["s1", without(days("2026-11-01", "2026-11-30"), "2026-11-26")], ["s2", sold]]),
+    });
+    expect(r.missing.map((i) => i.text)).toEqual(["POS sales missing Nov 26 for Downtown"]);
+  });
+
+  test("reading the days to mark closed", () => {
+    expect(readClosedRanges([{ from: "2026-12-24", to: "2026-12-26" }], "2026-12-21")).toEqual({ days: ["2026-12-24", "2026-12-25", "2026-12-26"] });
+    expect(readClosedRanges([{ from: "2026-12-25", to: "" }], "2026-12-21")).toEqual({ days: ["2026-12-25"] });
+    expect(readClosedRanges(parseRangeList("2026-11-03:2026-11-05,2026-11-20:2026-11-20,2026-11-04:2026-11-04"), "2026-12-21")).toEqual({
+      days: ["2026-11-03", "2026-11-04", "2026-11-05", "2026-11-20"],
+    });
+    expect(readClosedRanges([], "2026-12-21")).toEqual({ error: "Choose the days the shop was closed." });
+    expect(readClosedRanges([{ from: "2026-02-30", to: "" }], "2026-12-21")).toEqual({ error: "Enter dates as YYYY-MM-DD." });
+    expect(readClosedRanges([{ from: "2026-12-26", to: "2026-12-24" }], "2026-12-21")).toEqual({ error: "The last day is before the first." });
+    expect(readClosedRanges([{ from: "2028-01-01", to: "" }], "2026-12-21")).toEqual({ error: "Closed days can be entered up to a year ahead." });
+    expect(readClosedRanges([{ from: "2026-01-01", to: "2026-03-31" }], "2026-12-21")).toEqual({ error: "Mark at most 62 days at a time." });
+  });
+
+  test("weekday checkboxes", () => {
+    expect(readWeekdays(["1", "0", "1", "7", "x", "6"])).toEqual([0, 1, 6]);
+    expect(readWeekdays([])).toEqual([]);
+  });
+
+  test("back-to-back days with the same note are listed together", () => {
+    const groups = groupClosedDays([
+      { id: "c", date: "2026-12-26", note: "Christmas" },
+      { id: "a", date: "2026-12-24", note: "Christmas" },
+      { id: "b", date: "2026-12-25", note: "Christmas" },
+      { id: "d", date: "2026-12-27", note: null },
+      { id: "e", date: "2026-12-31", note: null },
+      { id: "f", date: "2027-01-01", note: null },
+    ]);
+    expect(groups).toEqual([
+      { from: "2026-12-24", to: "2026-12-26", note: "Christmas", ids: ["a", "b", "c"] },
+      { from: "2026-12-27", to: "2026-12-27", note: null, ids: ["d"] },
+      { from: "2026-12-31", to: "2027-01-01", note: null, ids: ["e", "f"] },
+    ]);
+    expect(groupClosedDays([])).toEqual([]);
   });
 });
