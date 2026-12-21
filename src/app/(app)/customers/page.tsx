@@ -72,6 +72,7 @@ async function ContactList({ searchParams }: { searchParams: PageProps<"/custome
                 {f.label}
               </Link>
             ))}
+            <Link href="/customers/1099" className="rounded-md border border-zinc-300 px-3 py-1 dark:border-zinc-700">1099 list</Link>
           </nav>
           <form className="flex gap-2 text-sm">
             <input type="hidden" name="show" value={show} />

@@ -11,6 +11,9 @@ export type ContactValues = {
   paymentTermsDays: number;
   /** Account code new bills from this vendor start with, e.g. "5000". */
   defaultAccountCode: string | null;
+  /** Vendors paid for services: on the yearly 1099 list. */
+  is1099: boolean;
+  w9OnFile: boolean;
 };
 
 export type ContactFormText = {
@@ -23,6 +26,8 @@ export type ContactFormText = {
   notes: string;
   paymentTermsDays: string;
   defaultAccountCode?: string;
+  is1099?: boolean;
+  w9OnFile?: boolean;
 };
 
 /** Checks the form; returns the clean values or the first problem in plain words. */
@@ -53,6 +58,8 @@ export function readContact(input: ContactFormText): { values: ContactValues } |
       notes: notes || null,
       paymentTermsDays: Number(termsText),
       defaultAccountCode: input.isVendor && code ? code : null,
+      is1099: input.isVendor && Boolean(input.is1099),
+      w9OnFile: input.isVendor && Boolean(input.w9OnFile),
     },
   };
 }

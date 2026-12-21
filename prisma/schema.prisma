@@ -120,6 +120,7 @@ model Organization {
   auditLogs       AuditLog[]
   chatMessages    ChatMessage[]
   contacts        Contact[]
+  documents       Document[]
   toastConnection ToastConnection?
 
   @@map("organizations")
@@ -221,6 +222,7 @@ model Entity {
   recipes            Recipe[]
   purchaseOrders     PurchaseOrder[]
   shifts             Shift[]
+  documents          Document[]
   monthCloses        MonthClose[]
   closeTaskTemplates CloseTaskTemplate[]
   invoices           Invoice[]
@@ -521,6 +523,10 @@ model Contact {
   /// For vendors: the account their bills usually go to, by code (e.g. "5000"), so it works
   /// in every company. Fills in new bills and imported ones.
   defaultAccountCode String?   @map("default_account_code")
+  /// Paid for services (not goods): payments go on a 1099-NEC once the year's total reaches the threshold.
+  is1099             Boolean   @default(false) @map("is_1099")
+  /// A W-9 is on file (kept outside Augustan: it holds a tax ID, which isn't stored yet).
+  w9OnFile           Boolean   @default(false) @map("w9_on_file")
   archivedAt         DateTime? @map("archived_at")
   createdAt          DateTime  @default(now()) @map("created_at")
   updatedAt          DateTime  @updatedAt @map("updated_at")
@@ -530,6 +536,7 @@ model Contact {
   recurringBills RecurringBill[]
   suppliedItems  InventoryItem[]
   purchaseOrders PurchaseOrder[]
+  documents      Document[]
   user           User?           @relation(fields: [userId], references: [id])
   userId         String?         @db.Uuid
 
@@ -594,6 +601,7 @@ model Invoice {
   voidEntry     JournalEntry?    @relation("InvoiceVoidEntry", fields: [voidEntryId], references: [id], onDelete: Restrict)
   lines         InvoiceLine[]
   payments      InvoicePayment[]
+  documents     Document[]
   purchaseOrder PurchaseOrder?
 
   @@unique([entityId, kind, number])
@@ -1397,4 +1405,59 @@ model ScheduleWeek {
 
   @@unique([locationId, weekStart])
   @@map("schedule_weeks")
+}
+
+// ─── Documents (Module 8) ──────────────────────────────────────────────────
+
+enum DocumentKind {
+  INVOICE_COPY
+  RECEIPT
+  CONTRACT
+  INSURANCE
+  LICENSE
+  PERMIT
+  OTHER
+}
+
+/// A file kept with the books: a vendor's invoice, a receipt, a contract, an insurance
+/// certificate, a license. Attached to the organization, and optionally to a company, a
+/// contact and an invoice or bill. The bytes are in DocumentFile, so lists stay light.
+model Document {
+  id             String       @id @default(uuid(7)) @db.Uuid
+  organizationId String       @map("organization_id") @db.Uuid
+  entityId       String?      @map("entity_id") @db.Uuid
+  contactId      String?      @map("contact_id") @db.Uuid
+  invoiceId      String?      @map("invoice_id") @db.Uuid
+  kind           DocumentKind @default(OTHER)
+  title          String
+  fileName       String       @map("file_name")
+  /// Worked out from the file's first bytes, not from what the browser said.
+  mimeType       String       @map("mime_type")
+  size           Int
+  sha256         String
+  /// When it runs out (insurance, licenses, permits, contracts).
+  expiresOn      DateTime?    @map("expires_on") @db.Date
+  note           String       @default("")
+  uploadedById   String?      @map("uploaded_by_id") @db.Uuid
+  createdAt      DateTime     @default(now()) @map("created_at")
+
+  organization Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  entity       Entity?       @relation(fields: [entityId], references: [id], onDelete: Cascade)
+  contact      Contact?      @relation(fields: [contactId], references: [id], onDelete: SetNull)
+  invoice      Invoice?      @relation(fields: [invoiceId], references: [id], onDelete: SetNull)
+  file         DocumentFile?
+
+  @@index([organizationId, createdAt])
+  @@index([contactId])
+  @@index([invoiceId])
+  @@index([organizationId, expiresOn])
+  @@map("documents")
+}
+
+model DocumentFile {
+  documentId String   @id @map("document_id") @db.Uuid
+  data       Bytes
+  document   Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
+
+  @@map("document_files")
 }

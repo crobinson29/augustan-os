@@ -15,6 +15,8 @@ const empty: ContactFormText = {
   notes: "",
   paymentTermsDays: "30",
   defaultAccountCode: "",
+  is1099: false,
+  w9OnFile: false,
 };
 
 export type AccountChoice = { code: string; name: string };
@@ -72,6 +74,15 @@ export function ContactForm({ id, initial, accounts = [] }: { id?: string; initi
         </select>
         <span className="mt-1 block text-xs text-zinc-500">New bills and imported bills from this vendor start with this account.</span>
       </label>
+      <fieldset className="text-sm sm:col-span-2">
+        <legend className="font-medium">1099 (vendors)</legend>
+        <label className="mt-1 flex items-center gap-2">
+          <input type="checkbox" name="is1099" defaultChecked={v.is1099} /> Paid for services (a person, partnership or LLC, not a corporation): goes on the 1099 list
+        </label>
+        <label className="mt-1 flex items-center gap-2">
+          <input type="checkbox" name="w9OnFile" defaultChecked={v.w9OnFile} /> W-9 on file (keep the form itself outside Augustan: it has a tax ID)
+        </label>
+      </fieldset>
       <label className="text-sm sm:col-span-2">
         <span className="font-medium">Notes</span>
         <textarea name="notes" rows={2} defaultValue={v.notes} className={inputClass} />

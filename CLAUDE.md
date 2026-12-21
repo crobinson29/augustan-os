@@ -116,7 +116,7 @@ Shared test code lives in `tests/support/`.)
 
 ## Status: what's built and what's missing
 
-_Checked 2026-12-21: 695 tests passing._
+_Checked 2026-12-21: 713 tests passing._
 
 ### 1. Dashboard: mostly built
 
@@ -657,6 +657,30 @@ Bills (`/bills`) gained, with pure rules in [bills.ts](src/modules/operations/bi
   year in January (`budgetYears`), so finished months keep their budget. Refused when the year's budget is kept the other way
   (by shop vs whole company) so nothing counts twice.
 - Not done: forecasts by day, labor forecasts from the schedule, loan schedules in the cash forecast, saved scenarios.
+
+## Module 8: documents and vendor management (2026-12-21)
+
+**Documents** (`/documents`, sidebar under Business after Purchasing). Pure rules in
+[documents.ts](src/modules/documents/documents.ts) and 1099 math in [vendors.ts](src/modules/operations/vendors.ts)
+(tests in `tests/documents.test.ts`); database side in documents-data.ts and vendor-data.ts.
+- Tables `documents` (kind INVOICE_COPY / RECEIPT / CONTRACT / INSURANCE / LICENSE / PERMIT / OTHER, title, expiry date, note,
+  optional company, vendor/customer and invoice/bill) and `document_files` (the bytes, in Postgres: no file storage service).
+  Migration `documents`. Up to 3.5 MB a file (`MAX_FILE_BYTES`, under the 4 MB upload limit) and 100 MB per organization.
+- Uploads are checked by their first bytes (`detectFileType`: PDF, PNG, JPEG, WebP, HEIC), not the name; the same file twice is
+  refused (SHA-256). Names that look like a W-9 / SSN / tax ID are refused (`looksSensitive`): **no W-9 uploads until files are
+  encrypted**; "W-9 on file" is a checkbox on the vendor. Members upload and edit; admins delete. Audited.
+- Files are served by `/documents/[id]/file` (members of the organization; `?download=1` to download) with `nosniff`; photos
+  get a CSP sandbox, PDFs don't (Chrome won't show a PDF inside a sandbox).
+- **Needs renewing**: anything expired or expiring within 60 days (`needsRenewal`, `EXPIRY_WARNING_DAYS`). The list has search,
+  kind filter, storage used and an Edit drop-down per row.
+- A documents panel (`DocumentsPanel`, src/components/documents-panel.tsx) sits on each bill, invoice and vendor/customer page.
+- **Vendors**: `Contact.is1099` and `w9OnFile` (on the contact form, vendors only). The vendor page shows spend per month for
+  12 months (recorded bills), paid this year and the 1099 status.
+- **1099 list** (`/customers/1099`, linked from Customers & vendors): bill payments (not undone) by year per vendor; card
+  payments (accounts 2100–2199, `isCardAccount`) are left out (1099-K). Needs a 1099-NEC when marked 1099 and reportable ≥
+  `necThreshold(year)`: $600 for 2025, **$2,000 from 2026** (OBBBA; inflation-adjusted from 2027: add the figure to
+  `NEC_THRESHOLDS` when the IRS publishes it). CSV at `/customers/1099/export?year=` (audited "export").
+- Not done: OCR of bills, e-filing 1099s (needs TINs, so encryption first), email reminders for expiring documents.
 
 ## No brand or company names on screen (2026-12-21, user rule)
 
