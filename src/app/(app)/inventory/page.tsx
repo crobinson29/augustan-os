@@ -28,12 +28,13 @@ async function Items({ searchParams }: { searchParams: PageProps<"/inventory">["
   const { entity, entities } = await pickEntity(organization.id, one(params.entity));
   if (!entity) return <p className="mt-6 text-sm text-zinc-600">No companies yet.</p>;
   const showArchived = one(params.show) === "archived";
-  const [items, accounts] = await Promise.all([
+  const [items, accounts, vendors] = await Promise.all([
     db.inventoryItem.findMany({
       where: { entityId: entity.id, archivedAt: showArchived ? { not: null } : null },
       orderBy: [{ category: "asc" }, { name: "asc" }],
     }),
     costAccounts(entity.id),
+    db.contact.findMany({ where: { organizationId: organization.id, isVendor: true, archivedAt: null }, orderBy: { name: "asc" }, select: { id: true, name: true } }),
   ]);
   const accountName = new Map(accounts.map((a) => [a.id, `${a.code} ${a.name}`]));
   const fmt = (c: bigint) => formatMoney(money(c, entity.currency));
@@ -90,7 +91,7 @@ async function Items({ searchParams }: { searchParams: PageProps<"/inventory">["
           <h2 className="mb-3 font-semibold">Add an item</h2>
           <form action={createItemAction} className="grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-4">
             <input type="hidden" name="entityId" value={entity.id} />
-            <ItemFields v={{ name: "", category: "", baseUnit: "", countUnit: "", size: "", unitCost: "", par: "", accountId: food?.id ?? "" }} accounts={accounts} />
+            <ItemFields v={{ name: "", category: "", baseUnit: "", countUnit: "", size: "", unitCost: "", par: "", accountId: food?.id ?? "", vendorId: "" }} accounts={accounts} vendors={vendors} />
             <p className="text-xs text-zinc-500 sm:col-span-2 lg:col-span-4">
               Example: a case of mix holding 384 oz at $48.00 is counted by the case, recipes use oz, 384 oz in a case. For things used whole (cones, cups), use
               the same word for both units.

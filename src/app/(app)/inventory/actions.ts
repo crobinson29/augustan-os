@@ -54,7 +54,7 @@ export async function createItemAction(form: FormData): Promise<void> {
   await attempt(`/inventory?entity=${entity}`, async () => {
     const r = readItem(itemText(form));
     if ("error" in r) throw new PostingError(r.error);
-    await createItem(ctx.organization.id, ctx.user.id, entity, r.values, text(form, "accountId") || null);
+    await createItem(ctx.organization.id, ctx.user.id, entity, r.values, text(form, "accountId") || null, text(form, "vendorId") || null);
     return { path: `/inventory?entity=${entity}`, message: `Added ${r.values.name}.` };
   });
 }
@@ -65,7 +65,7 @@ export async function updateItemAction(form: FormData): Promise<void> {
   await attempt(`/inventory/items/${id}`, async () => {
     const r = readItem(itemText(form));
     if ("error" in r) throw new PostingError(r.error);
-    await updateItem(ctx.organization.id, ctx.user.id, id, r.values, text(form, "accountId") || null, text(form, "costNote"));
+    await updateItem(ctx.organization.id, ctx.user.id, id, r.values, text(form, "accountId") || null, text(form, "costNote"), text(form, "vendorId") || null);
     return { path: `/inventory/items/${id}`, message: "Saved." };
   });
 }

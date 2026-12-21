@@ -20,7 +20,7 @@ import { defaultPayrollSettings } from "../src/modules/payroll/employees";
 import { createPayRun, recalculatePayRun, runSettings } from "../src/modules/payroll/pay-run-data";
 import { approvePayRunInBooks } from "../src/modules/payroll/payroll-posting";
 import { periodEndFor } from "../src/modules/payroll/pay-runs";
-import { DEMO_TARGET_FOOD_COST_BP, demoCountDates, demoCountLines, demoCountValue, demoItems, demoRecipes } from "./demo-inventory";
+import { DEMO_TARGET_FOOD_COST_BP, demoCountDates, demoCountLines, demoCountValue, demoItems, demoRecipes, demoSuppliers } from "./demo-inventory";
 
 const db = new PrismaClient({
   adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL! }),
@@ -117,6 +117,8 @@ async function deleteDemoOrganization() {
     // Pay runs point at employees, and employees at shops, which the database won't delete while they do.
     db.payRun.deleteMany({ where: { entity: { organizationId: org.id } } }),
     db.employee.deleteMany({ where: { entity: { organizationId: org.id } } }),
+    // Purchase orders point at vendors and shops.
+    db.purchaseOrder.deleteMany({ where: { entity: { organizationId: org.id } } }),
     // Counts point at shops, recipe lines at items: both go before the company.
     db.inventoryCount.deleteMany({ where: { entity: { organizationId: org.id } } }),
     db.recipeLine.deleteMany({ where: { recipe: { entity: { organizationId: org.id } } } }),
@@ -563,6 +565,13 @@ async function ensureDemoInventory() {
   const accountId = (code: string) => entity.accounts.find((a) => a.code === code)?.id ?? null;
   await db.$transaction(
     async (tx) => {
+      const supplier = new Map<string, string>();
+      for (const [code, v] of Object.entries(demoSuppliers)) {
+        const contact =
+          (await tx.contact.findFirst({ where: { organizationId: entity.organizationId, name: v.name } })) ??
+          (await tx.contact.create({ data: { organizationId: entity.organizationId, name: v.name, isVendor: true, isCustomer: false, paymentTermsDays: v.terms, defaultAccountCode: code } }));
+        supplier.set(code, contact.id);
+      }
       const ids = new Map<string, string>();
       for (const d of demoItems) {
         const item = await tx.inventoryItem.create({
@@ -576,6 +585,7 @@ async function ensureDemoInventory() {
             unitCost: d.newCost ?? d.firstCost,
             accountId: accountId(d.account),
             parMilli: d.parMilli,
+            vendorId: supplier.get(d.account) ?? null,
           },
         });
         ids.set(d.key, item.id);
@@ -616,6 +626,31 @@ async function ensureDemoInventory() {
         }
       }
       await tx.entity.update({ where: { id: entity.id }, data: { targetFoodCostBp: DEMO_TARGET_FOOD_COST_BP } });
+      // One order on its way to Downtown, so Purchasing has something to receive.
+      const food = demoItems.filter((d) => d.account === "5000").slice(0, 4);
+      await tx.purchaseOrder.create({
+        data: {
+          entityId: entity.id,
+          number: 1,
+          contactId: supplier.get("5000")!,
+          locationId: entity.locations[0]?.id ?? null,
+          orderDate: new Date("2026-12-14T00:00:00Z"),
+          expectedDate: new Date("2026-12-18T00:00:00Z"),
+          status: "SENT",
+          sentAt: new Date("2026-12-14T15:00:00Z"),
+          memo: "Deliver before 10am, back door.",
+          lines: {
+            create: food.map((d, position) => ({
+              position,
+              itemId: ids.get(d.key)!,
+              description: `${d.name} (${d.countUnit})`,
+              quantityMilli: BigInt(Math.max(1000, Math.round(d.parMilli / 2000) * 1000)),
+              unitCost: d.newCost ?? d.firstCost,
+              accountId: accountId("5000")!,
+            })),
+          },
+        },
+      });
     },
     { timeout: 60_000 },
   );

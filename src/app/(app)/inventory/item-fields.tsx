@@ -1,9 +1,9 @@
 import { inputClass } from "@/components/form";
 
-export type ItemFieldValues = { name: string; category: string; baseUnit: string; countUnit: string; size: string; unitCost: string; par: string; accountId: string };
+export type ItemFieldValues = { name: string; category: string; baseUnit: string; countUnit: string; size: string; unitCost: string; par: string; accountId: string; vendorId: string };
 
 /** The item boxes, shared by the add form and the item page. */
-export function ItemFields({ v, accounts }: { v: ItemFieldValues; accounts: { id: string; code: string; name: string }[] }) {
+export function ItemFields({ v, accounts, vendors }: { v: ItemFieldValues; accounts: { id: string; code: string; name: string }[]; vendors: { id: string; name: string }[] }) {
   return (
     <>
       <label className="sm:col-span-2">
@@ -19,6 +19,13 @@ export function ItemFields({ v, accounts }: { v: ItemFieldValues; accounts: { id
         <select name="accountId" defaultValue={v.accountId} className={inputClass}>
           <option value="">None</option>
           {accounts.map((a) => <option key={a.id} value={a.id}>{a.code} {a.name}</option>)}
+        </select>
+      </label>
+      <label>
+        <span className="font-medium">Usual vendor (optional)</span>
+        <select name="vendorId" defaultValue={v.vendorId} className={inputClass}>
+          <option value="">None</option>
+          {vendors.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
         </select>
       </label>
       <label>
