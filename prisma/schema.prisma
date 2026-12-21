@@ -195,6 +195,8 @@ model Entity {
   approvalRequired   Boolean   @default(false) @map("approval_required")
   /// Only entries of at least this many cents need approval (0 = all of them).
   approvalMinAmount  BigInt    @default(0) @map("approval_min_amount")
+  /// Bills wait for an admin or owner other than the person who entered them. Off by default.
+  billApprovalRequired Boolean @default(false) @map("bill_approval_required")
   /// Months closed on the Month-end close page lock the books through this day (separate
   /// from booksClosedThrough, which only year-end closes set). See month-close.ts.
   monthsClosedThrough DateTime? @map("months_closed_through") @db.Date
@@ -209,6 +211,7 @@ model Entity {
   yearEndCloses   YearEndClose[]
   reconciliations BankReconciliation[]
   entryDrafts     EntryDraft[]
+  recurringBills  RecurringBill[]
   monthCloses     MonthClose[]
   closeTaskTemplates CloseTaskTemplate[]
   invoices        Invoice[]
@@ -500,12 +503,16 @@ model Contact {
   notes            String?
   /// Days until payment is due, e.g. 30 ("net 30"). Used to suggest due dates.
   paymentTermsDays Int       @default(30) @map("payment_terms_days")
+  /// For vendors: the account their bills usually go to, by code (e.g. "5000"), so it works
+  /// in every company. Fills in new bills and imported ones.
+  defaultAccountCode String?  @map("default_account_code")
   archivedAt       DateTime? @map("archived_at")
   createdAt        DateTime  @default(now()) @map("created_at")
   updatedAt        DateTime  @updatedAt @map("updated_at")
 
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   invoices     Invoice[]
+  recurringBills RecurringBill[]
   user         User?        @relation(fields: [userId], references: [id])
   userId       String?      @db.Uuid
 
@@ -556,6 +563,10 @@ model Invoice {
   entryId     String?       @unique @map("entry_id") @db.Uuid
   voidEntryId String?       @unique @map("void_entry_id") @db.Uuid
   createdById String?       @map("created_by_id") @db.Uuid
+  /// Bills only, with bill approval on: who asked for it to be recorded, and when. An admin
+  /// or owner other than them records it. Cleared when the draft changes.
+  submittedById String?     @map("submitted_by_id") @db.Uuid
+  submittedAt   DateTime?   @map("submitted_at")
   createdAt   DateTime      @default(now()) @map("created_at")
   updatedAt   DateTime      @updatedAt @map("updated_at")
 
@@ -1091,4 +1102,33 @@ model SalesDayStat {
 
   @@unique([locationId, date])
   @@map("sales_day_stats")
+}
+
+/// A bill that comes every month (rent, utilities, a loan payment). Each night (and with
+/// "Create due bills now") every one whose next date has come is made into a bill.
+model RecurringBill {
+  id          String    @id @default(uuid(7)) @db.Uuid
+  entityId    String    @map("entity_id") @db.Uuid
+  contactId   String    @map("contact_id") @db.Uuid
+  locationId  String?   @map("location_id") @db.Uuid
+  accountId   String    @map("account_id") @db.Uuid
+  description String
+  /// In cents.
+  amount      BigInt
+  /// Day of the month the bill is dated (1–28, so every month has it).
+  dayOfMonth  Int       @map("day_of_month")
+  /// The next bill's date.
+  nextDate    DateTime  @map("next_date") @db.Date
+  /// Record it in the books straight away (unless bill approval is on), or leave a draft.
+  autoRecord  Boolean   @default(false) @map("auto_record")
+  pausedAt    DateTime? @map("paused_at")
+  createdById String?   @map("created_by_id") @db.Uuid
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+
+  entity  Entity  @relation(fields: [entityId], references: [id], onDelete: Cascade)
+  contact Contact @relation(fields: [contactId], references: [id], onDelete: Restrict)
+
+  @@index([entityId])
+  @@map("recurring_bills")
 }

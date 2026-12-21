@@ -1,0 +1,6 @@
+Vendor,Invoice Number,Invoice Date,Due Date,Description,Amount,GL Account,Store
+Sample Dairy Supply,INV-10421,2026-11-03,2026-11-17,Ice cream mix (40 cases),1240.00,5000,Downtown
+Sample Dairy Supply,INV-10421,2026-11-03,2026-11-17,Cones and cups,215.50,5100,Downtown
+Sample Dairy Supply,INV-10422,2026-11-03,2026-11-17,Ice cream mix (32 cases),992.00,5000,Riverside
+Example Paper Goods,88-2011,2026-11-05,,Napkins and spoons,186.40,5100,Mall
+Example Cleaning Co.,C-5530,2026-11-07,2026-12-07,Monthly cleaning,450.00,6400,Lakeside

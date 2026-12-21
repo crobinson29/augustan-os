@@ -12,8 +12,10 @@ import { requireRole } from "@/lib/session";
 import { parseEntryDate } from "@/modules/finance/journal";
 import { PostingError } from "@/modules/finance/post-entry";
 import {
+  billApprovalStep,
   deleteDraft,
   recordInvoice,
+  SimilarBillError,
   recordPayment,
   saveDraft,
   undoPayment,
@@ -34,7 +36,7 @@ export type InvoiceFormText = {
   lines: LineText[];
 };
 export type InvoiceFormState = { error?: string; values?: InvoiceFormText };
-export type ActionState = { error?: string; done?: string };
+export type ActionState = { error?: string; done?: string; similar?: boolean };
 
 const kindOf = (form: FormData): InvoiceKind => (form.get("kind") === "BILL" ? "BILL" : "INVOICE");
 
@@ -92,6 +94,7 @@ export async function saveInvoice(_prev: InvoiceFormState, form: FormData): Prom
   const invoiceId = String(form.get("invoiceId") ?? "") || undefined;
   let id: string;
   try {
+    // The draft is saved first, so a refusal when recording never loses what was typed.
     id = await db.$transaction(async (tx) => {
       const saved = await saveDraft(tx, {
         organizationId: ctx.organization.id,
@@ -109,14 +112,36 @@ export async function saveInvoice(_prev: InvoiceFormState, form: FormData): Prom
           lines,
         },
       });
-      if (record) await recordInvoice(tx, { organizationId: ctx.organization.id, invoiceId: saved.id, actorId: ctx.user.id });
       return saved.id;
     });
   } catch (e) {
     if (e instanceof PostingError) return fail(e.message);
     throw e;
   }
-  redirect(`${kindWords[kind].path}/${id}`);
+  let notice = "";
+  if (record) {
+    try {
+      notice = await recordWithChecks(ctx, id, false);
+    } catch (e) {
+      if (!(e instanceof PostingError)) throw e;
+      const q = new URLSearchParams({ error: e.message, ...(e instanceof SimilarBillError ? { similar: "1" } : {}) });
+      redirect(`${kindWords[kind].path}/${id}?${q}`);
+    }
+  }
+  redirect(`${kindWords[kind].path}/${id}${notice ? `?${new URLSearchParams({ done: notice })}` : ""}`);
+}
+
+/**
+ * Records a draft, with the bill rules: bill approval (when on, the first press asks for
+ * approval) and the duplicate check. Returns what to tell the person.
+ */
+async function recordWithChecks(ctx: Awaited<ReturnType<typeof requireRole>>, invoiceId: string, allowSimilar: boolean): Promise<string> {
+  return db.$transaction(async (tx) => {
+    const step = await billApprovalStep(tx, { organizationId: ctx.organization.id, invoiceId, actorId: ctx.user.id, role: ctx.role });
+    if (step === "submitted") return "Sent for approval. An admin or owner other than you records it.";
+    await recordInvoice(tx, { organizationId: ctx.organization.id, invoiceId, actorId: ctx.user.id, allowSimilar });
+    return "Recorded in the books.";
+  });
 }
 
 async function run(form: FormData, work: (ctx: Awaited<ReturnType<typeof requireRole>>, id: string) => Promise<string>): Promise<ActionState> {
@@ -126,17 +151,15 @@ async function run(form: FormData, work: (ctx: Awaited<ReturnType<typeof require
     refresh();
     return { done };
   } catch (e) {
+    if (e instanceof SimilarBillError) return { error: e.message, similar: true };
     if (e instanceof PostingError) return { error: e.message };
     throw e;
   }
 }
 
-/** Records a draft in the books. */
+/** Records a draft in the books (or, with bill approval on, asks for approval). */
 export async function recordAction(_prev: ActionState, form: FormData): Promise<ActionState> {
-  return run(form, async (ctx, id) => {
-    await db.$transaction((tx) => recordInvoice(tx, { organizationId: ctx.organization.id, invoiceId: id, actorId: ctx.user.id }));
-    return "Recorded in the books.";
-  });
+  return run(form, (ctx, id) => recordWithChecks(ctx, id, form.get("allowSimilar") === "on"));
 }
 
 /** Voids a recorded, unpaid invoice or bill (its entry is reversed). */

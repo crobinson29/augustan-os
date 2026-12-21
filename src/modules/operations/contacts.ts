@@ -9,6 +9,8 @@ export type ContactValues = {
   address: string | null;
   notes: string | null;
   paymentTermsDays: number;
+  /** Account code new bills from this vendor start with, e.g. "5000". */
+  defaultAccountCode: string | null;
 };
 
 export type ContactFormText = {
@@ -20,6 +22,7 @@ export type ContactFormText = {
   address: string;
   notes: string;
   paymentTermsDays: string;
+  defaultAccountCode?: string;
 };
 
 /** Checks the form; returns the clean values or the first problem in plain words. */
@@ -37,6 +40,8 @@ export function readContact(input: ContactFormText): { values: ContactValues } |
   if (notes.length > 2000) return { error: "The notes are too long (2,000 characters at most)." };
   const termsText = input.paymentTermsDays.trim() || "30";
   if (!/^\d{1,3}$/.test(termsText) || Number(termsText) > 365) return { error: "Payment terms: enter a number of days, 0 to 365." };
+  const code = (input.defaultAccountCode ?? "").trim();
+  if (code && !/^[0-9A-Za-z.-]{1,20}$/.test(code)) return { error: "Default account: enter an account number such as 5000." };
   return {
     values: {
       name,
@@ -47,6 +52,7 @@ export function readContact(input: ContactFormText): { values: ContactValues } |
       address: address || null,
       notes: notes || null,
       paymentTermsDays: Number(termsText),
+      defaultAccountCode: input.isVendor && code ? code : null,
     },
   };
 }

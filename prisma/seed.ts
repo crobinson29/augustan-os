@@ -109,6 +109,8 @@ async function deleteDemoOrganization() {
   await db.$transaction([
     // Invoices and bills point at their entries, so they go first.
     db.invoice.deleteMany({ where: { entity: { organizationId: org.id } } }),
+    // Recurring bills point at vendors, which go with the organization.
+    db.recurringBill.deleteMany({ where: { entity: { organizationId: org.id } } }),
     db.budget.deleteMany({ where: { entity: { organizationId: org.id } } }),
     // Pay runs point at employees, and employees at shops, which the database won't delete while they do.
     db.payRun.deleteMany({ where: { entity: { organizationId: org.id } } }),

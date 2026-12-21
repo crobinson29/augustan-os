@@ -23,11 +23,17 @@ function Done({ state }: { state: ActionState }) {
   ) : null;
 }
 
-export function RecordButton({ id, label }: { id: string; label: string }) {
+export function RecordButton({ id, label, note, similar = false }: { id: string; label: string; note?: string; similar?: boolean }) {
   const [state, action, pending] = useActionState<ActionState, FormData>(recordAction, {});
   return (
     <form action={action} className="flex flex-col gap-2">
       <input type="hidden" name="id" value={id} />
+      {note ? <p className="max-w-md text-sm text-zinc-600 dark:text-zinc-400">{note}</p> : null}
+      {state.similar || similar ? (
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" name="allowSimilar" /> Record anyway: it&apos;s a different bill
+        </label>
+      ) : null}
       <div>
         <button className={primary} disabled={pending}>
           {pending ? "Recording…" : label}

@@ -10,6 +10,7 @@ import { requireMember } from "@/lib/session";
 import { contactRole } from "@/modules/operations/contacts";
 import { openTotals } from "@/modules/operations/invoices";
 import { setContactArchived } from "../actions";
+import { billAccounts } from "../bill-accounts";
 import { ContactForm } from "../contact-form";
 
 export default function ContactPage({ params }: PageProps<"/customers/[id]">) {
@@ -83,7 +84,9 @@ async function ContactView({ params }: { params: PageProps<"/customers/[id]">["p
                   address: contact.address ?? "",
                   notes: contact.notes ?? "",
                   paymentTermsDays: String(contact.paymentTermsDays),
+                  defaultAccountCode: contact.defaultAccountCode ?? "",
                 }}
+                accounts={await billAccounts(organization.id)}
               />
               <form action={setContactArchived} className="mt-4 border-t border-zinc-200 pt-3 dark:border-zinc-800">
                 <input type="hidden" name="id" value={contact.id} />

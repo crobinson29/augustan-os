@@ -6,6 +6,7 @@ import { formatMoney, money } from "@/lib/money";
 import { hasRole } from "@/lib/roles";
 import { requireMember } from "@/lib/session";
 import { contactRole } from "@/modules/operations/contacts";
+import { billAccounts } from "./bill-accounts";
 import { ContactForm } from "./contact-form";
 
 export default function CustomersPage({ searchParams }: PageProps<"/customers">) {
@@ -131,7 +132,7 @@ async function ContactList({ searchParams }: { searchParams: PageProps<"/custome
       {canEdit ? (
         <section className="h-fit rounded-lg border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-950">
           <h2 className="mb-3 font-semibold">Add a customer or vendor</h2>
-          <ContactForm />
+          <ContactForm accounts={await billAccounts(organization.id)} />
         </section>
       ) : null}
     </div>

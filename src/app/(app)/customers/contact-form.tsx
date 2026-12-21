@@ -14,10 +14,13 @@ const empty: ContactFormText = {
   address: "",
   notes: "",
   paymentTermsDays: "30",
+  defaultAccountCode: "",
 };
 
+export type AccountChoice = { code: string; name: string };
+
 /** Add a contact (no `id`) or edit one. */
-export function ContactForm({ id, initial }: { id?: string; initial?: ContactFormText }) {
+export function ContactForm({ id, initial, accounts = [] }: { id?: string; initial?: ContactFormText; accounts?: AccountChoice[] }) {
   const [state, action, pending] = useActionState<ContactFormState, FormData>(id ? updateContact : createContact, {});
   const v = state.values ?? initial ?? empty;
   return (
@@ -53,6 +56,21 @@ export function ContactForm({ id, initial }: { id?: string; initial?: ContactFor
         <span className="font-medium">Payment terms (days)</span>
         <input name="paymentTermsDays" inputMode="numeric" defaultValue={v.paymentTermsDays} className={inputClass} />
         <span className="mt-1 block text-xs text-zinc-500">Due dates are suggested this many days after the date. 0 = due on receipt.</span>
+      </label>
+      <label className="text-sm sm:col-span-2">
+        <span className="font-medium">Default account for bills (vendors)</span>
+        <select name="defaultAccountCode" defaultValue={v.defaultAccountCode ?? ""} className={inputClass}>
+          <option value="">None</option>
+          {v.defaultAccountCode && !accounts.some((a) => a.code === v.defaultAccountCode) ? (
+            <option value={v.defaultAccountCode}>{v.defaultAccountCode}</option>
+          ) : null}
+          {accounts.map((a) => (
+            <option key={a.code} value={a.code}>
+              {a.code} {a.name}
+            </option>
+          ))}
+        </select>
+        <span className="mt-1 block text-xs text-zinc-500">New bills and imported bills from this vendor start with this account.</span>
       </label>
       <label className="text-sm sm:col-span-2">
         <span className="font-medium">Notes</span>

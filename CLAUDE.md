@@ -116,7 +116,7 @@ Shared test code lives in `tests/support/`.)
 
 ## Status: what's built and what's missing
 
-_Checked 2026-12-20: 598 tests passing._
+_Checked 2026-12-21: 630 tests passing._
 
 ### 1. Dashboard: mostly built
 
@@ -545,6 +545,30 @@ data in flash-data.ts (only entries with a sales line count; year-end closes lef
 or the account ledger. New table `sales_day_stats` (orders per shop per day; the POS link saves Toast's order
 count, source "pos-link"; demo "demo"). Not done: emailing the flash each morning (needs an email service),
 labor per day (comes with Module 6 scheduling).
+
+## Module 3: AP automation (2026-12-21)
+
+Bills (`/bills`) gained, with pure rules in [bills.ts](src/modules/operations/bills.ts) (tests in `tests/bills.test.ts`):
+- **Duplicate check** on recording a bill: same vendor and invoice number (`normalizeRef`: case, spaces, "#") is refused;
+  same vendor and total within 10 days (`SIMILAR_DAYS`) asks "Record anyway: it's a different bill" (`SimilarBillError`).
+- **Bill approval** (Settings → Approvals, per company, `Entity.billApprovalRequired`, needs 2+ admins/owners): the author
+  sends a draft for approval (`Invoice.submittedById/submittedAt`, `billApprovalStep`); another admin or owner approves and
+  records it; editing a draft clears the submission. Bills → "Waiting for approval" lists them.
+- **Vendor default account** (`Contact.defaultAccountCode`, on the contact form): new bills and imported bills start with it.
+- **Pay bills** (`/bills/pay`): aging per vendor (`agingSummary`: not due, 1–30, 31–60, 61–90, 90+ days late), tick bills
+  and "Pay selected in full" from one bank account and date (`payBills` in bill-pay-data.ts, all or nothing, one payment
+  entry per bill, audited as `BillPaymentBatch`), and a CSV payment list (`/bills/pay/export?entity=`, audited "export").
+  No bank file (ACH/NACHA) or check printing yet.
+- **Recurring bills** (`/bills/recurring`, table `recurring_bills`): vendor, account, shop, amount, day 1–28, start date;
+  each due date becomes a draft, or is recorded when "Record straight away" is ticked and bill approval is off
+  (`runRecurringBills` in recurring-bills.ts; dates claimed with `updateMany` so two runs can't double up; at most 12
+  months caught up). Runs nightly in `/api/cron/pos-sales` for every organization (as its first owner) and from
+  "Make due bills now". Resuming a paused one starts from today. Deleting a company must delete its recurring bills (the demo reset does).
+- **Import bills** (`/bills/import`): a CSV (one row per bill line; `guessBillMapping` finds the columns, "Read again with
+  these columns" overrides), grouped by vendor + invoice number; `planBillImport` matches vendors by name (new ones are
+  added, audited), accounts by code or name (else the vendor's default), shops with `matchLocation`, and skips bills already
+  entered. Everything comes in as drafts. Sample [docs/samples/bills-sample.csv](docs/samples/bills-sample.csv).
+- Not done (need paid or outside services): reading bill PDFs or photos (OCR/AI), bills by email, vendor portals.
 
 ## No brand or company names on screen (2026-12-21, user rule)
 

@@ -15,7 +15,7 @@ export type FormEntity = {
   locations: { id: string; name: string }[];
   accounts: { id: string; code: string; name: string; group: string }[];
 };
-export type FormContact = { id: string; name: string; paymentTermsDays: number };
+export type FormContact = { id: string; name: string; paymentTermsDays: number; defaultAccountCode?: string | null };
 
 const blankLine = (): LineText => ({ description: "", quantity: "1", price: "", accountId: "" });
 
@@ -92,6 +92,10 @@ export function InvoiceForm({
             onChange={(e) => {
               setContactId(e.target.value);
               suggestDue(issueDate, e.target.value);
+              // A vendor's default account fills lines that have none yet.
+              const code = contacts.find((c) => c.id === e.target.value)?.defaultAccountCode;
+              const account = code ? entity.accounts.find((a) => a.code === code) : undefined;
+              if (account) setLines((ls) => ls.map((l) => (l.accountId ? l : { ...l, accountId: account.id })));
             }}
             className={inputClass}
           >

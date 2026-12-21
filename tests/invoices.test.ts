@@ -135,7 +135,7 @@ describe("readContact", () => {
   const base = { name: " Riverside  Events ", isCustomer: true, isVendor: false, email: "Hi@Example.com ", phone: "", address: "", notes: "", paymentTermsDays: "" };
   it("cleans up the values", () => {
     expect(readContact(base)).toEqual({
-      values: { name: "Riverside Events", isCustomer: true, isVendor: false, email: "hi@example.com", phone: null, address: null, notes: null, paymentTermsDays: 30 },
+      values: { name: "Riverside Events", isCustomer: true, isVendor: false, email: "hi@example.com", phone: null, address: null, notes: null, paymentTermsDays: 30, defaultAccountCode: null },
     });
   });
   it("explains problems in plain words", () => {

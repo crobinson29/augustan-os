@@ -32,10 +32,11 @@ import {
 type SearchParams = Promise<Record<string, string | string[] | undefined>>;
 const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?? "";
 
-const statusFilters: { key: string; label: string; where: InvoiceStatus[] | "overdue" | null }[] = [
+const statusFilters: { key: string; label: string; where: InvoiceStatus[] | "overdue" | "waiting" | null; billsOnly?: boolean }[] = [
   { key: "open", label: "Unpaid", where: ["OPEN"] },
   { key: "overdue", label: "Overdue", where: "overdue" },
   { key: "draft", label: "Drafts", where: ["DRAFT"] },
+  { key: "waiting", label: "Waiting for approval", where: "waiting", billsOnly: true },
   { key: "paid", label: "Paid", where: ["PAID"] },
   { key: "void", label: "Void", where: ["VOID"] },
   { key: "all", label: "All", where: null },
@@ -47,7 +48,8 @@ export async function InvoiceList({ kind, searchParams }: { kind: InvoiceKind; s
   const { organization, role } = await requireMember();
   const params = await searchParams;
   const words = kindWords[kind];
-  const filter = statusFilters.find((f) => f.key === one(params.status)) ?? statusFilters[0];
+  const filters = statusFilters.filter((f) => !f.billsOnly || kind === "BILL");
+  const filter = filters.find((f) => f.key === one(params.status)) ?? filters[0];
   const today = new Date();
   const startOfToday = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate()));
   const base = { entity: { organizationId: organization.id }, kind };
@@ -58,7 +60,9 @@ export async function InvoiceList({ kind, searchParams }: { kind: InvoiceKind; s
         ...base,
         ...(filter.where === "overdue"
           ? { status: "OPEN" as const, dueDate: { lt: startOfToday } }
-          : filter.where
+          : filter.where === "waiting"
+            ? { status: "DRAFT" as const, submittedAt: { not: null } }
+            : filter.where
             ? { status: { in: filter.where } }
             : {}),
       },
@@ -81,7 +85,7 @@ export async function InvoiceList({ kind, searchParams }: { kind: InvoiceKind; s
       </div>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <nav aria-label="Show" className="flex flex-wrap gap-2 text-sm">
-          {statusFilters.map((f) => (
+          {filters.map((f) => (
             <Link
               key={f.key}
               href={`${words.path}?status=${f.key}`}
@@ -92,11 +96,20 @@ export async function InvoiceList({ kind, searchParams }: { kind: InvoiceKind; s
             </Link>
           ))}
         </nav>
-        {hasRole(role, "MEMBER") ? (
-          <Link href={`${words.path}/new`} className="rounded-md bg-zinc-900 px-4 py-2 text-sm font-medium text-white dark:bg-zinc-100 dark:text-zinc-900">
-            New {words.one}
-          </Link>
-        ) : null}
+        <div className="flex flex-wrap items-center gap-3 text-sm">
+          {kind === "BILL" ? (
+            <>
+              <Link href="/bills/pay" className="underline">Pay bills</Link>
+              <Link href="/bills/recurring" className="underline">Recurring</Link>
+              {hasRole(role, "MEMBER") ? <Link href="/bills/import" className="underline">Import</Link> : null}
+            </>
+          ) : null}
+          {hasRole(role, "MEMBER") ? (
+            <Link href={`${words.path}/new`} className="rounded-md bg-zinc-900 px-4 py-2 font-medium text-white dark:bg-zinc-100 dark:text-zinc-900">
+              New {words.one}
+            </Link>
+          ) : null}
+        </div>
       </div>
       <InvoiceTable rows={rows} empty={filter.key === "open" ? `No unpaid ${words.plural.toLowerCase()}.` : `No ${words.plural.toLowerCase()} here.`} />
     </div>
@@ -131,7 +144,7 @@ async function formData(organizationId: string, kind: InvoiceKind): Promise<{ en
     db.contact.findMany({
       where: { organizationId, archivedAt: null, ...(kind === "INVOICE" ? { isCustomer: true } : { isVendor: true }) },
       orderBy: { name: "asc" },
-      select: { id: true, name: true, paymentTermsDays: true },
+      select: { id: true, name: true, paymentTermsDays: true, defaultAccountCode: true },
     }),
   ]);
   return {
@@ -168,6 +181,8 @@ export async function NewInvoice({ kind, searchParams }: { kind: InvoiceKind; se
     memo: "",
     lines: [],
   };
+  const startAccount = contact?.defaultAccountCode ? entities[0].accounts.find((a) => a.code === contact.defaultAccountCode) : undefined;
+  if (startAccount) initial.lines = [{ description: "", quantity: "1", price: "", accountId: startAccount.id }];
   return (
     <div className="mt-6 max-w-5xl">
       <InvoiceForm kind={kind} entities={entities} contacts={contacts} initial={initial} />
@@ -225,9 +240,20 @@ export async function EditInvoice({ kind, params }: { kind: InvoiceKind; params:
 
 // ─── Detail ─────────────────────────────────────────────────────────────────
 
-export async function InvoiceDetail({ kind, params }: { kind: InvoiceKind; params: Promise<{ id: string }> }) {
-  const { organization, role } = await requireMember();
+export async function InvoiceDetail({
+  kind,
+  params,
+  searchParams,
+}: {
+  kind: InvoiceKind;
+  params: Promise<{ id: string }>;
+  searchParams?: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  const { organization, role, user } = await requireMember();
   const { id } = await params;
+  const query = (await searchParams) ?? {};
+  const pick = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
+  const notice = { error: pick(query.error), done: pick(query.done), similar: pick(query.similar) === "1" };
   const words = kindWords[kind];
   const invoice = await db.invoice.findFirst({
     where: { id, kind, entity: { organizationId: organization.id } },
@@ -418,11 +444,26 @@ export async function InvoiceDetail({ kind, params }: { kind: InvoiceKind; param
         </section>
       ) : null}
 
+      {notice.error ? <p role="alert" className="rounded-lg bg-bad-soft px-3 py-2 text-sm text-bad">{notice.error}</p> : null}
+      {notice.done ? <p role="status" className="rounded-lg bg-good-soft px-3 py-2 text-sm text-good">{notice.done}</p> : null}
+
       {canEdit && invoice.status === "DRAFT" ? (
         <section className="flex flex-wrap items-start gap-6 rounded-lg border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-950">
           <div>
             <h3 className="mb-2 font-semibold">Ready?</h3>
-            <RecordButton id={invoice.id} label={`Record ${words.one} in the books`} />
+            {kind === "BILL" && invoice.entity.billApprovalRequired ? (
+              invoice.submittedById === null ? (
+                <RecordButton id={invoice.id} label="Send for approval" similar={notice.similar} note="Bill approval is on: an admin or owner other than you records it." />
+              ) : invoice.submittedById === user.id || !hasRole(role, "ADMIN") ? (
+                <p className="max-w-md text-sm text-zinc-600 dark:text-zinc-400">
+                  Waiting for approval since {invoice.submittedAt?.toLocaleDateString("en-US")}. An admin or owner other than the person who sent it records it. Editing the draft takes it back.
+                </p>
+              ) : (
+                <RecordButton id={invoice.id} label="Approve and record" similar={notice.similar} note="Sent for approval. Check it against the vendor's invoice, then record it." />
+              )
+            ) : (
+              <RecordButton id={invoice.id} label={`Record ${words.one} in the books`} similar={notice.similar} />
+            )}
           </div>
           <form action={deleteDraftAction} className="mt-8">
             <input type="hidden" name="id" value={invoice.id} />

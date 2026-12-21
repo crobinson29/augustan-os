@@ -19,6 +19,10 @@ import {
   RECEIVABLE_CODE,
   recordingLines,
 } from "./invoices";
+import { billDuplicates, whyNotApproveBill } from "./bills";
+
+/** A recorded bill from the same vendor has the same total within a few days: needs "record anyway". */
+export class SimilarBillError extends PostingError {}
 
 type Tx = Prisma.TransactionClient;
 
@@ -96,7 +100,11 @@ export async function saveDraft(
     if (!existing) throw new PostingError(`${words.title} not found.`);
     if (existing.status !== "DRAFT") throw new PostingError(`This ${words.one} is already recorded; void it instead of changing it.`);
     await tx.invoiceLine.deleteMany({ where: { invoiceId: existing.id } });
-    const updated = await tx.invoice.update({ where: { id: existing.id }, data: { ...data, lines: { create: lines } } });
+    // A changed draft needs approving again.
+    const updated = await tx.invoice.update({
+      where: { id: existing.id },
+      data: { ...data, submittedById: null, submittedAt: null, lines: { create: lines } },
+    });
     await audit(tx, input, "update", updated.id, { kind: d.kind, total: total.toString(), contact: contact.name });
     return updated;
   }
@@ -110,12 +118,13 @@ export async function saveDraft(
 /** Records a draft in the books: it gets its number and can then be paid. */
 export async function recordInvoice(
   tx: Tx,
-  input: { organizationId: string; invoiceId: string; actorId: string | null; source?: EntrySource },
+  input: { organizationId: string; invoiceId: string; actorId: string | null; source?: EntrySource; allowSimilar?: boolean },
 ) {
   const invoice = await lockInvoice(tx, input.organizationId, input.invoiceId);
   const words = kindWords[invoice.kind];
   if (invoice.status !== "DRAFT") throw new PostingError(`This ${words.one} is already recorded.`);
   if (invoice.total <= 0n) throw new PostingError(`This ${words.one} has nothing to charge yet.`);
+  if (invoice.kind === "BILL") await checkDuplicates(tx, invoice, input.allowSimilar === true);
   const control = await controlAccount(tx, invoice.entityId, invoice.kind);
 
   // Numbers 1, 2, 3… per company and kind; the lock stops two people getting the same one.
@@ -137,6 +146,55 @@ export async function recordInvoice(
   const updated = await tx.invoice.update({ where: { id: invoice.id }, data: { status: "OPEN", number, entryId: entry.id } });
   await audit(tx, input, "update", invoice.id, { status: "OPEN", number: formatInvoiceNumber(invoice.kind, number) });
   return updated;
+}
+
+/** Refuses a bill whose vendor invoice number is already recorded; asks about look-alikes. */
+async function checkDuplicates(
+  tx: Tx,
+  bill: { id: string; entityId: string; contactId: string; reference: string | null; total: bigint; issueDate: Date; status: string; contact: { name: string } },
+  allowSimilar: boolean,
+) {
+  const others = await tx.invoice.findMany({
+    where: { entityId: bill.entityId, kind: "BILL", contactId: bill.contactId, status: { in: ["OPEN", "PAID"] } },
+    select: { id: true, number: true, contactId: true, reference: true, total: true, issueDate: true, status: true },
+  });
+  const found = billDuplicates(bill, others);
+  if (found.exact) {
+    throw new PostingError(
+      `${bill.contact.name}'s invoice ${bill.reference} is already recorded as ${formatInvoiceNumber("BILL", found.exact.number)}. Delete this draft, or fix the invoice number.`,
+    );
+  }
+  if (found.similar.length > 0 && !allowSimilar) {
+    const list = found.similar.map((o) => `${formatInvoiceNumber("BILL", o.number)} (${o.issueDate.toISOString().slice(0, 10)})`).join(", ");
+    throw new SimilarBillError(
+      `${bill.contact.name} already has a bill for the same amount a few days apart: ${list}. If this is a different bill, tick "Record anyway".`,
+    );
+  }
+}
+
+/**
+ * With bill approval on: the first person asks for the bill to be recorded (it stays a
+ * draft); an admin or owner other than them then records it. Returns "submitted" when it
+ * now waits, or "record" when this person may record it now.
+ */
+export async function billApprovalStep(
+  tx: Tx,
+  input: { organizationId: string; invoiceId: string; actorId: string; role: string },
+): Promise<"submitted" | "record"> {
+  const bill = await lockInvoice(tx, input.organizationId, input.invoiceId);
+  if (bill.kind !== "BILL") return "record";
+  const entity = await tx.entity.findUniqueOrThrow({ where: { id: bill.entityId }, select: { billApprovalRequired: true } });
+  if (!entity.billApprovalRequired) return "record";
+  if (bill.status !== "DRAFT") throw new PostingError("This bill is already recorded.");
+  if (!bill.submittedById) {
+    await tx.invoice.update({ where: { id: bill.id }, data: { submittedById: input.actorId, submittedAt: new Date() } });
+    await audit(tx, { organizationId: input.organizationId, actorId: input.actorId }, "update", bill.id, { submittedForApproval: true });
+    return "submitted";
+  }
+  const why = whyNotApproveBill(bill, input.actorId, input.role);
+  if (why) throw new PostingError(why);
+  await audit(tx, { organizationId: input.organizationId, actorId: input.actorId }, "approve", bill.id, { submittedById: bill.submittedById });
+  return "record";
 }
 
 /** Deletes a draft (it was never in the books). */
@@ -260,7 +318,7 @@ async function controlAccount(tx: Tx, entityId: string, kind: InvoiceKind) {
 function audit(
   tx: Tx,
   input: { organizationId: string; actorId: string | null },
-  action: "create" | "update" | "delete" | "void",
+  action: "create" | "update" | "delete" | "void" | "approve",
   objectId: string,
   after: Prisma.InputJsonValue,
   objectType = "Invoice",
