@@ -180,6 +180,9 @@ export async function reverseEntry(
   if ((original.kind === "INVOICE" || original.kind === "BILL" || original.kind === "PAYMENT") && !input.allowDocument) {
     throw new PostingError("Change this from its invoice or bill (void it, or undo the payment).");
   }
+  if (original.kind === "INVENTORY" && !input.allowDocument) {
+    throw new PostingError("This records an inventory count. To undo it, reopen the count (Inventory → Counts).");
+  }
   if (original.kind === "PAYROLL" && !input.allowDocument) {
     throw new PostingError("This records a pay run. To undo it, void the pay run (Payroll → Pay runs).");
   }

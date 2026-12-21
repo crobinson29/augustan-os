@@ -116,7 +116,7 @@ Shared test code lives in `tests/support/`.)
 
 ## Status: what's built and what's missing
 
-_Checked 2026-12-21: 630 tests passing._
+_Checked 2026-12-21: 646 tests passing._
 
 ### 1. Dashboard: mostly built
 
@@ -569,6 +569,29 @@ Bills (`/bills`) gained, with pure rules in [bills.ts](src/modules/operations/bi
   added, audited), accounts by code or name (else the vendor's default), shops with `matchLocation`, and skips bills already
   entered. Everything comes in as drafts. Sample [docs/samples/bills-sample.csv](docs/samples/bills-sample.csv).
 - Not done (need paid or outside services): reading bill PDFs or photos (OCR/AI), bills by email, vendor portals.
+
+## Module 4: inventory and recipe costing (2026-12-21)
+
+**Inventory & recipes** (`/inventory`, sidebar under Business; tabs Items / Counts / Recipes). Pure rules in
+[inventory.ts](src/modules/inventory/inventory.ts) (tests in `tests/inventory.test.ts`), database side in inventory-data.ts.
+- **Items** (`inventory_items`, per company): counted/bought by a count unit (case, tub) holding `sizeMilli` recipe units
+  (oz, each); `unitCost` = cents per count unit; cost account (cost of sales or expense); par. Changing a cost adds a row to
+  `inventory_item_costs` (append-only, with a note). Recipe math works in hundredths of a cent (`formatHc`), rounded to
+  cents only for totals.
+- **Counts** (`inventory_counts`, one per shop per day; lines freeze the cost of the day): Save, then "Save and finish". Finishing
+  can record the change in stock value: account 1300 (created, audited, if missing) for that shop moves to the counted value
+  against a chosen cost account (`inventoryEntryLines`), entry kind **INVENTORY**, ref `inventory:<id>`, dated the count day.
+  INVENTORY entries can't be edited or reversed from Transactions; **Reopen** (admins, newest finished count of the shop only)
+  reverses it. Counts are finished in date order. Each finished count shows usage since the previous one (`usageSincePrevious`:
+  start + charged to the items' cost accounts at that shop − end; share of the shop's net sales), and items below par.
+- **Recipes** (`recipes`, `recipe_lines`): lines are items (recipe units) or other recipes (portions); `recipeCost` costs per
+  portion from today's item costs and reports loops (`makesLoop` refuses them on save). Menu items (with a price) show food
+  cost %, profit a portion and the price that would hit the target (`Entity.targetFoodCostBp`, entered on the Recipes tab by admins).
+- Demo ([prisma/demo-inventory.ts](prisma/demo-inventory.ts), tests in `tests/demo-inventory.test.ts`): 12 items, 5 recipes
+  (one prep recipe used in the sundae), counts on 2026-10-31 and 2026-11-30 per shop, **finished without entries** so the demo
+  books are unchanged; target 25%. Deleting a company must delete its counts, recipe lines, recipes and items first (the demo reset does).
+- Not done: theoretical vs actual usage per item (needs item-level sales from the POS), item costs from bill lines, waste logs,
+  transfers between shops.
 
 ## No brand or company names on screen (2026-12-21, user rule)
 
