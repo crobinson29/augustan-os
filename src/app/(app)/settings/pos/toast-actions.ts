@@ -52,11 +52,15 @@ export async function saveToastShops(_prev: ToastState, form: FormData): Promise
   if ("error" in plan) return { error: plan.error };
   if (plan.updates.length === 0 && plan.creates.length === 0) return { done: "Nothing changed." };
 
-  // A POS location ID can belong to one location only, in any company.
+  // A POS location ID can belong to one location only within this organization (any of its
+  // companies). Other organizations are never looked at: each fetches with its own credentials.
   const touched = plan.updates.map((u) => u.id);
   const wanted = [...plan.updates, ...plan.creates].map((c) => c.toastGuid).filter((g): g is string => g !== null);
   const taken = wanted.length
-    ? await db.location.findFirst({ where: { toastGuid: { in: wanted }, id: { notIn: touched } }, select: { entityId: true } })
+    ? await db.location.findFirst({
+        where: { toastGuid: { in: wanted }, id: { notIn: touched }, entity: { organizationId: ctx.organization.id } },
+        select: { entityId: true },
+      })
     : null;
   if (taken) return { error: "One of those POS location IDs is already linked to another location." };
   // Location names are unique within a company, archived ones included.

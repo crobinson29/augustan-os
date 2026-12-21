@@ -252,7 +252,7 @@ model Location {
   /// Optional short code, e.g. "S1".
   code           String?
   /// The shop's ID in the POS (a restaurant GUID, or a Square location ID), for fetching its sales.
-  toastGuid      String?   @unique @map("toast_guid")
+  toastGuid      String?   @map("toast_guid")
   /// Weekdays the shop is always closed (0 = Sunday … 6 = Saturday): no sales expected.
   closedWeekdays Int[]     @default([]) @map("closed_weekdays")
   archivedAt     DateTime? @map("archived_at")
@@ -274,6 +274,8 @@ model Location {
   closedDays      ShopClosedDay[]
 
   @@unique([entityId, name])
+  /// A POS location ID once per company (other organizations may use the same ID with their own POS).
+  @@unique([entityId, toastGuid])
   @@map("locations")
 }
 

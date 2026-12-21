@@ -34,9 +34,14 @@ export async function addMember(_prev: AddMemberState, form: FormData): Promise<
 
   const existing = await db.user.findUnique({
     where: { email: values.email },
-    include: { memberships: { where: { organizationId: ctx.organization.id } } },
+    select: { id: true, memberships: { select: { organizationId: true } } },
   });
-  if (existing?.memberships.length) return fail("That person is already a member.");
+  if (existing?.memberships.some((m) => m.organizationId === ctx.organization.id)) return fail("That person is already a member.");
+  // Organizations are kept apart: a login that belongs to another organization can't be pulled
+  // into this one (and nothing about it, such as its name, is shown here).
+  if (existing?.memberships.length) {
+    return fail("That email is already used by an Augustan login of another organization. Use a different email for them.");
+  }
 
   const added = await db.$transaction(async (tx) => {
     // Someone who already has an Augustan login keeps their password.
@@ -53,7 +58,7 @@ export async function addMember(_prev: AddMemberState, form: FormData): Promise<
       objectId: membership.id,
       after: { email: values.email, role },
     });
-    return { name: existing?.name ?? values.name, email: values.email, temporaryPassword: created?.temporaryPassword ?? null };
+    return { name: values.name, email: values.email, temporaryPassword: created?.temporaryPassword ?? null };
   });
   refresh();
   return { added };

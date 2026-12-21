@@ -1,0 +1,187 @@
+/**
+ * Two made-up organizations for the isolation tests, "Alpha" and "Bravo", each with an owner,
+ * a company, a shop and one of every kind of record a page or download can open by ID. Every
+ * name and amount of one organization is easy to spot, so a test can prove the other never
+ * sees it.
+ */
+import { db } from "@/lib/db";
+import { createPasswordUser } from "@/lib/users";
+import { createDefaultChart } from "@/modules/finance/default-chart";
+import { postEntry } from "@/modules/finance/post-entry";
+
+export type SeededOrg = {
+  label: "Alpha" | "Bravo";
+  organizationId: string;
+  userId: string;
+  email: string;
+  password: string;
+  entityId: string;
+  locationId: string;
+  /** Text and amounts that only this organization's pages may show. */
+  markers: string[];
+  ids: {
+    saleEntryId: string;
+    accountId: string;
+    contactId: string;
+    invoiceId: string;
+    billId: string;
+    itemId: string;
+    recipeId: string;
+    countId: string;
+    purchaseOrderId: string;
+    employeeId: string;
+    payRunId: string;
+    reconciliationId: string;
+    documentId: string;
+    chatId: string;
+  };
+};
+
+const day = (s: string) => new Date(`${s}T00:00:00Z`);
+
+/** A 1×1 PNG, so the document has a real file. */
+const PNG = Buffer.from(
+  "89504e470d0a1a0a0000000d4948445200000001000000010806000000" +
+    "1f15c4890000000d49444154789c6300010000000500010d0a2db40000000049454e44ae426082",
+  "hex",
+);
+
+async function seedOrg(label: "Alpha" | "Bravo", saleCents: bigint): Promise<SeededOrg> {
+  const lower = label.toLowerCase();
+  return db.$transaction(
+    async (tx) => {
+      const { user, temporaryPassword } = await createPasswordUser(tx, {
+        name: `${label} Owner`,
+        email: `owner@${lower}.isolation.test`,
+      });
+      const org = await tx.organization.create({ data: { name: `${label} Test Group`, slug: `${lower}-isolation-test` } });
+      await tx.membership.create({ data: { userId: user.id, organizationId: org.id, role: "OWNER" } });
+      const entity = await tx.entity.create({ data: { organizationId: org.id, name: `${label} Foods LLC` } });
+      const location = await tx.location.create({ data: { entityId: entity.id, name: `${label} Main`, code: "S1" } });
+      await createDefaultChart(tx, { organizationId: org.id, entityId: entity.id, templateId: "food-franchise", actorId: user.id });
+      const accounts = new Map(
+        (await tx.ledgerAccount.findMany({ where: { entityId: entity.id }, select: { id: true, code: true } })).map((a) => [a.code, a.id]),
+      );
+      const acct = (code: string) => {
+        const id = accounts.get(code);
+        if (!id) throw new Error(`No account ${code}`);
+        return id;
+      };
+
+      const sale = await postEntry(tx, {
+        organizationId: org.id,
+        entityId: entity.id,
+        date: day("2026-11-10"),
+        memo: `${label} sale marker`,
+        kind: "MONEY_IN",
+        lines: [
+          { accountId: acct("1000"), locationId: location.id, debit: saleCents, credit: 0n },
+          { accountId: acct("4000"), locationId: location.id, debit: 0n, credit: saleCents },
+        ],
+        actorId: user.id,
+      });
+      await postEntry(tx, {
+        organizationId: org.id,
+        entityId: entity.id,
+        date: day("2026-11-12"),
+        memo: `${label} wages marker`,
+        kind: "MONEY_OUT",
+        lines: [
+          { accountId: acct("6000"), locationId: location.id, debit: saleCents / 4n, credit: 0n },
+          { accountId: acct("1000"), locationId: location.id, debit: 0n, credit: saleCents / 4n },
+        ],
+        actorId: user.id,
+      });
+
+      const contact = await tx.contact.create({
+        data: { organizationId: org.id, name: `${label} Vendor Co`, isVendor: true, isCustomer: true },
+      });
+      const line = (accountId: string) => ({
+        create: [{ position: 0, description: `${label} line marker`, quantityMilli: 1000, unitPrice: 4321n, amount: 4321n, accountId }],
+      });
+      const invoice = await tx.invoice.create({
+        data: { entityId: entity.id, kind: "INVOICE", contactId: contact.id, issueDate: day("2026-11-15"), dueDate: day("2026-12-15"), lines: line(acct("4000")) },
+      });
+      const bill = await tx.invoice.create({
+        data: { entityId: entity.id, kind: "BILL", contactId: contact.id, issueDate: day("2026-11-15"), dueDate: day("2026-12-15"), lines: line(acct("6000")) },
+      });
+
+      const item = await tx.inventoryItem.create({
+        data: { entityId: entity.id, name: `${label} Vanilla Tub`, baseUnit: "oz", countUnit: "tub", sizeMilli: 384000, unitCost: 4200n },
+      });
+      const recipe = await tx.recipe.create({ data: { entityId: entity.id, name: `${label} Sundae` } });
+      const count = await tx.inventoryCount.create({ data: { entityId: entity.id, locationId: location.id, date: day("2026-11-30") } });
+      const order = await tx.purchaseOrder.create({
+        data: { entityId: entity.id, number: 1, contactId: contact.id, orderDate: day("2026-11-20"), memo: `${label} order marker` },
+      });
+      const employee = await tx.employee.create({
+        data: { entityId: entity.id, locationId: location.id, firstName: label, lastName: "Employee", hourlyRate: 1500n, hiredOn: day("2026-01-05") },
+      });
+      const payRun = await tx.payRun.create({
+        data: {
+          entityId: entity.id,
+          periodStart: day("2026-11-01"),
+          periodEnd: day("2026-11-14"),
+          payDate: day("2026-11-20"),
+          payFrequency: "BIWEEKLY",
+          workState: "MS",
+          cardTipPayout: "PAYCHECK",
+          ratesYear: 2026,
+        },
+      });
+      const reconciliation = await tx.bankReconciliation.create({
+        data: { entityId: entity.id, accountId: acct("1000"), statementDate: day("2026-11-30"), statementBalance: 0n },
+      });
+      const document = await tx.document.create({
+        data: {
+          organizationId: org.id,
+          title: `${label} Lease`,
+          fileName: `${lower}-lease.png`,
+          mimeType: "image/png",
+          size: PNG.length,
+          sha256: `${lower}`.padEnd(64, "0"),
+          file: { create: { data: PNG } },
+        },
+      });
+      const chat = await tx.chatMessage.create({
+        data: { userId: user.id, organizationId: org.id, question: `${label} private question`, answer: `${label} private answer` },
+      });
+
+      const dollars = `${(saleCents / 100n).toLocaleString("en-US")}.${String(saleCents % 100n).padStart(2, "0")}`;
+      return {
+        label,
+        organizationId: org.id,
+        userId: user.id,
+        email: user.email,
+        password: temporaryPassword,
+        entityId: entity.id,
+        locationId: location.id,
+        markers: [label, dollars],
+        ids: {
+          saleEntryId: sale.id,
+          accountId: acct("4000"),
+          contactId: contact.id,
+          invoiceId: invoice.id,
+          billId: bill.id,
+          itemId: item.id,
+          recipeId: recipe.id,
+          countId: count.id,
+          purchaseOrderId: order.id,
+          employeeId: employee.id,
+          payRunId: payRun.id,
+          reconciliationId: reconciliation.id,
+          documentId: document.id,
+          chatId: chat.id,
+        },
+      };
+    },
+    { timeout: 60_000 },
+  );
+}
+
+/** Alpha sells $1,111.11 and Bravo $9,876.54, so either amount on the other's page is a leak. */
+export async function seedTwoOrgs(): Promise<{ a: SeededOrg; b: SeededOrg }> {
+  const a = await seedOrg("Alpha", 111_111n);
+  const b = await seedOrg("Bravo", 987_654n);
+  return { a, b };
+}

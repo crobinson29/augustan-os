@@ -102,6 +102,7 @@ npm run db:migrate     # create/update the database tables
 npm run db:seed        # add the sample company (safe to run twice)
 npm run dev            # start the app at http://localhost:3000
 npm test               # run the automatic checks
+npm run test:isolation # build, then prove two organizations can't see each other (local test database)
 npm run lint           # check for common code mistakes
 npm run build          # check the app builds for production
 npm run db:studio      # browse the database in the browser
@@ -117,7 +118,7 @@ Shared test code lives in `tests/support/`.)
 
 ## Status: what's built and what's missing
 
-_Checked 2026-12-21: 760 tests passing._
+_Checked 2026-12-21: 785 tests passing, plus 96 organization-isolation tests (`npm run test:isolation`)._
 
 ### 1. Dashboard: mostly built
 
@@ -383,7 +384,7 @@ PDFs come from our own small writer ([src/lib/pdf.ts](src/lib/pdf.ts)), no packa
     `toast_connections`), the ID and secret sealed with AES-256-GCM ([secret-box.ts](src/lib/secret-box.ts), key derived
     from `BETTER_AUTH_SECRET`, the organization id bound in, so changing that secret means entering them again); only the
     last 4 of the ID are ever shown, audits record no secrets. No `TOAST_*` env vars;
-    each shop's Toast restaurant GUID in `Location.toastGuid` (migration `location_toast_guid`, admins set it on
+    each shop's Toast restaurant GUID in `Location.toastGuid` (migration `location_toast_guid`; unique per company since `pos_id_per_company`; admins set it on
     that tab). [toast-api.ts](src/modules/finance/toast-api.ts) (pure: `toastDayTotals` from ordersBulk orders +
     that day's refunded payments; payment amount excludes the tip, so card = amount + tip; deferred items = gift
     cards sold; gratuity service charges = tips; cash rounding to over/short), [toast-client.ts](src/modules/finance/toast-client.ts)
@@ -749,6 +750,30 @@ Settings → POS Connection → **Your POS**: "Square (access token)" or "Other 
   `posClientFor`, so fetching, backfill, the nightly job and the duplicate checks are shared. Checked end to end against a fake
   Square on 127.0.0.1 (the row's api_host changed by hand; the demo rebuilt afterwards).
 - Not done: Square's own payouts (deposits) or item-level sales; refunds don't split tax and tips back out.
+
+## Organization isolation (2026-12-21)
+
+Reviewed every page, server action, download route, report, export and Ask Augustan tool: each reads only the signed-in
+user's organization (requireMember / requireRole, then an organization or entity filter on every query, linked IDs checked
+against the company). Two gaps were found and fixed:
+- **Adding a member** (Settings) looked up the email across all organizations: it showed that person's stored name and could
+  pull another organization's login in. Now an email used by another organization's login is refused, and the reply only
+  repeats the name typed.
+- **POS location IDs** were unique across all organizations, so one organization could block (or learn of) another's ID.
+  Now unique per company: `@@unique([entityId, toastGuid])` (migration `pos_id_per_company`), checked within the organization.
+- **404 for other organizations' records**: with Cache Components a page that calls `notFound()` has already started
+  streaming, so the status stayed 200 (the "not found" screen showed, no data). The proxy now checks addresses that open one
+  record by ID (`recordRoute` in [record-routes.ts](src/lib/record-routes.ts), tests in `tests/record-routes.test.ts`; lookups in
+  record-access-data.ts) and answers **404** before the page starts when the record isn't in the user's organization. Pages
+  keep their own checks. New record pages under `[id]` must be added to `recordRoute`. A plain `src/app/not-found.tsx` shows.
+
+**Isolation tests** (`npm run test:isolation`, config `vitest.isolation.config.mts`, files in `tests/isolation/`, kept out
+of `npm test`): a separate local database named after `DATABASE_URL`'s plus `_isolation_test` (refuses anything not on
+localhost or not ending in `_test`), emptied and given two organizations, Alpha and Bravo (seed.ts: owner, company, shop and
+one of every record kind). `website.test.ts` signs in as Alpha on the built app (port 3999): Bravo's record pages and
+downloads are 404 (Alpha's own are 200), and no page, report or export shows Bravo's names, amounts or IDs, even with Bravo's
+company in the address. `in-process.test.ts` runs every Ask Augustan tool and the chat as Alpha, and 27 server actions with
+Bravo's IDs; Bravo's rows are compared before and after. Never point it at production.
 
 ## Sign-in security (before the first real user, 2026-12-20)
 
