@@ -30,6 +30,7 @@ const sections: { title: string; items: NavItem[] }[] = [
       { href: "/bills", label: "Bills" },
       { href: "/inventory", label: "Inventory & recipes" },
       { href: "/purchasing", label: "Purchasing" },
+      { href: "/schedule", label: "Schedule" },
       { href: "/payroll", label: "Payroll" },
     ],
   },

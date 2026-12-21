@@ -199,6 +199,8 @@ model Entity {
   billApprovalRequired Boolean   @default(false) @map("bill_approval_required")
   /// Target food cost for recipes, in basis points (3000 = 30%); entered on the Recipes page.
   targetFoodCostBp     Int?      @map("target_food_cost_bp")
+  /// Target scheduled labor as a share of sales, in basis points (2800 = 28%). Entered on Schedule.
+  targetLaborBp        Int?      @map("target_labor_bp")
   /// Months closed on the Month-end close page lock the books through this day (separate
   /// from booksClosedThrough, which only year-end closes set). See month-close.ts.
   monthsClosedThrough  DateTime? @map("months_closed_through") @db.Date
@@ -218,6 +220,7 @@ model Entity {
   inventoryCounts    InventoryCount[]
   recipes            Recipe[]
   purchaseOrders     PurchaseOrder[]
+  shifts             Shift[]
   monthCloses        MonthClose[]
   closeTaskTemplates CloseTaskTemplate[]
   invoices           Invoice[]
@@ -254,6 +257,8 @@ model Location {
   salesDayStats   SalesDayStat[]
   inventoryCounts InventoryCount[]
   purchaseOrders  PurchaseOrder[]
+  shifts          Shift[]
+  scheduleWeeks   ScheduleWeek[]
 
   @@unique([entityId, name])
   @@map("locations")
@@ -873,6 +878,7 @@ model Employee {
   location   Location            @relation(fields: [locationId], references: [id], onDelete: NoAction)
   payChanges EmployeePayChange[]
   payLines   PayRunLine[]
+  shifts     Shift[]
 
   @@index([entityId, terminatedOn])
   @@map("employees")
@@ -1350,4 +1356,45 @@ model PurchaseOrderLine {
 
   @@index([orderId])
   @@map("purchase_order_lines")
+}
+
+// ─── Scheduling (Module 6) ─────────────────────────────────────────────────
+
+/// One planned shift. Not part of the books: a week is saved by replacing its shifts.
+model Shift {
+  id           String   @id @default(uuid(7)) @db.Uuid
+  entityId     String   @map("entity_id") @db.Uuid
+  /// The shop worked at (can differ from the employee's home shop).
+  locationId   String   @map("location_id") @db.Uuid
+  employeeId   String   @map("employee_id") @db.Uuid
+  date         DateTime @db.Date
+  /// Minutes after midnight of the date; the end can pass midnight (up to 2880).
+  startMinute  Int      @map("start_minute")
+  endMinute    Int      @map("end_minute")
+  /// Unpaid break.
+  breakMinutes Int      @default(0) @map("break_minutes")
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  entity   Entity   @relation(fields: [entityId], references: [id], onDelete: Cascade)
+  location Location @relation(fields: [locationId], references: [id], onDelete: Cascade)
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@index([locationId, date])
+  @@index([employeeId, date])
+  @@map("shifts")
+}
+
+/// A shop's week (Monday start): when it was last saved and published.
+model ScheduleWeek {
+  id            String    @id @default(uuid(7)) @db.Uuid
+  locationId    String    @map("location_id") @db.Uuid
+  weekStart     DateTime  @map("week_start") @db.Date
+  savedAt       DateTime? @map("saved_at")
+  publishedAt   DateTime? @map("published_at")
+  publishedById String?   @map("published_by_id") @db.Uuid
+
+  location Location @relation(fields: [locationId], references: [id], onDelete: Cascade)
+
+  @@unique([locationId, weekStart])
+  @@map("schedule_weeks")
 }

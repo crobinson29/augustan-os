@@ -11,6 +11,9 @@ import { requireMember } from "@/lib/session";
 import { formatBps } from "@/modules/finance/calculators";
 import { addDays, flashNotes, isDay, type FlashRow } from "@/modules/finance/flash";
 import { latestSalesDay, loadFlash } from "@/modules/finance/flash-data";
+import { hasRole } from "@/lib/roles";
+import { hoursText, laborPercent, weekStart } from "@/modules/scheduling/schedule";
+import { scheduledLaborOn } from "@/modules/scheduling/schedule-data";
 import { ledgerHref } from "../reports/report-parts";
 
 export default function FlashPage({ searchParams }: PageProps<"/flash">) {
@@ -48,7 +51,7 @@ function Diff({ cents, fmt }: { cents: bigint | null; fmt: (c: bigint) => string
 }
 
 async function Flash({ searchParams }: { searchParams: PageProps<"/flash">["searchParams"] }) {
-  const { organization } = await requireMember();
+  const { organization, role } = await requireMember();
   const params = await searchParams;
   const entities = await db.entity.findMany({
     where: { organizationId: organization.id, archivedAt: null },
@@ -75,6 +78,12 @@ async function Flash({ searchParams }: { searchParams: PageProps<"/flash">["sear
   const ledger = (code: string, r: FlashRow) =>
     ledgerHref({ scope: entity.id, entity: entity.id, code, from: day!, to: day!, location: r.id ?? undefined });
   const notes = flashNotes(data.rows, fmt);
+  const labor = await scheduledLaborOn(entity.id, day);
+  // Wages are payroll details: only admins and owners see the money.
+  const seesWages = hasRole(role, "ADMIN");
+  const laborRows = data.rows.filter((r) => r.id && labor.has(r.id));
+  const laborTotal = { minutes: laborRows.reduce((t, r) => t + labor.get(r.id!)!.minutes, 0), wages: laborRows.reduce((t, r) => t + labor.get(r.id!)!.wages, 0n) };
+  const scheduleHref = (shop: string) => `/schedule?${new URLSearchParams({ entity: entity.id, shop, week: weekStart(day!) })}`;
   const p = data.periods;
   const all = [...data.rows, data.total];
   const anyBudget = all.some((r) => r.budget !== null);
@@ -182,6 +191,53 @@ async function Flash({ searchParams }: { searchParams: PageProps<"/flash">["sear
           {anyOrders ? "" : " Orders and average check show when sales come in through the POS connection."}
         </p>
       </section>
+
+      {laborRows.length ? (
+        <section className={card}>
+          <h2 className="text-sm font-semibold">Scheduled labor</h2>
+          <p className="mb-3 text-xs text-muted">From the schedule, not timecards.{seesWages ? " Wages at each person's rate, before employer taxes and tips." : ""}</p>
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="border-b border-line text-left text-xs text-muted">
+                <th className="py-1.5 font-medium">Shop</th>
+                <th className="py-1.5 text-right font-medium">Hours</th>
+                {seesWages ? <th className="py-1.5 text-right font-medium">Wages</th> : null}
+                {seesWages ? <th className="py-1.5 text-right font-medium">% of net sales</th> : null}
+              </tr>
+            </thead>
+            <tbody>
+              {laborRows.map((r) => {
+                const l = labor.get(r.id!)!;
+                const bp = r.recorded ? laborPercent(l.wages, r.netSales) : null;
+                return (
+                  <tr key={r.id} className="border-b border-line/60">
+                    <td className="py-1.5"><Link href={scheduleHref(r.id!)} className="hover:text-accent hover:underline">{r.name}</Link></td>
+                    <td className="py-1.5 text-right tabular-nums">{hoursText(l.minutes)}</td>
+                    {seesWages ? <td className="py-1.5 text-right tabular-nums">{fmt(l.wages)}</td> : null}
+                    {seesWages ? <td className="py-1.5 text-right tabular-nums">{bp === null ? "–" : formatBps(bp)}</td> : null}
+                  </tr>
+                );
+              })}
+              {laborRows.length > 1 ? (
+                <tr className="font-medium">
+                  <td className="py-1.5">Total</td>
+                  <td className="py-1.5 text-right tabular-nums">{hoursText(laborTotal.minutes)}</td>
+                  {seesWages ? <td className="py-1.5 text-right tabular-nums">{fmt(laborTotal.wages)}</td> : null}
+                  {seesWages ? (
+                    <td className="py-1.5 text-right tabular-nums">
+                      {(() => {
+                        const sales = laborRows.reduce((t, r) => t + r.netSales, 0n);
+                        const bp = laborPercent(laborTotal.wages, sales);
+                        return bp === null ? "–" : formatBps(bp);
+                      })()}
+                    </td>
+                  ) : null}
+                </tr>
+              ) : null}
+            </tbody>
+          </table>
+        </section>
+      ) : null}
 
       <section className={card}>
         <h2 className="text-sm font-semibold">The last 14 days</h2>

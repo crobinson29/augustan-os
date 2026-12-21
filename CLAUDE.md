@@ -116,7 +116,7 @@ Shared test code lives in `tests/support/`.)
 
 ## Status: what's built and what's missing
 
-_Checked 2026-12-21: 652 tests passing._
+_Checked 2026-12-21: 679 tests passing._
 
 ### 1. Dashboard: mostly built
 
@@ -610,6 +610,32 @@ Bills (`/bills`) gained, with pure rules in [bills.ts](src/modules/operations/bi
 - Demo: two fictional suppliers (`demoSuppliers`) as the items' usual vendors, and PO-0001 sent to Downtown.
 - Deleting a company must delete its purchase orders first (the demo reset does).
 - Not done: partial receipts (one receipt per order), emailing orders (needs an email service), vendor catalogs / price lists.
+
+## Module 6: scheduling and labor (2026-12-21)
+
+**Schedule** (`/schedule`, sidebar under Business, before Payroll). Pure rules in [schedule.ts](src/modules/scheduling/schedule.ts)
+(tests in `tests/schedule.test.ts`), database side in schedule-data.ts.
+- Tables `shifts` (entity, shop, employee, date, start/end minutes after midnight, the end can pass midnight, unpaid break) and
+  `schedule_weeks` (one per shop per Monday: savedAt, publishedAt); `Entity.targetLaborBp` (migration `scheduling`). Shifts are
+  not books: saving a week replaces that shop-week's shifts (audited as ScheduleWeek).
+- Grid per shop and week: staff (home shop staff employed that week, plus anyone with shifts there or added with "Someone from
+  another shop", `?add=`) × Mon–Sun cells typed as `9-17`, `9:30a-2p`, `16-22/30` (break), several per day with commas
+  (`parseCell`; "9-5" means 9 to 5 pm; "18-2" runs past midnight; max 16 h). Other shops' shifts show under the cell.
+- Checks (`checkSchedule`, all shops together): overlaps and days not employed (`rateOn` null) block saving; over 40 hours a week
+  and less than 8 hours between shifts are warnings.
+- Footer: hours per day; for admins/owners only (`canSeePayroll`): wages (`costShifts`: rate of the day, minutes past 40 a
+  Monday week at 1.5×, no employer taxes or tips), sales expected (`forecastFor`: same weekday 364 days back, else the shop's
+  budget for the day) and labor % (red above the company's target, set on the page by admins).
+- Members and above save, "Copy last week" (only into an empty week; people no longer employed are left out), publish
+  ("changed since" when saved after), and "Download for staff" (`/schedule/export`, CSV with readable times and hours, no pay, audited).
+- **Daily flash** shows "Scheduled labor" per shop for the day (hours; wages and % of net sales for admins/owners), from
+  `scheduledLaborOn`. **Pay runs**: "Fill hours from the schedule" on a draft (intent `schedule` in `savePayRun`) puts each
+  person's scheduled hours per pay week (`payWeekHours`; `periodHours` for monthly / twice-a-month) and keeps typed tips;
+  people with no shifts keep their hours.
+- Demo ([prisma/demo-schedule.ts](prisma/demo-schedule.ts), tests in `tests/demo-schedule.test.ts`): weeks from 2026-11-23 to
+  2026-12-21 (the last not published), manager Tue–Sat, shift leads two evenings, crew three 4-hour shifts; target 30%.
+- Not done: timecards / clock-in (actual vs scheduled), staff logins to see their schedule, shift swaps and availability, texting or
+  emailing the schedule (needs an outside service).
 
 ## No brand or company names on screen (2026-12-21, user rule)
 
