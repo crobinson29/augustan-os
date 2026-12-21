@@ -56,6 +56,8 @@ const recordPages: [string, keyof SeededOrg["ids"]][] = [
   ["/payroll/employees/{id}", "employeeId"],
   ["/payroll/runs/{id}", "payRunId"],
   ["/bank/reconcile/{id}", "reconciliationId"],
+  ["/loans/{id}", "loanId"],
+  ["/loans/{id}/edit", "loanId"],
 ];
 
 /** Downloads that open one record by its ID. */
@@ -123,6 +125,9 @@ const listPages = (o: SeededOrg) => {
     `/schedule?${e}&shop=${o.locationId}`,
     `/schedule/timecards?${e}&shop=${o.locationId}`,
     `/schedule/time-clock?${e}&shop=${o.locationId}`,
+    `/loans?${e}`,
+    `/loans/new?${e}`,
+    `/forecast?${e}`,
     `/command`,
     `/tools`,
     `/settings`,

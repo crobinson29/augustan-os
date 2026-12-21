@@ -14,7 +14,7 @@ import { auditJson, recordAudit } from "../src/lib/audit";
 import { createDefaultChart } from "../src/modules/finance/default-chart";
 import { postEntry, saveOpeningBalances } from "../src/modules/finance/post-entry";
 import { recordInvoice, recordPayment, saveDraft } from "../src/modules/operations/invoice-posting";
-import { buildDemoBudget, buildDemoYear, DEMO_BUDGET_YEAR, DEMO_FIRST_DAY, DEMO_OPENING_DATE } from "./demo-data";
+import { buildDemoBudget, buildDemoYear, DEMO_BUDGET_YEAR, DEMO_FIRST_DAY, DEMO_OPENING_DATE, demoLoan } from "./demo-data";
 import { buildDemoStaff, DEMO_EMPLOYER_ADDRESS, DEMO_WORK_STATE, demoPayRuns, demoTimesheet } from "./demo-staff";
 import { defaultPayrollSettings } from "../src/modules/payroll/employees";
 import { createPayRun, recalculatePayRun, runSettings } from "../src/modules/payroll/pay-run-data";
@@ -91,6 +91,48 @@ async function main() {
   await ensureDemoOrderCounts();
   await ensureDemoInventory();
   await ensureDemoSchedule();
+  await ensureDemoLoan();
+}
+
+/** The SBA loan as a loan record, with its 24 payments already in the books matched to it (nothing new is posted). */
+async function ensureDemoLoan() {
+  const entity = await db.entity.findFirst({ where: { organization: { slug: DEMO_SLUG } }, include: { accounts: { select: { id: true, code: true } } } });
+  if (!entity) return;
+  if ((await db.loan.count({ where: { entityId: entity.id } })) > 0) return;
+  const account = (code: string) => entity.accounts.find((a) => a.code === code)?.id;
+  const [loanAccount, interest, bank] = [account("2700"), account("7000"), account("1010")];
+  if (!loanAccount || !interest || !bank) return;
+  const entries = await db.journalEntry.findMany({ where: { entityId: entity.id, memo: demoLoan.memo, reversedBy: null }, orderBy: { date: "asc" }, select: { id: true, date: true } });
+  await db.$transaction(async (tx) => {
+    const loan = await tx.loan.create({
+      data: {
+        entityId: entity.id,
+        name: demoLoan.name,
+        lender: demoLoan.lender,
+        kind: demoLoan.kind,
+        principal: demoLoan.principal,
+        rateMilli: demoLoan.rateMilli,
+        firstPaymentDate: new Date(`${demoLoan.firstPaymentDate}T00:00:00Z`),
+        termMonths: demoLoan.termMonths,
+        payment: demoLoan.payment,
+        loanAccountId: loanAccount,
+        interestAccountId: interest,
+        paidFromAccountId: bank,
+      },
+    });
+    await tx.loanPayment.createMany({
+      data: entries.map((e, i) => ({ loanId: loan.id, number: i + 1, date: e.date, entryId: e.id, recordedHere: false })),
+    });
+    await recordAudit(tx, {
+      organizationId: entity.organizationId,
+      actorId: null,
+      action: "create",
+      objectType: "Loan",
+      objectId: loan.id,
+      after: { name: demoLoan.name, payments: entries.length, source: "demo seed" },
+    });
+  });
+  console.log(`Added the demo loan with ${entries.length} payments matched.`);
 }
 
 /** Five weeks of demo shifts per shop (late November to late December 2026) and a 30% labor target. Not in the books. */
@@ -207,6 +249,8 @@ async function deleteDemoOrganization() {
     db.recipeLine.deleteMany({ where: { recipe: { entity: { organizationId: org.id } } } }),
     db.recipe.deleteMany({ where: { entity: { organizationId: org.id } } }),
     db.inventoryItem.deleteMany({ where: { entity: { organizationId: org.id } } }),
+    // Loan payments point at entries.
+    db.loan.deleteMany({ where: { entity: { organizationId: org.id } } }),
     db.journalEntry.deleteMany({ where: { entity: { organizationId: org.id } } }),
     db.organization.delete({ where: { id: org.id } }),
   ]);

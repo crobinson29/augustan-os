@@ -198,6 +198,8 @@ export type CashWeek = {
   bills: bigint;
   /** Open invoices customers should pay this week (overdue ones in the first week). */
   invoices: bigint;
+  /** Loan principal due this week (interest is already in costs). */
+  loans: bigint;
   net: bigint;
   closing: bigint;
 };
@@ -223,6 +225,8 @@ export function cashForecast(input: {
   months: readonly { month: string; netSales: bigint; cashCosts: bigint }[];
   bills: readonly DueItem[];
   invoices: readonly DueItem[];
+  /** Principal of scheduled loan payments not yet in the books, from tomorrow on (interest is already in the costs). */
+  loans?: readonly DueItem[];
 }): CashWeek[] {
   const weeks = input.weeks ?? 13;
   const byMonth = new Map(input.months.map((m) => [m.month, m]));
@@ -246,9 +250,10 @@ export function cashForecast(input: {
       items.filter((i) => (w === 0 ? i.due <= to : i.due >= from && i.due <= to)).reduce((s, i) => s + i.amount, 0n);
     const bills = due(input.bills);
     const invoices = due(input.invoices);
-    const net = sales - costs - bills + invoices;
+    const loans = (input.loans ?? []).filter((i) => i.due >= from && i.due <= to).reduce((s, i) => s + i.amount, 0n);
+    const net = sales - costs - bills + invoices - loans;
     cash += net;
-    out.push({ from, to, sales, costs, bills, invoices, net, closing: cash });
+    out.push({ from, to, sales, costs, bills, invoices, loans, net, closing: cash });
   }
   return out;
 }

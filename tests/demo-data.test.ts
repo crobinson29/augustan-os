@@ -4,7 +4,8 @@ import { costBreakdown, shopRatios } from "@/modules/finance/calculators";
 import { checkBalanced } from "@/modules/finance/journal";
 import type { AccountTotal } from "@/modules/finance/reports";
 import { budgetForPeriod, budgetRows, budgetVsActual } from "@/modules/finance/budgets";
-import { buildDemoBudget, buildDemoYear, DEMO_FIRST_DAY, DEMO_LAST_DAY, demoFindings, type DemoDraft } from "../prisma/demo-data";
+import { buildDemoBudget, buildDemoYear, DEMO_FIRST_DAY, DEMO_LAST_DAY, demoFindings, demoLoan, type DemoDraft } from "../prisma/demo-data";
+import { loanSchedule } from "@/modules/finance/loans";
 
 // Account ids are simply the account codes here, so lines are easy to read.
 const shops = ["S1", "S2", "S3", "S4"].map((code) => ({ id: code, code }));
@@ -171,6 +172,21 @@ describe("the 2026 budget", () => {
     const repairs = compare("2026-07", "2026-07", "S3")("6400");
     expect(repairs.budget).toBe(100_00n);
     expect(repairs.difference).toBe(2350_00n);
+  });
+
+  test("the loan record's schedule matches the demo's 24 SBA payments to the cent", () => {
+    const schedule = loanSchedule(demoLoan);
+    if ("error" in schedule) throw new Error(schedule.error);
+    const payments = drafts.filter((d) => d.memo === demoLoan.memo).sort((a, b) => a.date.getTime() - b.date.getTime());
+    expect(payments).toHaveLength(24);
+    payments.forEach((p, i) => {
+      const row = schedule.rows[i];
+      const on = (code: string) => p.lines.filter((l) => l.accountId === code).reduce((s, l) => s + l.debit, 0n);
+      expect(p.date.toISOString().slice(0, 10)).toBe(row.date);
+      expect(on("2700")).toBe(row.principal);
+      expect(on("7000")).toBe(row.interest);
+    });
+    expect(schedule.rows[23].balance).toBe(98_400_00n);
   });
 
   test("loan interest is exactly on budget every month", () => {

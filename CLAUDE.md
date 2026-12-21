@@ -119,7 +119,7 @@ Shared test code lives in `tests/support/`.)
 
 ## Status: what's built and what's missing
 
-_Checked 2026-12-21: 837 tests passing, plus 103 organization-isolation tests (`npm run test:isolation`)._
+_Checked 2026-12-21: 859 tests passing, plus 109 organization-isolation tests (`npm run test:isolation`)._
 
 ### 1. Dashboard: mostly built
 
@@ -685,7 +685,9 @@ Bills (`/bills`) gained, with pure rules in [bills.ts](src/modules/operations/bi
   through `saveBudget` (audited) for the whole company or one shop, replacing every income and cost account. Only next year, or this
   year in January (`budgetYears`), so finished months keep their budget. Refused when the year's budget is kept the other way
   (by shop vs whole company) so nothing counts twice.
-- Not done: forecasts by day, labor forecasts from the schedule, loan schedules in the cash forecast, saved scenarios.
+- The cash forecast takes loan principal due each week from Loans (`loanPrincipalDue`; interest is already in the costs; payments
+  already past due are left out). Owner draws and tax payments are not included.
+- Not done: forecasts by day, labor forecasts from the schedule, saved scenarios.
 
 ## Module 8: documents and vendor management (2026-12-21)
 
@@ -730,6 +732,27 @@ Eight more read-only tools in [tools-business.ts](src/modules/finance/tools-busi
   forecast going below zero (`cashFindings`), and documents expired or expiring within 30 days (`documentFindings`).
   New `FindingSource` kinds `bills`, `cash`, `documents`.
 - The AI system prompt and the period help mention the new tools; none of them writes anything.
+
+## Loans (2026-12-21)
+
+**Loans** (`/loans`, sidebar under Finance after Bank; record route `/loans/{id}(/edit)?` in record-routes.ts). Pure rules in
+[loans.ts](src/modules/finance/loans.ts) (tests in `tests/loans.test.ts`), database side in loan-data.ts.
+- Tables `loans` (company, name, lender, kind LEVEL = same payment every month / FIXED_PRINCIPAL = same principal plus interest,
+  amount, `rateMilli`, first payment date, term or payment, loan / interest / paid-from accounts, archivedAt) and `loan_payments`
+  (one per schedule number; the entry, `recordedHere`, optional interest move entry). Migration `loans`.
+- **Rates are thousandths of a percent** (`rateMilli`, 6875 = 6.875%): an exception to basis points, since loan rates have 3 decimals.
+- `loanSchedule`: monthly interest = balance × rate / 12, rounded half up per month; LEVEL payments from an exact bigint annuity; the
+  last payment clears the balance. Max 600 payments.
+- **Record payment #n** (members): one entry, kind **LOAN_PAYMENT**, ref `loan:<id>:<n>`: Dr loan account principal, Dr interest, Cr
+  bank. **This is payment #n** matches an entry already in the books (bank import, typed in) within 10 days (`paymentMatches`); if
+  it went all to one account, the interest can be moved (ref `loan-interest:<id>:<n>`). Payments in order only. **Undo** (admins,
+  newest only) reverses our own entries or unlinks a match. LOAN_PAYMENT entries can't be edited or reversed from Transactions.
+- The loan page compares the books' balance of the loan account with the schedule (all loans on that account together).
+- Terms and accounts are locked once a payment is recorded; Archive hides a loan.
+- Ask Augustan: `loans` tool (tools-business.ts; "loan", "debt", "SBA", "mortgage", "line of credit").
+- Demo (`demoLoan` in demo-data.ts): SBA loan, $141,600 at 7.5%, $1,800 principal a month from 2024-12-20; its 24 payments are
+  matched to the demo's existing entries, so the books are unchanged. Deleting a company must delete its loans first (the demo reset does).
+- Not done: lines of credit (draws and repayments), variable rates, extra payments that change the schedule.
 
 ## Data completeness badge (2026-12-21)
 

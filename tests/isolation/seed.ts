@@ -42,6 +42,7 @@ export type SeededOrg = {
     reconciliationId: string;
     documentId: string;
     chatId: string;
+    loanId: string;
   };
 };
 
@@ -159,6 +160,20 @@ async function seedOrg(label: "Alpha" | "Bravo", saleCents: bigint, ssn: string,
           file: { create: { data: PNG } },
         },
       });
+      const loan = await tx.loan.create({
+        data: {
+          entityId: entity.id,
+          name: `${label} equipment loan`,
+          kind: "LEVEL",
+          principal: saleCents * 10n,
+          rateMilli: 6500,
+          firstPaymentDate: day("2026-12-15"),
+          termMonths: 36,
+          loanAccountId: acct("2700"),
+          interestAccountId: acct("7000"),
+          paidFromAccountId: acct("1000"),
+        },
+      });
       const chat = await tx.chatMessage.create({
         data: { userId: user.id, organizationId: org.id, question: `${label} private question`, answer: `${label} private answer` },
       });
@@ -192,6 +207,7 @@ async function seedOrg(label: "Alpha" | "Bravo", saleCents: bigint, ssn: string,
           reconciliationId: reconciliation.id,
           documentId: document.id,
           chatId: chat.id,
+          loanId: loan.id,
         },
       };
     },

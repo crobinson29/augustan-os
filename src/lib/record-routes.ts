@@ -18,7 +18,8 @@ export type RecordKind =
   | "employee"
   | "payRun"
   | "reconciliation"
-  | "document";
+  | "document"
+  | "loan";
 
 const UUID = "([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})";
 
@@ -37,6 +38,7 @@ const routes: [RegExp, RecordKind][] = (
     ["/payroll/runs/{id}(/stubs)?", "payRun"],
     ["/bank/reconcile/{id}", "reconciliation"],
     ["/documents/{id}(/file)?", "document"],
+    ["/loans/{id}(/edit)?", "loan"],
   ] as const
 ).map(([pattern, kind]) => [new RegExp(`^${pattern.replace("{id}", UUID)}/?$`, "i"), kind]);
 

@@ -37,6 +37,8 @@ export async function recordInOrganization(kind: RecordKind, id: string, organiz
         return db.bankReconciliation.count({ where: { ...where, ...entity } });
       case "document":
         return db.document.count({ where: { ...where, organizationId } });
+      case "loan":
+        return db.loan.count({ where: { ...where, ...entity } });
     }
   })();
   return found > 0;

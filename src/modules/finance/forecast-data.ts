@@ -6,6 +6,7 @@ import { budgetAccounts, budgetAmountsFor, saveBudget, type Months } from "./bud
 import { budgetForPeriod, daysInMonth, roundToDollar } from "./budgets";
 import { shiftMonth } from "./calculators";
 import { cashForecast, cashMonths, forecastAccounts, type Assumptions } from "./forecast";
+import { loanPrincipalDue } from "./loan-data";
 import { monthlyAccountTotals, type ReportScope } from "./report-data";
 import { isCashAccount, profitAndLoss } from "./reports";
 
@@ -39,6 +40,8 @@ export async function loadForecast(scope: ReportScope, shopId: string | null, to
   return { rows, budget, monthsOfHistory };
 }
 
+const addDayText = (day: string, n: number) => new Date(Date.parse(`${day}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+
 /** Cash today (bank and cash accounts), open bills and open invoices of one company. */
 export async function cashPosition(entityId: string, today: string) {
   const [lines, bills, invoices] = await Promise.all([
@@ -62,8 +65,10 @@ export async function loadCashForecast(scope: ReportScope, today: string, change
   const entityId = scope.entityIds[0];
   const months = Array.from({ length: 5 }, (_, i) => shiftMonth(today.slice(0, 7), i));
   const [{ rows }, position] = await Promise.all([loadForecast(scope, null, today, months, changes), cashPosition(entityId, today)]);
-  const weeks = cashForecast({ today, openingCash: position.cash, months: cashMonths(rows, months), bills: position.bills, invoices: position.invoices });
-  return { weeks, position };
+  // Scheduled loan principal from tomorrow on (a past-due one is probably paid already: cash today shows it).
+  const loans = await loanPrincipalDue(entityId, addDayText(today, 1), addDayText(today, 13 * 7));
+  const weeks = cashForecast({ today, openingCash: position.cash, months: cashMonths(rows, months), bills: position.bills, invoices: position.invoices, loans });
+  return { weeks, position, loans };
 }
 
 /**
