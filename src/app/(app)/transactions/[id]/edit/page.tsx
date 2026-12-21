@@ -6,6 +6,7 @@ import { db } from "@/lib/db";
 import { hasRole } from "@/lib/roles";
 import { requireMember } from "@/lib/session";
 import { simpleValues, whyNotEditable } from "@/modules/finance/corrections";
+import { RECONCILED_MESSAGE } from "@/modules/finance/reconcile";
 import { formatEntryNumber, toDateInput } from "@/modules/finance/journal";
 import { EditForm } from "./edit-form";
 
@@ -43,7 +44,9 @@ async function EditView({ params }: { params: PageProps<"/transactions/[id]/edit
 
   const why = !hasRole(role, "MEMBER")
     ? "Your role can view transactions but not change them."
-    : whyNotEditable({ kind: entry.kind, reversed: entry.reversedBy !== null, corrected: entry.correctedBy !== null });
+    : ((await db.reconciliationLine.count({ where: { journalLine: { entryId: entry.id }, reconciliation: { status: "FINISHED" } } })) > 0
+      ? RECONCILED_MESSAGE
+      : whyNotEditable({ kind: entry.kind, reversed: entry.reversedBy !== null, corrected: entry.correctedBy !== null }));
   if (why) {
     return (
       <div className="mt-6 flex flex-col gap-3 text-sm">

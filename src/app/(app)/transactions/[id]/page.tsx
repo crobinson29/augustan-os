@@ -7,6 +7,7 @@ import { formatMoney, money } from "@/lib/money";
 import { hasRole } from "@/lib/roles";
 import { requireMember } from "@/lib/session";
 import { describeChanges, whyNotEditable } from "@/modules/finance/corrections";
+import { RECONCILED_MESSAGE } from "@/modules/finance/reconcile";
 import { formatEntryNumber, toDateInput, totals } from "@/modules/finance/journal";
 import { formatInvoiceNumber, kindWords } from "@/modules/operations/invoices";
 import { reverseEntryAction } from "../actions";
@@ -90,9 +91,13 @@ async function EntryDetail({
   const t = totals(entry.lines);
   // The invoice or bill this entry belongs to, if any.
   const document = entry.invoice ?? entry.voidOf ?? entry.payment?.invoice ?? entry.paymentUndo?.invoice ?? null;
-  const canReverse = hasRole(role, "MEMBER") && entry.kind !== "REVERSAL" && !lockedKinds.includes(entry.kind) && !entry.reversedBy;
+  // Matched to a finished bank statement: locked until that reconciliation is undone.
+  const reconciled =
+    (await db.reconciliationLine.count({ where: { journalLine: { entryId: entry.id }, reconciliation: { status: "FINISHED" } } })) > 0;
+  const canReverse =
+    !reconciled && hasRole(role, "MEMBER") && entry.kind !== "REVERSAL" && !lockedKinds.includes(entry.kind) && !entry.reversedBy;
   const canEdit =
-    hasRole(role, "MEMBER") && whyNotEditable({ kind: entry.kind, reversed: entry.reversedBy !== null, corrected: entry.correctedBy !== null }) === null;
+    !reconciled && hasRole(role, "MEMBER") && whyNotEditable({ kind: entry.kind, reversed: entry.reversedBy !== null, corrected: entry.correctedBy !== null }) === null;
   // What this version changed, compared with the one it replaced.
   let changes: string[] = [];
   if (entry.corrects) {
@@ -249,6 +254,7 @@ async function EntryDetail({
         </table>
       </div>
 
+      {reconciled ? <p className="rounded-lg bg-warn-soft px-3 py-2 text-sm text-warn">{RECONCILED_MESSAGE}</p> : null}
       <div className="flex items-center gap-4 text-sm">
         <Link href={`/transactions?entity=${entry.entity.id}`} className="underline">
           Back to transactions

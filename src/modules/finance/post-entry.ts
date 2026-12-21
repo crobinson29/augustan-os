@@ -10,6 +10,7 @@ import { sameEntry, whyNotEditable } from "./corrections";
 import { checkBalanced, formatEntryNumber, reverseLines, type LineDraft } from "./journal";
 import { openingLines, RETAINED_EARNINGS_CODE, type OpeningBalance } from "./opening-balances";
 import { closingLines, isInClosedPeriod, yearEndDate } from "./year-end";
+import { RECONCILED_MESSAGE } from "./reconcile";
 
 export class PostingError extends Error {
   constructor(message: string) {
@@ -173,6 +174,13 @@ export async function reverseEntry(
     throw new PostingError("This records a pay run. To undo it, void the pay run (Payroll → Pay runs).");
   }
   if (original.reversedBy) throw new PostingError("This entry has already been reversed.");
+  // Lines matched to a finished bank statement stay as they are (edits reverse first, so this
+  // covers editing too, and voiding pay runs or undoing payments).
+  const cleared = await tx.reconciliationLine.findFirst({
+    where: { journalLine: { entryId: original.id }, reconciliation: { status: "FINISHED" } },
+    select: { journalLineId: true },
+  });
+  if (cleared) throw new PostingError(RECONCILED_MESSAGE);
   // A reversal can't be dated before the entry it cancels.
   const date = input.date < original.date ? original.date : input.date;
 

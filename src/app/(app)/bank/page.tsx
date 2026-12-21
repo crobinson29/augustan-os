@@ -278,6 +278,14 @@ async function BankView({ searchParams }: { searchParams: PageProps<"/bank">["se
               Import a bank statement
             </Link>
           ) : null}
+          {importInto ? (
+            <Link
+              href={`/bank/reconcile?entity=${importInto.id}`}
+              className="rounded-md border border-line px-4 py-2 text-sm hover:bg-page"
+            >
+              Reconcile
+            </Link>
+          ) : null}
         </form>
         <p className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs">
           {quick.map((p) => (
