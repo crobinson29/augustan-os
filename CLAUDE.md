@@ -373,7 +373,7 @@ PDFs come from our own small writer ([src/lib/pdf.ts](src/lib/pdf.ts)), no packa
     refunds), tax 2200, tips 2310. Refs `pos:<shop>:<date>`; the old `toast:` refs and monthly
     summaries count as already in (and the monthly import checks both). POS files up to 3 MB.
     The bank import's guess for Square and Clover payouts is 1100. Sample
-    `docs/samples/square-transactions-sample.csv`. **Toast link** (**Settings → POS Connection**, `/settings/pos`; moved from Import 2026-12-20, `?type=toast-api` redirects there; Settings has tabs `Organization` / `POS Connection` from `settings-tabs.tsx`): Toast's
+    `docs/samples/square-transactions-sample.csv`. **Toast link** (**Settings → POS Connection**, `/settings/pos`; moved from Import 2026-12-20, `?type=toast-api` redirects there; Settings has tabs `Organization` / `POS Connection` from `settings-tabs.tsx`); its **2. Locations** rows (location name + POS location ID, "+ Add a location", one empty row when none is linked) follow `planLocations` in [pos-locations.ts](src/modules/finance/pos-locations.ts) (tests in `tests/pos-locations.test.ts`): a name typed in a new row links that location, a new name creates one, a linked row renames, a removed row only unlinks: Toast's
     "standard API access" (read-only; each shop needs Toast RMS Essentials or higher, price unconfirmed). Each organization enters its own
     connection on the tab's **1. Connection** (admins): API hostname (only https `*.toasttab.com`; local http only
     outside production), time zone, client ID and secret. Saved per organization in `toast_connections` (migration

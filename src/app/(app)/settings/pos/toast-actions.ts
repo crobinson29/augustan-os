@@ -4,7 +4,8 @@ import { refresh } from "next/cache";
 import { recordAudit } from "@/lib/audit";
 import { db } from "@/lib/db";
 import { requireRole } from "@/lib/session";
-import { readToastConnection, readToastGuid } from "@/modules/finance/toast-api";
+import { planLocations } from "@/modules/finance/pos-locations";
+import { readToastConnection } from "@/modules/finance/toast-api";
 import { ToastApiError, ToastClient } from "@/modules/finance/toast-client";
 import {
   removeToastConnection,
@@ -20,7 +21,10 @@ export type ToastState = { error?: string; done?: string; days?: SyncDayResult[]
 
 const isDate = (s: string) => /^\d{4}-\d{2}-\d{2}$/.test(s);
 
-/** Saves each shop's Toast restaurant ID (admins and owners). */
+/**
+ * Saves 2. Locations (admins and owners): each row's location name and POS location ID.
+ * New names create locations; a removed row only unlinks its location (see pos-locations.ts).
+ */
 export async function saveToastShops(_prev: ToastState, form: FormData): Promise<ToastState> {
   const ctx = await requireRole("ADMIN");
   const entity = await db.entity.findFirst({
@@ -28,38 +32,68 @@ export async function saveToastShops(_prev: ToastState, form: FormData): Promise
     include: { locations: { where: { archivedAt: null }, select: { id: true, name: true, toastGuid: true } } },
   });
   if (!entity) return { error: "Company not found." };
-  const changes: { id: string; name: string; before: string | null; after: string | null }[] = [];
-  for (const shop of entity.locations) {
-    const value = readToastGuid(String(form.get(`guid_${shop.id}`) ?? ""));
-    if (value === "invalid") {
-      return { error: `${shop.name}: a Toast restaurant ID looks like 3f2504e0-4f89-11d3-9a0c-0305e82c3301.` };
-    }
-    if (value !== shop.toastGuid) changes.push({ id: shop.id, name: shop.name, before: shop.toastGuid, after: value });
+  const all = (k: string) => form.getAll(k).map(String);
+  const ids = all("locationId");
+  const names = all("locationName");
+  const posIds = all("posId");
+  if (names.length !== ids.length || posIds.length !== ids.length || ids.length > 200) return { error: "Reload the page and try again." };
+  const plan = planLocations(
+    ids.map((id, i) => ({ id, name: names[i], posId: posIds[i] })),
+    entity.locations,
+  );
+  if ("error" in plan) return { error: plan.error };
+  if (plan.updates.length === 0 && plan.creates.length === 0) return { done: "Nothing changed." };
+
+  // A POS location ID can belong to one location only, in any company.
+  const touched = plan.updates.map((u) => u.id);
+  const wanted = [...plan.updates, ...plan.creates].map((c) => c.toastGuid).filter((g): g is string => g !== null);
+  const taken = wanted.length
+    ? await db.location.findFirst({ where: { toastGuid: { in: wanted }, id: { notIn: touched } }, select: { entityId: true } })
+    : null;
+  if (taken) return { error: "One of those POS location IDs is already linked to another location." };
+  // Location names are unique within a company, archived ones included.
+  const newNames = [...plan.creates.map((c) => c.name), ...plan.updates.filter((u) => u.name !== u.before.name).map((u) => u.name)];
+  if (newNames.length) {
+    const archived = await db.location.findFirst({
+      where: { entityId: entity.id, archivedAt: { not: null }, name: { in: newNames, mode: "insensitive" } },
+      select: { name: true },
+    });
+    if (archived) return { error: `There is an archived location called ${archived.name}. Pick another name.` };
   }
-  const values = changes.map((c) => c.after).filter(Boolean);
-  if (new Set(values).size !== values.length) return { error: "Two shops have the same Toast restaurant ID." };
-  if (changes.length === 0) return { done: "Nothing changed." };
-  const taken = await db.location.findFirst({
-    where: { toastGuid: { in: values as string[] }, id: { notIn: changes.map((c) => c.id) } },
-    select: { id: true },
-  });
-  if (taken) return { error: "One of those Toast restaurant IDs is already linked to another shop." };
+  // Unlink first, so an ID can move from one location to another in one save.
+  const order = [...plan.updates].sort((a, b) => Number(a.toastGuid !== null) - Number(b.toastGuid !== null));
   await db.$transaction(async (tx) => {
-    for (const c of changes) {
-      await tx.location.update({ where: { id: c.id }, data: { toastGuid: c.after } });
+    for (const u of order) {
+      await tx.location.update({ where: { id: u.id }, data: { name: u.name, toastGuid: u.toastGuid } });
       await recordAudit(tx, {
         organizationId: ctx.organization.id,
         actorId: ctx.user.id,
         action: "update",
         objectType: "Location",
-        objectId: c.id,
-        before: { toastGuid: c.before },
-        after: { toastGuid: c.after },
+        objectId: u.id,
+        before: u.before,
+        after: { name: u.name, toastGuid: u.toastGuid },
+      });
+    }
+    for (const c of plan.creates) {
+      const made = await tx.location.create({ data: { entityId: entity.id, name: c.name, toastGuid: c.toastGuid } });
+      await recordAudit(tx, {
+        organizationId: ctx.organization.id,
+        actorId: ctx.user.id,
+        action: "create",
+        objectType: "Location",
+        objectId: made.id,
+        after: { name: c.name, toastGuid: c.toastGuid },
       });
     }
   });
   refresh();
-  return { done: `Saved ${changes.length} shop${changes.length === 1 ? "" : "s"}.` };
+  const parts = [
+    plan.creates.length ? `added ${plan.creates.length}` : "",
+    plan.updates.length ? `updated ${plan.updates.length}` : "",
+  ].filter(Boolean);
+  const text = parts.join(", ");
+  return { done: `Saved: ${text} location${plan.creates.length + plan.updates.length === 1 ? "" : "s"}.` };
 }
 
 /**

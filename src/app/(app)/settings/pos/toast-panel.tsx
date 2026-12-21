@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState } from "react";
+import { useActionState, useState } from "react";
 import { Field, FormError, inputClass } from "@/components/form";
 import {
   fetchFromToast,
@@ -58,7 +58,6 @@ export function ToastPanel({
   /** The saved details belong to this organization only. */
   organizationName: string;
 }) {
-  const [saved, saveAction, saving] = useActionState<ToastState, FormData>(saveToastShops, {});
   const [settingsSaved, settingsAction, savingSettings] = useActionState<ToastState, FormData>(saveToastSettings, {});
   const [removed, removeAction, removing] = useActionState<ToastState, FormData>(removeToastSettings, {});
   const [tested, testAction, testing] = useActionState<ToastState, FormData>(testToastConnection, {});
@@ -66,7 +65,9 @@ export function ToastPanel({
     ? [...timeZones, { value: connection.timeZone, label: connection.timeZone }]
     : timeZones;
   const [fetched, fetchAction, fetching] = useActionState<ToastState, FormData>(fetchFromToast, {});
-  const linked = shops.filter((s) => s.toastGuid).length;
+  const linked = shops.filter((l) => l.toastGuid).length;
+  // Kept here, so the message stays when the rows start again after a save.
+  const [saved, saveAction, saving] = useActionState<ToastState, FormData>(saveToastShops, {});
 
   return (
     <div className="flex flex-col gap-6">
@@ -181,39 +182,22 @@ export function ToastPanel({
       </section>
 
       <section className="flex flex-col gap-2">
-        <h2 className="text-sm font-semibold">
-          2. Shops ({linked} of {shops.length} linked)
-        </h2>
+        <h2 className="text-sm font-semibold">2. Locations</h2>
         <p className="text-xs text-zinc-500">
-          Each shop&apos;s restaurant ID (GUID) is shown in Toast Web next to the credentials, one per location.
+          Each location&apos;s ID in your POS (in Toast Web: the restaurant GUID next to the credentials). Type a
+          location&apos;s name as it is in Augustan to link it; a new name adds a new location.
         </p>
-        <form action={saveAction} className="flex flex-col gap-2">
-          <input type="hidden" name="entityId" value={entityId} />
-          {shops.map((s) => (
-            <label key={s.id} className="flex flex-wrap items-center gap-3 text-sm">
-              <span className="w-40">{s.name}</span>
-              <input
-                name={`guid_${s.id}`}
-                defaultValue={s.toastGuid ?? ""}
-                disabled={!isAdmin}
-                placeholder="Toast restaurant ID"
-                aria-label={`Toast restaurant ID for ${s.name}`}
-                className={`${inputClass} mt-0 w-96 font-mono text-xs`}
-              />
-            </label>
-          ))}
-          {isAdmin ? (
-            <div className="flex flex-wrap items-center gap-3">
-              <button type="submit" disabled={saving} className={secondaryClass}>
-                {saving ? "Saving…" : "Save shop IDs"}
-              </button>
-              <FormError message={saved.error} />
-              <Done message={saved.done} />
-            </div>
-          ) : (
-            <p className="text-xs text-zinc-500">Only admins and owners can change these.</p>
-          )}
-        </form>
+        {/* Starts again from the saved rows after each save. */}
+        <LocationRows
+          key={shops.map((l) => `${l.id}:${l.name}:${l.toastGuid ?? ""}`).join("|")}
+          entityId={entityId}
+          shops={shops}
+          isAdmin={isAdmin}
+          saveAction={saveAction}
+          saving={saving}
+        />
+        <FormError message={saved.error} />
+        <Done message={saved.done} />
       </section>
 
       <section className="flex flex-col gap-2">
@@ -266,5 +250,106 @@ export function ToastPanel({
         ) : null}
       </section>
     </div>
+  );
+}
+
+type Row = { key: number; id: string; name: string; posId: string };
+
+/**
+ * 2. Locations: one row per linked location (one empty row when none is), "Add a location"
+ * for more. Removing a row unlinks its location; it is never deleted.
+ */
+function LocationRows({
+  entityId,
+  shops,
+  isAdmin,
+  saveAction,
+  saving,
+}: {
+  entityId: string;
+  shops: { id: string; name: string; toastGuid: string | null }[];
+  isAdmin: boolean;
+  saveAction: (form: FormData) => void;
+  saving: boolean;
+}) {
+  const linked = shops.filter((l) => l.toastGuid);
+  const [rows, setRows] = useState<Row[]>(() =>
+    linked.length
+      ? linked.map((l, i) => ({ key: i, id: l.id, name: l.name, posId: l.toastGuid ?? "" }))
+      : [{ key: 0, id: "", name: "", posId: "" }],
+  );
+  const [nextKey, setNextKey] = useState(rows.length);
+  const change = (key: number, field: "name" | "posId", value: string) =>
+    setRows((rs) => rs.map((r) => (r.key === key ? { ...r, [field]: value } : r)));
+  const add = () => {
+    setRows((rs) => [...rs, { key: nextKey, id: "", name: "", posId: "" }]);
+    setNextKey((k) => k + 1);
+  };
+  const remove = (key: number) => setRows((rs) => rs.filter((r) => r.key !== key));
+  const listId = `locations-${entityId}`;
+
+  return (
+    <form action={saveAction} className="flex flex-col gap-2">
+      <input type="hidden" name="entityId" value={entityId} />
+      <datalist id={listId}>
+        {shops.map((l) => (
+          <option key={l.id} value={l.name} />
+        ))}
+      </datalist>
+      {rows.map((r, i) => (
+        <div key={r.key} className="flex flex-wrap items-end gap-3 text-sm">
+          <input type="hidden" name="locationId" value={r.id} />
+          <label className="flex flex-col gap-1">
+            <span className="text-xs text-zinc-500">Location name</span>
+            <input
+              name="locationName"
+              value={r.name}
+              onChange={(e) => change(r.key, "name", e.target.value)}
+              list={listId}
+              disabled={!isAdmin}
+              maxLength={80}
+              placeholder="e.g. Downtown"
+              aria-label={`Location name, row ${i + 1}`}
+              className={`${inputClass} mt-0 w-56`}
+            />
+          </label>
+          <label className="flex min-w-72 flex-1 flex-col gap-1 sm:max-w-md">
+            <span className="text-xs text-zinc-500">POS location ID</span>
+            <input
+              name="posId"
+              value={r.posId}
+              onChange={(e) => change(r.key, "posId", e.target.value)}
+              disabled={!isAdmin}
+              placeholder="3f2504e0-4f89-11d3-9a0c-0305e82c3301"
+              aria-label={`POS location ID, row ${i + 1}`}
+              className={`${inputClass} mt-0 w-full font-mono text-xs`}
+            />
+          </label>
+          {isAdmin && rows.length > 1 ? (
+            <button
+              type="button"
+              onClick={() => remove(r.key)}
+              aria-label={`Remove row ${i + 1}`}
+              title="Remove (unlinks the location; it is not deleted)"
+              className="mb-1 rounded px-2 py-1 text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900 dark:hover:bg-zinc-800"
+            >
+              ×
+            </button>
+          ) : null}
+        </div>
+      ))}
+      {isAdmin ? (
+        <div className="flex flex-wrap items-center gap-3">
+          <button type="button" onClick={add} className={secondaryClass}>
+            + Add a location
+          </button>
+          <button type="submit" disabled={saving} className={secondaryClass}>
+            {saving ? "Saving…" : "Save locations"}
+          </button>
+        </div>
+      ) : (
+        <p className="text-xs text-zinc-500">Only admins and owners can change these.</p>
+      )}
+    </form>
   );
 }
