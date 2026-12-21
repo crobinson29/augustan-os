@@ -10,7 +10,7 @@ import "dotenv/config";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { hashPassword } from "better-auth/crypto";
 import { PrismaClient } from "../src/generated/prisma/client";
-import { recordAudit } from "../src/lib/audit";
+import { auditJson, recordAudit } from "../src/lib/audit";
 import { createDefaultChart } from "../src/modules/finance/default-chart";
 import { postEntry, saveOpeningBalances } from "../src/modules/finance/post-entry";
 import { recordInvoice, recordPayment, saveDraft } from "../src/modules/operations/invoice-posting";
@@ -264,7 +264,7 @@ async function createDemoOrganization() {
         action: "create",
         objectType,
         objectId,
-        after: JSON.parse(JSON.stringify(after)),
+        after: auditJson(after),
       });
 
     await audit("Organization", org.id, org);

@@ -15,6 +15,14 @@ export type AuditEntry = {
 };
 
 /**
+ * A database record as plain JSON for an audit entry: bigints (money in cents) become
+ * strings and dates ISO text, so any record can be stored whole.
+ */
+export function auditJson(record: object): Prisma.InputJsonValue {
+  return JSON.parse(JSON.stringify(record, (_k, v) => (typeof v === "bigint" ? v.toString() : v)));
+}
+
+/**
  * Record a change in the audit trail.
  *
  * Call this inside the same database transaction as the change itself, so either both

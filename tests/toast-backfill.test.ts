@@ -1,4 +1,4 @@
-// "Backfill last 12 months" on Settings → POS Connection: the chunk plan, carrying on after a
+// "Backfill last 2 years" on Settings → POS Connection: the chunk plan, carrying on after a
 // request runs out of time, the one retry, and the Toast client's deadline. All made up.
 import { describe, expect, it } from "vitest";
 import { backfillChunks, datesFrom, pairsToDo, runBackfill, type ChunkAnswer } from "@/modules/finance/toast-api";
@@ -7,8 +7,21 @@ import { ToastClient, ToastTimeUp } from "@/modules/finance/toast-client";
 const ok = (n: Partial<ChunkAnswer> = {}): ChunkAnswer => ({ recorded: 0, already: 0, closed: 0, skipped: 0, ...n });
 
 describe("backfillChunks", () => {
-  it("covers the same date last year up to yesterday in 12 chunks of at most 31 days, newest first", () => {
+  it("covers the same date two years ago up to yesterday in chunks of at most 31 days, newest first", () => {
     const chunks = backfillChunks("2026-12-20");
+    expect(chunks).toHaveLength(24);
+    expect(chunks[0]).toEqual({ from: "2026-11-19", to: "2026-12-19" });
+    expect(chunks.at(-1)!.from).toBe("2024-12-20");
+    const days = chunks.map((c) => datesFrom(c.from, c.to));
+    expect(days.every((d) => d.length <= 31)).toBe(true);
+    expect(days.flat()).toHaveLength(730);
+    for (let i = 1; i < chunks.length; i++) {
+      expect(datesFrom(chunks[i].to, chunks[i - 1].from)).toHaveLength(2);
+    }
+  });
+
+  it("can still do one year: 12 chunks", () => {
+    const chunks = backfillChunks("2026-12-20", 1);
     expect(chunks).toHaveLength(12);
     expect(chunks[0]).toEqual({ from: "2026-11-19", to: "2026-12-19" });
     expect(chunks[11]).toEqual({ from: "2025-12-20", to: "2026-01-12" });
@@ -23,7 +36,8 @@ describe("backfillChunks", () => {
 
   it("counts back from Feb 29 to Feb 28", () => {
     const chunks = backfillChunks("2028-02-29");
-    expect(chunks.at(-1)!.from).toBe("2027-02-28");
+    expect(chunks.at(-1)!.from).toBe("2026-02-28");
+    expect(backfillChunks("2028-02-29", 1).at(-1)!.from).toBe("2027-02-28");
     expect(chunks[0].to).toBe("2028-02-28");
   });
 });

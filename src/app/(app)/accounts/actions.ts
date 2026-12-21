@@ -4,7 +4,7 @@ import { refresh } from "next/cache";
 import { redirect } from "next/navigation";
 import { Prisma } from "@/generated/prisma/client";
 import type { AccountGroup } from "@/generated/prisma/enums";
-import { recordAudit } from "@/lib/audit";
+import { auditJson, recordAudit } from "@/lib/audit";
 import { db } from "@/lib/db";
 import { requireRole } from "@/lib/session";
 import { validateAccount } from "@/modules/finance/accounts";
@@ -61,7 +61,7 @@ export async function createAccount(
         action: "create",
         objectType: "LedgerAccount",
         objectId: account.id,
-        after: JSON.parse(JSON.stringify(account)),
+        after: auditJson(account),
       });
     });
   } catch (error) {
@@ -121,8 +121,8 @@ export async function updateAccount(
         action: "update",
         objectType: "LedgerAccount",
         objectId: before.id,
-        before: JSON.parse(JSON.stringify(before)),
-        after: JSON.parse(JSON.stringify(after)),
+        before: auditJson(before),
+        after: auditJson(after),
       });
     });
   } catch (error) {
@@ -159,8 +159,8 @@ export async function setAccountArchived(form: FormData): Promise<void> {
       action: archive ? "archive" : "restore",
       objectType: "LedgerAccount",
       objectId: before.id,
-      before: JSON.parse(JSON.stringify(before)),
-      after: JSON.parse(JSON.stringify(after)),
+      before: auditJson(before),
+      after: auditJson(after),
     });
   });
 

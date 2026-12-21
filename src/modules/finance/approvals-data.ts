@@ -36,14 +36,14 @@ export async function draftIfNeeded(
 ): Promise<string | null> {
   const entity = await db.entity.findFirst({
     where: { id: input.entityId, organizationId: ctx.organization.id },
-    select: { approvalRequired: true, approvalMinAmount: true, booksClosedThrough: true },
+    select: { approvalRequired: true, approvalMinAmount: true, booksClosedThrough: true, monthsClosedThrough: true },
   });
   if (!entity) throw new PostingError("Company not found.");
   if (!needsApproval({ required: entity.approvalRequired, minAmount: entity.approvalMinAmount }, input.lines)) return null;
-  if (entity.booksClosedThrough && input.date <= entity.booksClosedThrough) {
-    throw new PostingError(
-      `The books are closed through ${entity.booksClosedThrough.toISOString().slice(0, 10)}. Choose a later date.`,
-    );
+  for (const through of [entity.booksClosedThrough, entity.monthsClosedThrough]) {
+    if (through && input.date <= through) {
+      throw new PostingError(`The books are closed through ${through.toISOString().slice(0, 10)}. Choose a later date.`);
+    }
   }
   const debits = entryAmount(input.lines);
   const credits = input.lines.reduce((s, l) => s + l.credit, 0n);

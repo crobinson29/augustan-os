@@ -33,6 +33,8 @@ export type PostEntryInput = {
   correctsId?: string;
   /** Fingerprint of an imported row; an entry with the same one is never saved twice. */
   externalRef?: string;
+  /** Only for undoing a year-end close: allowed inside a closed month (see month-close.ts). */
+  ignoreMonthLock?: boolean;
 };
 
 /** Checks every rule, numbers the entry, saves it with its lines, and audits it. */
@@ -46,13 +48,21 @@ export async function postEntry(tx: Prisma.TransactionClient, input: PostEntryIn
 
   const entity = await tx.entity.findFirst({
     where: { id: input.entityId, organizationId: input.organizationId },
-    select: { id: true, currency: true, booksClosedThrough: true },
+    select: { id: true, currency: true, booksClosedThrough: true, monthsClosedThrough: true },
   });
   if (!entity) throw new PostingError("Company not found.");
   if (isInClosedPeriod(input.date, entity.booksClosedThrough)) {
     const through = entity.booksClosedThrough!.toISOString().slice(0, 10);
     throw new PostingError(
       `The books are closed through ${through}. Use a later date, or reopen that year first (Chart of accounts → Year-end close).`,
+    );
+  }
+  // A closed month locks everything up to its last day. A year-end close (which changes no
+  // profit figure) may still be recorded or undone inside it.
+  if (input.kind !== "YEAR_END_CLOSE" && !input.ignoreMonthLock && isInClosedPeriod(input.date, entity.monthsClosedThrough)) {
+    const through = entity.monthsClosedThrough!.toISOString().slice(0, 10);
+    throw new PostingError(
+      `The books are closed through ${through}. Use a later date, or reopen that month first (Chart of accounts → Month-end close).`,
     );
   }
 
@@ -197,6 +207,7 @@ export async function reverseEntry(
     lines: reverseLines(original.lines),
     actorId: input.actorId,
     reversesId: original.id,
+    ignoreMonthLock: original.kind === "YEAR_END_CLOSE" && input.allowClose === true,
   });
 }
 

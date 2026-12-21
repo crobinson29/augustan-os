@@ -164,7 +164,7 @@ export async function fetchFromToast(_prev: ToastState, form: FormData): Promise
  */
 const BACKFILL_BUDGET_MS = 40_000;
 
-/** The chunks for "Backfill last 12 months", where the shops are (newest first). */
+/** The chunks for "Backfill last 2 years", where the shops are (newest first). */
 export async function planToastBackfill(): Promise<{ chunks: { from: string; to: string }[] } | { error: string }> {
   const ctx = await requireRole("MEMBER");
   const settings = await toastSettingsFor(ctx.organization.id);

@@ -195,6 +195,9 @@ model Entity {
   approvalRequired   Boolean   @default(false) @map("approval_required")
   /// Only entries of at least this many cents need approval (0 = all of them).
   approvalMinAmount  BigInt    @default(0) @map("approval_min_amount")
+  /// Months closed on the Month-end close page lock the books through this day (separate
+  /// from booksClosedThrough, which only year-end closes set). See month-close.ts.
+  monthsClosedThrough DateTime? @map("months_closed_through") @db.Date
   archivedAt         DateTime? @map("archived_at")
   createdAt          DateTime  @default(now()) @map("created_at")
   updatedAt          DateTime  @updatedAt @map("updated_at")
@@ -206,6 +209,8 @@ model Entity {
   yearEndCloses   YearEndClose[]
   reconciliations BankReconciliation[]
   entryDrafts     EntryDraft[]
+  monthCloses     MonthClose[]
+  closeTaskTemplates CloseTaskTemplate[]
   invoices        Invoice[]
   budgets         Budget[]
   employees       Employee[]
@@ -1010,4 +1015,60 @@ model EntryDraft {
 
   @@index([organizationId, status])
   @@map("entry_drafts")
+}
+
+enum MonthCloseStatus {
+  OPEN
+  CLOSED
+}
+
+/// One company's checklist for one month (Chart of accounts → Month-end close). Closing it
+/// sets Entity.monthsClosedThrough to the month's last day. Rules in month-close.ts.
+model MonthClose {
+  id          String           @id @default(uuid(7)) @db.Uuid
+  entityId    String           @map("entity_id") @db.Uuid
+  /// The month's first day.
+  month       DateTime         @db.Date
+  status      MonthCloseStatus @default(OPEN)
+  startedById String?          @map("started_by_id") @db.Uuid
+  closedById  String?          @map("closed_by_id") @db.Uuid
+  closedAt    DateTime?        @map("closed_at")
+  createdAt   DateTime         @default(now()) @map("created_at")
+  updatedAt   DateTime         @updatedAt @map("updated_at")
+
+  entity Entity           @relation(fields: [entityId], references: [id], onDelete: Cascade)
+  tasks  MonthCloseTask[]
+
+  @@unique([entityId, month])
+  @@map("month_closes")
+}
+
+/// A task on one month's checklist, copied from the company's list when the month starts.
+model MonthCloseTask {
+  id           String    @id @default(uuid(7)) @db.Uuid
+  monthCloseId String    @map("month_close_id") @db.Uuid
+  title        String
+  position     Int
+  doneById     String?   @map("done_by_id") @db.Uuid
+  doneAt       DateTime? @map("done_at")
+
+  monthClose MonthClose @relation(fields: [monthCloseId], references: [id], onDelete: Cascade)
+
+  @@index([monthCloseId])
+  @@map("month_close_tasks")
+}
+
+/// A company's own month-end tasks (edited on the Month-end close page by admins).
+model CloseTaskTemplate {
+  id         String    @id @default(uuid(7)) @db.Uuid
+  entityId   String    @map("entity_id") @db.Uuid
+  title      String
+  position   Int
+  archivedAt DateTime? @map("archived_at")
+  createdAt  DateTime  @default(now()) @map("created_at")
+
+  entity Entity @relation(fields: [entityId], references: [id], onDelete: Cascade)
+
+  @@index([entityId])
+  @@map("close_task_templates")
 }

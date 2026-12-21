@@ -360,7 +360,7 @@ function LocationRows({
 }
 
 /**
- * "Backfill last 12 months": one request per 31-day chunk, newest first, one after another
+ * "Backfill last 2 years": one request per 31-day chunk, newest first, one after another
  * (each inside the host's time limit; see runBackfill for carrying on and the one retry).
  */
 function Backfill({ entityId, disabled }: { entityId: string; disabled: boolean }) {
@@ -371,7 +371,7 @@ function Backfill({ entityId, disabled }: { entityId: string; disabled: boolean 
   const [problem, setProblem] = useState<string | null>(null);
 
   async function start() {
-    if (!window.confirm("Fetch every shop's sales for the last 12 months from your POS? Days already in the books are skipped. Keep this page open until it finishes (a few minutes).")) return;
+    if (!window.confirm("Fetch every shop's sales for the last 2 years from your POS, as far back as it has them? Days already in the books are skipped. Keep this page open until it finishes (several minutes).")) return;
     setRunning(true);
     setOutcome(null);
     setProblem(null);
@@ -405,9 +405,9 @@ function Backfill({ entityId, disabled }: { entityId: string; disabled: boolean 
     <div className="mt-2 flex flex-col gap-2 border-t border-zinc-100 pt-3 dark:border-zinc-900">
       <div className="flex flex-wrap items-center gap-3">
         <button type="button" onClick={start} disabled={disabled || running} className={secondaryClass}>
-          {running ? "Backfilling…" : "Backfill last 12 months"}
+          {running ? "Backfilling…" : "Backfill last 2 years"}
         </button>
-        <span className="text-xs text-zinc-500">From the same date last year up to yesterday, 31 days at a time.</span>
+        <span className="text-xs text-zinc-500">From the same date two years ago up to yesterday, 31 days at a time, newest first.</span>
       </div>
       {progress ? (
         <div className="flex flex-col gap-1" role="status" aria-live="polite">

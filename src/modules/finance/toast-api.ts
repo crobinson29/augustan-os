@@ -289,19 +289,26 @@ export function readToastConnection(
   return { values: { apiHost, clientId: clientId || null, clientSecret: clientSecret || null, timeZone } };
 }
 
-// ─── Backfill: the last 12 months, a chunk at a time ────────────────────────
+// ─── Backfill: the last two years, a chunk at a time ───────────────────────
 
 /** One request's worth of days (at most MAX_SYNC_DAYS in toast-sync.ts). */
 export const BACKFILL_CHUNK_DAYS = 31;
 
+/** How far back "Backfill last 2 years" reaches. Days the POS has nothing for count as no sales. */
+export const BACKFILL_YEARS = 2;
+
 /**
- * The chunks for "Backfill last 12 months": from the same date last year up to yesterday
+ * The chunks for "Backfill last 2 years": from the same date `years` years ago up to yesterday
  * (today isn't over), newest first, each at most `size` days. Feb 29 counts back to Feb 28.
  */
-export function backfillChunks(today: string, size = BACKFILL_CHUNK_DAYS): { from: string; to: string }[] {
+export function backfillChunks(
+  today: string,
+  years = BACKFILL_YEARS,
+  size = BACKFILL_CHUNK_DAYS,
+): { from: string; to: string }[] {
   const [y, m, d] = today.split("-").map(Number);
   const lastOf = (year: number) => new Date(Date.UTC(year, m, 0)).getUTCDate();
-  const start = `${y - 1}-${String(m).padStart(2, "0")}-${String(Math.min(d, lastOf(y - 1))).padStart(2, "0")}`;
+  const start = `${y - years}-${String(m).padStart(2, "0")}-${String(Math.min(d, lastOf(y - years))).padStart(2, "0")}`;
   const end = addDays(today, -1);
   const chunks: { from: string; to: string }[] = [];
   for (let to = end; to >= start; ) {

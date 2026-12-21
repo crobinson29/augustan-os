@@ -1,7 +1,7 @@
 "use server";
 
 import { refresh } from "next/cache";
-import { recordAudit } from "@/lib/audit";
+import { auditJson, recordAudit } from "@/lib/audit";
 import { db } from "@/lib/db";
 import { hasRole } from "@/lib/roles";
 import { requireRole } from "@/lib/session";
@@ -524,7 +524,7 @@ async function addOverShortAccount(tx: Prisma.TransactionClient, ctx: Ctx, entit
     action: "create",
     objectType: "LedgerAccount",
     objectId: account.id,
-    after: JSON.parse(JSON.stringify(account)),
+    after: auditJson(account),
   });
   return account.id;
 }

@@ -91,6 +91,9 @@ async function AccountsView({
               Opening balances
             </Link>
           ) : null}
+          <Link href={`/accounts/month-end?entity=${entity.id}`} className="text-zinc-600 underline dark:text-zinc-400">
+            Month-end close
+          </Link>
           {canEdit ? (
             <Link href={`/accounts/year-end?entity=${entity.id}`} className="text-zinc-600 underline dark:text-zinc-400">
               Year-end close

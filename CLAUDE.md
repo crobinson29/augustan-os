@@ -116,7 +116,7 @@ Shared test code lives in `tests/support/`.)
 
 ## Status: what's built and what's missing
 
-_Checked 2026-12-20: 523 tests passing._
+_Checked 2026-12-20: 598 tests passing._
 
 ### 1. Dashboard: mostly built
 
@@ -373,7 +373,7 @@ PDFs come from our own small writer ([src/lib/pdf.ts](src/lib/pdf.ts)), no packa
     refunds), tax 2200, tips 2310. Refs `pos:<shop>:<date>`; the old `toast:` refs and monthly
     summaries count as already in (and the monthly import checks both). POS files up to 3 MB.
     The bank import's guess for Square and Clover payouts is 1100. Sample
-    `docs/samples/square-transactions-sample.csv`. **Toast link** (**Settings → POS Connection**, `/settings/pos`; moved from Import 2026-12-20, `?type=toast-api` redirects there; Settings has tabs `Organization` / `POS Connection` from `settings-tabs.tsx`); its **2. Locations** rows (location name + POS location ID, "+ Add a location", one empty row when none is linked) follow `planLocations` in [pos-locations.ts](src/modules/finance/pos-locations.ts) (tests in `tests/pos-locations.test.ts`): a name typed in a new row links that location, a new name creates one, a linked row renames, a removed row only unlinks. **Backfill last 12 months** (under 3. Fetch sales): `backfillChunks` (same date last year to yesterday, 31-day chunks, newest first), each chunk its own request run one after another by `runBackfill` in toast-api.ts (progress "3 of 12"; a request that runs out of time returns `resume` = "<locationId>:<date>" and the next one carries on there, via `pairsToDo`; a failed chunk is retried once from the failed shop-day, a second failure stops with which chunk). Time limit: the page sets `maxDuration = 60` (Vercel Hobby), each request spends at most 40 s on Toast (`BACKFILL_BUDGET_MS`), and `ToastClient.deadline` refuses to start a request or a 429 wait that would run past it (`ToastTimeUp`). Tests in `tests/toast-backfill.test.ts`: Toast's
+    `docs/samples/square-transactions-sample.csv`. **Toast link** (**Settings → POS Connection**, `/settings/pos`; moved from Import 2026-12-20, `?type=toast-api` redirects there; Settings has tabs `Organization` / `POS Connection` from `settings-tabs.tsx`); its **2. Locations** rows (location name + POS location ID, "+ Add a location", one empty row when none is linked) follow `planLocations` in [pos-locations.ts](src/modules/finance/pos-locations.ts) (tests in `tests/pos-locations.test.ts`): a name typed in a new row links that location, a new name creates one, a linked row renames, a removed row only unlinks. **Backfill last 2 years** (under 3. Fetch sales; was 12 months until 2026-12-20): `backfillChunks(today, years = BACKFILL_YEARS = 2)` (same date two years ago to yesterday, 24 chunks of up to 31 days, newest first; days the POS has nothing for count as no sales), each chunk its own request run one after another by `runBackfill` in toast-api.ts (progress "3 of 24"; a request that runs out of time returns `resume` = "<locationId>:<date>" and the next one carries on there, via `pairsToDo`; a failed chunk is retried once from the failed shop-day, a second failure stops with which chunk). Time limit: the page sets `maxDuration = 60` (Vercel Hobby), each request spends at most 40 s on Toast (`BACKFILL_BUDGET_MS`), and `ToastClient.deadline` refuses to start a request or a 429 wait that would run past it (`ToastTimeUp`). Tests in `tests/toast-backfill.test.ts`: Toast's
     "standard API access" (read-only; each shop needs Toast RMS Essentials or higher, price unconfirmed). Each organization enters its own
     connection on the tab's **1. Connection** (admins): API hostname (only https `*.toasttab.com`; local http only
     outside production), time zone, client ID and secret. Saved per organization in `toast_connections` (migration
@@ -517,7 +517,18 @@ PDFs come from our own small writer ([src/lib/pdf.ts](src/lib/pdf.ts)), no packa
   or `correctEntry` for an edit; claimed with `updateMany` so it can't post twice) or rejects with a
   reason; the author can withdraw. Imports, invoices, bills and payroll are not affected. Audited
   ("approve", "reject").
-- Still to build: **C** month-end close checklist.
+- **C. Month-end close** (Chart of accounts → **Month-end close**, `/accounts/month-end`): tables
+  `month_closes`, `month_close_tasks`, `close_task_templates` (each company's own list; a generic
+  starter list the first time). Automatic checks (`closeChecks` in [month-close.ts](src/modules/finance/month-close.ts),
+  tests in `tests/month-close.test.ts`; data in month-close-data.ts): bank/cash/card accounts with activity
+  reconciled through the month's end, nothing waiting for approval, no draft pay runs (blockers); a shop
+  with no sales (warning only). Closing (admins/owners; any finished month after the last close, which
+  locks the earlier ones too) sets **`Entity.monthsClosedThrough`**, separate from `booksClosedThrough`
+  (year-end only): `postEntry` refuses dates on or before either, except a year-end close and its
+  reversal (`ignoreMonthLock`). Owners reopen the newest closed month only.
+- **Module 1 is done** (A, B, D, C, all pushed 2026-12-20). Next is Module 2 (daily sales flash): show
+  the plan first.
+- Audit records copied from database rows go through `auditJson` (src/lib/audit.ts): bigints become text.
 
 ## No brand or company names on screen (2026-12-21, user rule)
 

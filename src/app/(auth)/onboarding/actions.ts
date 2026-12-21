@@ -2,7 +2,7 @@
 
 import { randomBytes } from "node:crypto";
 import { redirect } from "next/navigation";
-import { recordAudit } from "@/lib/audit";
+import { auditJson, recordAudit } from "@/lib/audit";
 import { db } from "@/lib/db";
 import { minorDigits } from "@/lib/money";
 import { isChartTemplateId } from "@/modules/finance/chart-templates";
@@ -71,7 +71,7 @@ export async function createOrganization(
         action: "create",
         objectType,
         objectId,
-        after: JSON.parse(JSON.stringify(after)),
+        after: auditJson(after),
       });
 
     await audit("Organization", org.id, org);

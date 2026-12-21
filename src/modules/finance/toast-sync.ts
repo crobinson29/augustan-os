@@ -1,5 +1,5 @@
 import "server-only";
-import { recordAudit } from "@/lib/audit";
+import { auditJson, recordAudit } from "@/lib/audit";
 import { db } from "@/lib/db";
 import { parseEntryDate } from "./journal";
 import { posAccounts, posDayLines, type PosDay } from "./pos-import";
@@ -304,7 +304,7 @@ async function addOverShort(
     action: "create",
     objectType: "LedgerAccount",
     objectId: account.id,
-    after: JSON.parse(JSON.stringify(account)),
+    after: auditJson(account),
   });
   return account.id;
 }
