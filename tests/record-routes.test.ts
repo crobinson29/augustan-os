@@ -21,6 +21,8 @@ describe("recordRoute", () => {
     [`/payroll/runs/${id}/stubs`, "payRun"],
     [`/bank/reconcile/${id}`, "reconciliation"],
     [`/documents/${id}/file`, "document"],
+    [`/loans/${id}`, "loan"],
+    [`/loans/${id}/edit`, "loan"],
   ])("%s opens a %s", (path, kind) => {
     expect(recordRoute(path)).toEqual({ kind, id });
   });

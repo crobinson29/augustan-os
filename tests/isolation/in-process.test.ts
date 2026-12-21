@@ -74,6 +74,7 @@ async function bravoRows(): Promise<string> {
       db.timeClock.findMany({ where: entity, orderBy: { id: "asc" }, select: { id: true, name: true, locationId: true, timeZone: true, tokenDigest: true, revokedAt: true } }),
       db.timeClockPin.findMany({ where: entity, orderBy: { id: "asc" } }),
       db.timePunch.findMany({ where: entity, orderBy: { id: "asc" } }),
+      db.loan.findMany({ where: entity, orderBy: { id: "asc" }, include: { payments: true } }),
       db.chatMessage.findMany({ where: org, orderBy: { id: "asc" } }),
       db.shopClosedDay.findMany({ where: { locationId: b.locationId }, orderBy: { id: "asc" } }),
       db.sensitiveId.findMany({ where: org, orderBy: { id: "asc" } }),
@@ -181,6 +182,7 @@ describe("server actions handed Bravo's IDs", () => {
     const schedule = await r("@/app/(app)/schedule/actions");
     const timecards = await r("@/app/(app)/schedule/timecards/actions");
     const clock = await r("@/app/(app)/schedule/time-clock/actions");
+    const loans = await r("@/app/(app)/loans/actions");
 
     const B = b.ids;
     const attempts: [string, (...args: never[]) => unknown, Record<string, string | string[]>][] = [
@@ -225,6 +227,12 @@ describe("server actions handed Bravo's IDs", () => {
       ["turn off Bravo's time clock", clock.revokeClockAction, { clock: b.clockId }],
       ["PIN for Bravo's employee", clock.setPinAction, { shop: b.locationId, employee: b.ids.employeeId, pin: "4826" }],
       ["remove PIN of Bravo's employee", clock.setPinAction, { shop: b.locationId, employee: b.ids.employeeId, remove: "yes" }],
+      ["loan in Bravo's company", loans.saveLoanAction, { entity: b.entityId, name: "Taken over", kind: "LEVEL", principal: "1000", rate: "5", firstPaymentDate: "2027-01-01", termMonths: "12", loanAccountId: "", interestAccountId: "", paidFromAccountId: "" }],
+      ["change Bravo's loan", loans.saveLoanAction, { id: b.ids.loanId, entity: a.entityId, name: "Taken over", kind: "LEVEL", principal: "1000", rate: "5", firstPaymentDate: "2027-01-01", termMonths: "12" }],
+      ["record a payment on Bravo's loan", loans.recordPaymentAction, { loan: b.ids.loanId, number: "1", date: "2026-12-15", paidFrom: b.ids.accountId }],
+      ["match Bravo's loan to Bravo's entry", loans.matchPaymentAction, { loan: b.ids.loanId, number: "1", entry: b.ids.saleEntryId }],
+      ["undo on Bravo's loan", loans.undoPaymentAction, { loan: b.ids.loanId }],
+      ["archive Bravo's loan", loans.archiveLoanAction, { loan: b.ids.loanId, archive: "yes" }],
     ];
 
     const results: Record<string, unknown> = {};

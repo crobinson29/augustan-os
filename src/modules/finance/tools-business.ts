@@ -33,6 +33,7 @@ import { flashNotes } from "./flash";
 import { latestSalesDay, loadFlash } from "./flash-data";
 import { cashLow, NO_CHANGES } from "./forecast";
 import { loadCashForecast } from "./forecast-data";
+import { loanList } from "./loan-data";
 import type { ReportScope } from "./report-data";
 import { isInputError, parsePeriod } from "./tool-inputs";
 import type { Tool, ToolFigure } from "./tools";
@@ -151,7 +152,7 @@ export const cashForecastTool: Tool = {
       method:
         "Today's cash (accounts 1000–1099), plus each day's share of the month's forecast net sales, less the month's forecast costs that use cash (depreciation and amortization left out), less open bills by due date, plus open invoices by due date (overdue ones in the first week).",
       sources: [{ label: "Forecast", href: `/forecast?entity=${scope.entityIds[0]}` }],
-      notes: ["Loan payments, owner draws and tax payments aren't included."],
+      notes: ["Loan principal due is included (interest is already in the forecast costs). Owner draws and tax payments aren't."],
     };
   },
 };
@@ -339,5 +340,44 @@ export const vendor1099Tool: Tool = {
   },
 };
 
-export const businessTools = [dailySalesTool, billsTool, cashForecastTool, laborTool, menuCostTool, ordersTool, documentsTool, vendor1099Tool];
+export const loansTool: Tool = {
+  name: "loans",
+  title: "Loans",
+  description: "Every loan of the company: what is still owed by its schedule, the next payment and its date, and payments past due that aren't recorded.",
+  examples: ["how much do we owe on loans", "when is the next loan payment"],
+  params: [],
+  async run({ scope, today, organizationId }) {
+    const not = oneCompany(scope, "loans");
+    if (not) return not;
+    const fmt = money$(scope);
+    const entityId = scope.entityIds[0];
+    const list = (await loanList(organizationId, entityId, todayText(today))).filter((l) => !l.loan.archivedAt);
+    if (list.length === 0) {
+      return { title: "Loans", answer: "No loans are set up for this company. Add one on the Loans page.", figures: [], method: "", sources: [{ label: "Loans", href: `/loans?entity=${entityId}` }] };
+    }
+    const owed = list.reduce((t, l) => t + l.owed, 0n);
+    const late = list.filter((l) => l.late > 0);
+    const soonest = list.filter((l) => l.next).sort((a, b) => a.next!.date.localeCompare(b.next!.date))[0];
+    const answer =
+      `${list.length === 1 ? "One loan" : `${list.length} loans`}, ${fmt(owed)} still owed by the schedule.` +
+      (soonest ? ` Next payment: ${fmt(soonest.next!.payment)} on ${soonest.next!.date} (${soonest.loan.name}).` : "") +
+      (late.length > 0 ? ` ${late.map((l) => `${l.loan.name} has ${l.late} past due and not recorded`).join("; ")}.` : "");
+    return {
+      title: "Loans",
+      answer,
+      figures: list.map((l) => ({
+        label: l.loan.name,
+        value: fmt(l.owed),
+        detail: l.next ? `Next ${fmt(l.next.payment)} on ${l.next.date}${l.late > 0 ? `, ${l.late} past due` : ""}` : "Paid off",
+        tone: l.late > 0 ? ("bad" as const) : undefined,
+        href: `/loans/${l.loan.id}`,
+      })),
+      method: "Each loan's schedule from its amount, rate and term; still owed = the amount less the principal of every payment recorded or matched on the loan's page.",
+      sources: [{ label: "Loans", href: `/loans?entity=${entityId}` }],
+      notes: ["Past due means the schedule's date has passed and no payment is recorded or matched on the loan's page: it may be paid but not matched yet."],
+    };
+  },
+};
+
+export const businessTools = [dailySalesTool, billsTool, cashForecastTool, loansTool, laborTool, menuCostTool, ordersTool, documentsTool, vendor1099Tool];
 

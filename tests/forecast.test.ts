@@ -157,6 +157,21 @@ describe("cash forecast", () => {
     expect(weeks[0]).toMatchObject({ from: "2026-12-28", to: "2027-01-03", sales: 10_000n, costs: 5_000n, bills: 5_000n, invoices: 0n, net: 0n, closing: 100_000n });
     expect(weeks[1]).toMatchObject({ from: "2027-01-04", sales: 14_000n, costs: 7_000n, bills: 7_000n, invoices: 2_000n, net: 2_000n, closing: 102_000n });
   });
+  it("takes loan principal in the week it's due (never moved forward like overdue bills)", () => {
+    const weeks = cashForecast({
+      today: "2026-12-01",
+      openingCash: 10_000n,
+      weeks: 2,
+      months: [],
+      bills: [],
+      invoices: [],
+      loans: [{ due: "2026-11-20", amount: 999n }, { due: "2026-12-05", amount: 1_800n }, { due: "2026-12-12", amount: 1_700n }],
+    });
+    expect(weeks.map((w) => [w.loans, w.closing])).toEqual([
+      [1_800n, 8_200n],
+      [1_700n, 6_500n],
+    ]);
+  });
   it("finds the lowest week and the first below zero", () => {
     const weeks = cashForecast({ today: "2026-12-01", openingCash: 1_000n, weeks: 3, months: [{ month: "2026-12", netSales: 0n, cashCosts: 3_100n }], bills: [], invoices: [] });
     expect(weeks.map((w) => w.closing)).toEqual([300n, -400n, -1_100n]);

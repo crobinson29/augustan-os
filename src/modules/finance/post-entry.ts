@@ -183,6 +183,9 @@ export async function reverseEntry(
   if (original.kind === "INVENTORY" && !input.allowDocument) {
     throw new PostingError("This records an inventory count. To undo it, reopen the count (Inventory → Counts).");
   }
+  if (original.kind === "LOAN_PAYMENT" && !input.allowDocument) {
+    throw new PostingError("This records a loan payment. To undo it, use Undo on the loan (Finance → Loans).");
+  }
   if (original.kind === "PAYROLL" && !input.allowDocument) {
     throw new PostingError("This records a pay run. To undo it, void the pay run (Payroll → Pay runs).");
   }

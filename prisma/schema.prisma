@@ -232,6 +232,7 @@ model Entity {
   purchaseOrders     PurchaseOrder[]
   shifts             Shift[]
   timeClocks         TimeClock[]
+  loans              Loan[]
   timeClockPins      TimeClockPin[]
   timePunches        TimePunch[]
   documents          Document[]
@@ -338,6 +339,9 @@ model LedgerAccount {
   invoiceLines    InvoiceLine[]
   invoicePayments InvoicePayment[]
   budgetLines     BudgetLine[]
+  loans           Loan[]               @relation("LoanAccount")
+  loanInterest    Loan[]               @relation("LoanInterestAccount")
+  loanPaidFrom    Loan[]               @relation("LoanPaidFromAccount")
 
   @@unique([entityId, code])
   @@index([entityId, type])
@@ -373,6 +377,9 @@ enum EntryKind {
   PAYROLL
   /// The change in stock value found by an inventory count: inventory against a cost account.
   INVENTORY
+  /// A loan payment recorded from its loan (principal, interest, bank), or the interest moved out of a
+  /// payment the bank import put on the loan account. Undone from the loan.
+  LOAN_PAYMENT
 }
 
 /// Where an entry came from.
@@ -409,19 +416,21 @@ model JournalEntry {
   createdById String?     @map("created_by_id") @db.Uuid
   createdAt   DateTime    @default(now()) @map("created_at")
 
-  entity      Entity          @relation(fields: [entityId], references: [id], onDelete: Cascade)
-  lines       JournalLine[]
-  reverses    JournalEntry?   @relation("Reversal", fields: [reversesId], references: [id], onDelete: NoAction)
-  reversedBy  JournalEntry?   @relation("Reversal")
-  corrects    JournalEntry?   @relation("Correction", fields: [correctsId], references: [id], onDelete: NoAction)
-  correctedBy JournalEntry?   @relation("Correction")
-  createdBy   User?           @relation(fields: [createdById], references: [id], onDelete: SetNull)
-  invoice     Invoice?        @relation("InvoiceEntry")
-  voidOf      Invoice?        @relation("InvoiceVoidEntry")
-  payment     InvoicePayment? @relation("PaymentEntry")
-  paymentUndo InvoicePayment? @relation("PaymentUndoEntry")
-  payRun      PayRun?         @relation("PayRunEntry")
-  payRunVoid  PayRun?         @relation("PayRunVoidEntry")
+  entity           Entity          @relation(fields: [entityId], references: [id], onDelete: Cascade)
+  lines            JournalLine[]
+  reverses         JournalEntry?   @relation("Reversal", fields: [reversesId], references: [id], onDelete: NoAction)
+  reversedBy       JournalEntry?   @relation("Reversal")
+  corrects         JournalEntry?   @relation("Correction", fields: [correctsId], references: [id], onDelete: NoAction)
+  correctedBy      JournalEntry?   @relation("Correction")
+  createdBy        User?           @relation(fields: [createdById], references: [id], onDelete: SetNull)
+  invoice          Invoice?        @relation("InvoiceEntry")
+  voidOf           Invoice?        @relation("InvoiceVoidEntry")
+  payment          InvoicePayment? @relation("PaymentEntry")
+  paymentUndo      InvoicePayment? @relation("PaymentUndoEntry")
+  payRun           PayRun?         @relation("PayRunEntry")
+  payRunVoid       PayRun?         @relation("PayRunVoidEntry")
+  loanPayment      LoanPayment?    @relation("LoanPaymentEntry")
+  loanInterestMove LoanPayment?    @relation("LoanPaymentInterestMove")
 
   @@unique([entityId, number])
   @@unique([entityId, externalRef])
@@ -1442,9 +1451,9 @@ model Shift {
   breakMinutes Int       @default(0) @map("break_minutes")
   createdAt    DateTime  @default(now()) @map("created_at")
 
-  entity   Entity   @relation(fields: [entityId], references: [id], onDelete: Cascade)
-  location Location @relation(fields: [locationId], references: [id], onDelete: Cascade)
-  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  entity   Entity     @relation(fields: [entityId], references: [id], onDelete: Cascade)
+  location Location   @relation(fields: [locationId], references: [id], onDelete: Cascade)
+  employee Employee   @relation(fields: [employeeId], references: [id], onDelete: Cascade)
   punch    TimePunch?
 
   @@index([locationId, kind, date])
@@ -1540,6 +1549,74 @@ model TimePunch {
   @@index([employeeId, outAt])
   @@index([locationId, inAt])
   @@map("time_punches")
+}
+
+// ─── Loans ─────────────────────────────────────────────────────────────────
+
+enum LoanKind {
+  /// The same payment every month (most bank loans).
+  LEVEL
+  /// The same principal every month plus that month's interest (some SBA and equipment loans).
+  FIXED_PRINCIPAL
+}
+
+/// A loan the company owes, with the terms its payment schedule is worked out from (loans.ts).
+model Loan {
+  id                String    @id @default(uuid(7)) @db.Uuid
+  entityId          String    @map("entity_id") @db.Uuid
+  name              String
+  lender            String    @default("")
+  kind              LoanKind
+  /// Amount borrowed, in cents.
+  principal         BigInt
+  /// Yearly interest rate in thousandths of a percent (7.5% = 7500).
+  rateMilli         Int       @map("rate_milli")
+  firstPaymentDate  DateTime  @map("first_payment_date") @db.Date
+  /// LEVEL: number of monthly payments (null when the bank's payment is given).
+  termMonths        Int?      @map("term_months")
+  /// LEVEL: the bank's monthly payment, when given. FIXED_PRINCIPAL: principal each month. Cents.
+  payment           BigInt?
+  /// The liability account the balance is on (e.g. 2700 Loans payable).
+  loanAccountId     String    @map("loan_account_id") @db.Uuid
+  interestAccountId String    @map("interest_account_id") @db.Uuid
+  /// Where payments usually come from (a bank account).
+  paidFromAccountId String    @map("paid_from_account_id") @db.Uuid
+  note              String    @default("")
+  archivedAt        DateTime? @map("archived_at")
+  createdAt         DateTime  @default(now()) @map("created_at")
+  updatedAt         DateTime  @updatedAt @map("updated_at")
+
+  entity          Entity        @relation(fields: [entityId], references: [id], onDelete: Cascade)
+  loanAccount     LedgerAccount @relation("LoanAccount", fields: [loanAccountId], references: [id])
+  interestAccount LedgerAccount @relation("LoanInterestAccount", fields: [interestAccountId], references: [id])
+  paidFromAccount LedgerAccount @relation("LoanPaidFromAccount", fields: [paidFromAccountId], references: [id])
+  payments        LoanPayment[]
+
+  @@index([entityId])
+  @@map("loans")
+}
+
+/// A scheduled payment that is in the books: recorded from the loan, or an entry already there
+/// (e.g. from the bank import) matched to it, with the interest moved out if needed.
+model LoanPayment {
+  id                  String   @id @default(uuid(7)) @db.Uuid
+  loanId              String   @map("loan_id") @db.Uuid
+  /// The payment's number in the schedule (1 = the first).
+  number              Int
+  date                DateTime @db.Date
+  entryId             String   @unique @map("entry_id") @db.Uuid
+  /// True when the entry was made here (undoing reverses it); false when an existing entry was matched.
+  recordedHere        Boolean  @map("recorded_here")
+  interestMoveEntryId String?  @unique @map("interest_move_entry_id") @db.Uuid
+  createdById         String?  @map("created_by_id") @db.Uuid
+  createdAt           DateTime @default(now()) @map("created_at")
+
+  loan              Loan          @relation(fields: [loanId], references: [id], onDelete: Cascade)
+  entry             JournalEntry  @relation("LoanPaymentEntry", fields: [entryId], references: [id])
+  interestMoveEntry JournalEntry? @relation("LoanPaymentInterestMove", fields: [interestMoveEntryId], references: [id])
+
+  @@unique([loanId, number])
+  @@map("loan_payments")
 }
 
 // ─── Documents (Module 8) ──────────────────────────────────────────────────

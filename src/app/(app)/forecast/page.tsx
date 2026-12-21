@@ -265,7 +265,9 @@ async function Forecast({ searchParams }: { searchParams: PageProps<"/forecast">
             Starts from <Link href={`/bank?entity=${scope.key}`} className="text-accent hover:underline">today&apos;s cash in the bank accounts</Link>: {fmt(cash.position.cash)}.
             Each week adds its days&apos; share of forecast sales less the costs paid as they happen (not depreciation), takes the{" "}
             <Link href={`/bills/pay?entity=${scope.key}`} className="text-accent hover:underline">open bills</Link> on their due dates and adds open invoices
-            when customers should pay. Overdue bills and invoices count in the first week. Loan payments, owner draws and tax payments aren&apos;t included.
+            when customers should pay, and takes the principal of scheduled{" "}
+            <Link href={`/loans?entity=${scope.key}`} className="text-accent hover:underline">loan payments</Link> (their interest is already in the
+            costs). Overdue bills and invoices count in the first week. Owner draws and tax payments aren&apos;t included.
           </p>
           <table className="w-full min-w-[48rem] text-xs">
             <thead>
@@ -275,6 +277,7 @@ async function Forecast({ searchParams }: { searchParams: PageProps<"/forecast">
                 <th className="py-1.5 text-right font-medium">Costs</th>
                 <th className="py-1.5 text-right font-medium">Bills due</th>
                 <th className="py-1.5 text-right font-medium">Invoices due</th>
+                <th className="py-1.5 text-right font-medium">Loan principal</th>
                 <th className="py-1.5 text-right font-medium">Change</th>
                 <th className="py-1.5 text-right font-medium">Cash at the end</th>
               </tr>
@@ -287,6 +290,7 @@ async function Forecast({ searchParams }: { searchParams: PageProps<"/forecast">
                   <td className="py-1.5 text-right">−{whole(w.costs)}</td>
                   <td className="py-1.5 text-right">{w.bills ? `−${whole(w.bills)}` : "–"}</td>
                   <td className="py-1.5 text-right">{w.invoices ? whole(w.invoices) : "–"}</td>
+                  <td className="py-1.5 text-right">{w.loans ? `−${whole(w.loans)}` : "–"}</td>
                   <td className={`py-1.5 text-right ${w.net < 0n ? "text-bad" : "text-good"}`}>{w.net >= 0n ? "+" : "−"}{whole(w.net < 0n ? -w.net : w.net)}</td>
                   <td className={`py-1.5 text-right font-medium ${w.closing < 0n ? "text-bad" : ""}`}>{whole(w.closing)}</td>
                 </tr>

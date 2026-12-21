@@ -274,6 +274,22 @@ export function buildDemoYear(account: (code: string) => string, shops: readonly
 
 // ─── The 2026 budget ─────────────────────────────────────────────────────────
 
+/**
+ * The SBA loan as a loan record (Finance → Loans): the same terms as the payments above, so its
+ * schedule matches the 24 payments already in the demo books to the cent (tests/demo-data.test.ts).
+ */
+export const demoLoan = {
+  name: "SBA loan",
+  lender: "Demo Community Bank",
+  kind: "FIXED_PRINCIPAL" as const,
+  principal: 141_600_00n,
+  rateMilli: 7500,
+  firstPaymentDate: "2024-12-20",
+  termMonths: null,
+  payment: 1_800_00n,
+  memo: "SBA loan payment",
+};
+
 export const DEMO_BUDGET_YEAR = 2026;
 
 /** One budget amount: account code, shop code (null = whole company), month 1–12, cents. */
