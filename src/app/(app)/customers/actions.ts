@@ -22,6 +22,8 @@ function readForm(form: FormData): ContactFormText {
     notes: text("notes"),
     paymentTermsDays: text("paymentTermsDays"),
     defaultAccountCode: text("defaultAccountCode"),
+    is1099: form.get("is1099") === "on",
+    w9OnFile: form.get("w9OnFile") === "on",
   };
 }
 
@@ -102,6 +104,8 @@ export async function updateContact(_prev: ContactFormState, form: FormData): Pr
           isVendor: existing.isVendor,
           paymentTermsDays: existing.paymentTermsDays,
           defaultAccountCode: existing.defaultAccountCode,
+          is1099: existing.is1099,
+          w9OnFile: existing.w9OnFile,
         },
         after: result.values,
       });

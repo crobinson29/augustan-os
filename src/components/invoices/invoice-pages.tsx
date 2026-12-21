@@ -13,6 +13,7 @@ import { db } from "@/lib/db";
 import { formatMoney, money, toDecimalString } from "@/lib/money";
 import { hasRole } from "@/lib/roles";
 import { requireMember } from "@/lib/session";
+import { DocumentsPanel } from "@/components/documents-panel";
 import { accountGroupLabels } from "@/modules/finance/accounts";
 import { formatEntryNumber, toDateInput } from "@/modules/finance/journal";
 import { isCashAccount } from "@/modules/finance/reports";
@@ -494,6 +495,15 @@ export async function InvoiceDetail({
           <VoidForm id={invoice.id} what={words.one} />
         </section>
       ) : null}
+
+      <DocumentsPanel
+        organizationId={organization.id}
+        invoiceId={invoice.id}
+        returnTo={`/${kind === "BILL" ? "bills" : "invoices"}/${invoice.id}`}
+        canAdd={canEdit}
+        canDelete={hasRole(role, "ADMIN")}
+        defaultKind={kind === "BILL" ? "INVOICE_COPY" : "OTHER"}
+      />
     </div>
   );
 }

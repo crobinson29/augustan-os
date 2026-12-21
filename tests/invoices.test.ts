@@ -135,7 +135,7 @@ describe("readContact", () => {
   const base = { name: " Riverside  Events ", isCustomer: true, isVendor: false, email: "Hi@Example.com ", phone: "", address: "", notes: "", paymentTermsDays: "" };
   it("cleans up the values", () => {
     expect(readContact(base)).toEqual({
-      values: { name: "Riverside Events", isCustomer: true, isVendor: false, email: "hi@example.com", phone: null, address: null, notes: null, paymentTermsDays: 30, defaultAccountCode: null },
+      values: { name: "Riverside Events", isCustomer: true, isVendor: false, email: "hi@example.com", phone: null, address: null, notes: null, paymentTermsDays: 30, defaultAccountCode: null, is1099: false, w9OnFile: false },
     });
   });
   it("explains problems in plain words", () => {
@@ -198,5 +198,13 @@ describe("PDF writer", () => {
     expect(short).toContain("/Count 1");
     const long = Buffer.from(invoicePdf({ ...data, lines: Array.from({ length: 60 }, () => data.lines[0]) })).toString("latin1");
     expect(Number(/\/Count (\d+)/.exec(long)![1])).toBeGreaterThanOrEqual(2);
+  });
+});
+
+describe("readContact 1099 flags", () => {
+  const vendor = { name: "Cleaning Co", isCustomer: false, isVendor: true, email: "", phone: "", address: "", notes: "", paymentTermsDays: "30", defaultAccountCode: "", is1099: true, w9OnFile: true };
+  it("keeps them for vendors and drops them for customers", () => {
+    expect(readContact(vendor)).toMatchObject({ values: { is1099: true, w9OnFile: true } });
+    expect(readContact({ ...vendor, isCustomer: true, isVendor: false })).toMatchObject({ values: { is1099: false, w9OnFile: false } });
   });
 });
