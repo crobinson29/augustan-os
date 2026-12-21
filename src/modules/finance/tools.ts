@@ -14,7 +14,7 @@
 import "server-only";
 import { db } from "@/lib/db";
 import { formatMoney, money } from "@/lib/money";
-import { requireMember } from "@/lib/session";
+import { requireMember, type MemberContext } from "@/lib/session";
 import { ledgerHref } from "@/app/(app)/reports/report-parts";
 import {
   breakEvenSales,
@@ -63,6 +63,11 @@ import {
   type TrendGroup,
 } from "./trends";
 import { compareShops, type CompareRowKey } from "./shop-compare";
+import { billFindings, billsDue, cashFindings, documentFindings } from "./business-findings";
+import { NO_CHANGES } from "./forecast";
+import { loadCashForecast } from "./forecast-data";
+import { openBills } from "@/modules/operations/bill-pay-data";
+import { businessTools } from "./tools-business";
 import { isInputError, parsePercentChange, parsePeriod, parseShop, parseShops, type Period, type ShopOption } from "./tool-inputs";
 
 // ─── Shapes ─────────────────────────────────────────────────────────────────
@@ -102,8 +107,8 @@ export type ToolParam = { name: ToolParamName; label: string; placeholder: strin
 export type ToolInfo = { name: ToolName; title: string; description: string; examples: string[]; params: ToolParam[] };
 export type ToolInput = Partial<Record<ToolParamName, string>> & { entity?: string };
 
-type Context = { scope: ReportScope; today: Date };
-type Tool = ToolInfo & { run(ctx: Context, input: ToolInput): Promise<ToolResult | { error: string }> };
+export type Context = { scope: ReportScope; today: Date; organizationId: string; role: MemberContext["role"] };
+export type Tool = ToolInfo & { run(ctx: Context, input: ToolInput): Promise<ToolResult | { error: string }> };
 
 const param = {
   period: { name: "period", label: "Period", placeholder: "last month, July 2026, Q3, last 3 months…" },
@@ -482,7 +487,7 @@ const attentionTool: Tool = {
     "Looks for problems an owner should hear about first: franchise fees recorded short, a shop whose labor or food cost is well above the others, and months where food cost jumped.",
   examples: ["what needs attention", "any problems", "anything I should worry about this year"],
   params: [param.period],
-  async run({ scope, today }, input) {
+  async run({ scope, today, organizationId }, input) {
     // Default: the last 12 finished months.
     const asked = parsePeriod(input.period ?? "", today) ?? (parsePeriod("last 12 months", today) as Period);
     if (isInputError(asked)) return asked;
@@ -502,7 +507,7 @@ const attentionTool: Tool = {
     const entity = await db.entity.findUnique({ where: { id: scope.entityIds[0] }, select: { royaltyRateBps: true, brandFundRateBps: true } });
     const royalty = entity?.royaltyRateBps ?? 0;
     const fund = entity?.brandFundRateBps ?? 0;
-    const [byShop, byMonth, feeRows] = await Promise.all([
+    const [byShop, byMonth, feeRows, bills, cash, documents] = await Promise.all([
       accountTotals({ scope, from: period.from, to: period.to, columns: "location", incomeAndExpenseOnly: true }),
       Promise.all(
         months.map((m) => {
@@ -514,9 +519,22 @@ const attentionTool: Tool = {
       royalty || fund
         ? Promise.all(dueMonths.map((m) => checkFees(db, { entityId: scope.entityIds[0], start: m.range.start, end: m.range.end, royaltyBps: royalty, brandFundBps: fund })))
         : Promise.resolve([]),
+      // The rest of the business, as of today: overdue bills, the cash forecast, expiring documents.
+      openBills(scope.entityIds[0]),
+      loadCashForecast(scope, todayText, NO_CHANGES).then((c) => c.weeks).catch(() => []),
+      db.document.findMany({
+        where: { organizationId: organizationId, expiresOn: { not: null } },
+        select: { id: true, title: true, kind: true, expiresOn: true, contact: { select: { name: true } }, entity: { select: { name: true } } },
+      }),
     ]);
 
     const findings = sortFindings([
+      ...billFindings(billsDue(bills, todayText), fmt),
+      ...cashFindings(cash, fmt),
+      ...documentFindings(
+        documents.map((d) => ({ id: d.id, title: d.title, kind: d.kind, expiresOn: d.expiresOn!.toISOString().slice(0, 10), with: d.contact?.name ?? d.entity?.name ?? "organization" })),
+        todayText,
+      ),
       ...feeFindings(dueMonths.map((m, i) => ({ month: m.month, label: m.label, rows: feeRows[i] ?? [] })), fmt),
       ...shopFindings(scope.locations.map((l) => ({ id: l.id, name: l.name, costs: costBreakdown(byShop.filter((t) => t.column === l.id)) })), fmt),
       ...monthFindings(months.map((m, i) => ({ month: m.month, label: m.label, costs: costBreakdown(byMonth[i]) })), fmt),
@@ -526,6 +544,9 @@ const attentionTool: Tool = {
     const hrefOf = (f: Finding): string => {
       const s = f.source;
       if (s.kind === "fees") return `/franchise-fees?entity=${scope.key}&month=${s.month}`;
+      if (s.kind === "bills") return `/bills/pay?entity=${scope.entityIds[0]}`;
+      if (s.kind === "cash") return `/forecast?entity=${scope.entityIds[0]}`;
+      if (s.kind === "documents") return "/documents";
       if (s.kind === "month") {
         const end = `${s.month}-${String(daysInMonthOf(s.month)).padStart(2, "0")}`;
         return `/reports?entity=${scope.key}&from=${s.month}-01&to=${end}`;
@@ -537,6 +558,9 @@ const attentionTool: Tool = {
     const sourceLabel = (f: Finding) => {
       const s = f.source;
       if (s.kind === "fees") return `Franchise fees, ${monthName(s.month)}`;
+      if (s.kind === "bills") return "Pay bills";
+      if (s.kind === "cash") return "Cash forecast";
+      if (s.kind === "documents") return "Documents";
       if (s.kind === "month") return `Profit & loss, ${monthName(s.month)}`;
       return `Cost ratios, ${scope.locations!.find((l) => l.id === s.shopId)?.name ?? "shop"}`;
     };
@@ -555,7 +579,7 @@ const attentionTool: Tool = {
       answer: attentionAnswer(findings, period.label),
       figures: findings.map((f) => ({
         label: f.title,
-        value: `${fmt(f.amount)} ${f.severity === "bad" ? "missing" : "more"}`,
+        value: f.source.kind === "documents" ? "Renew" : f.source.kind === "bills" ? `${fmt(f.amount)} overdue` : f.source.kind === "cash" ? `−${fmt(f.amount)} at the lowest` : `${fmt(f.amount)} ${f.severity === "bad" ? "missing" : "more"}`,
         href: hrefOf(f),
         tone: f.severity === "bad" ? "bad" : "warn",
       })),
@@ -563,7 +587,8 @@ const attentionTool: Tool = {
         `Franchise fees: each shop's recorded royalty and brand fund against ${formatRate(royalty)} and ${formatRate(fund)} of its sales, month by month (gaps under $1 or 1% are rounding). ` +
         `Shops: labor and food cost as a share of sales, against the other shops together; a gap of ${SHOP_GAP_BPS / 100} points or more counts. ` +
         `Months: food cost as a share of sales, against the middle (median) month; ${MONTH_GAP_BPS / 100} points or more above counts. ` +
-        `Amounts are the sales × the gap.`,
+        `Amounts are the sales × the gap. ` +
+        `Also, as of today: bills more than 30 days overdue, the 13-week cash forecast going below zero, and insurance, licenses, permits or contracts expired or expiring within 30 days.`,
       sources: [
         plLink(scope, period),
         ...findingLinks,
@@ -844,7 +869,7 @@ const trendsTool: Tool = {
 
 // ─── The list ───────────────────────────────────────────────────────────────
 
-const tools = [profitAndLoss, costRatios, breakEven, whatIfTool, runway, forecast, franchiseFees, budgetTool, compareTool, attentionTool, trendsTool];
+const tools: Tool[] = [profitAndLoss, costRatios, breakEven, whatIfTool, runway, forecast, franchiseFees, budgetTool, compareTool, attentionTool, trendsTool, ...businessTools];
 export type ToolName =
   | "profit_and_loss"
   | "cost_ratios"
@@ -856,7 +881,15 @@ export type ToolName =
   | "budget_vs_actual"
   | "compare_shops"
   | "needs_attention"
-  | "trends";
+  | "trends"
+  | "daily_sales"
+  | "bills_due"
+  | "cash_forecast"
+  | "scheduled_labor"
+  | "menu_costs"
+  | "purchase_orders"
+  | "expiring_documents"
+  | "vendor_1099";
 
 /** What each tool does and takes, without the code: safe to show on any page. */
 export const toolList: ToolInfo[] = tools.map(({ name, title, description, examples, params }) => ({ name, title, description, examples, params }));
@@ -870,11 +903,11 @@ export function isToolName(name: string): name is ToolName {
  * organization can run tools, and only on that organization's data.
  */
 export async function runTool(name: string, input: ToolInput): Promise<ToolResult | { error: string }> {
-  const { organization } = await requireMember();
+  const { organization, role } = await requireMember();
   const tool = tools.find((t) => t.name === name);
   if (!tool) return { error: `There's no tool called "${name}".` };
   const scope = await loadScope(organization.id, input.entity || "all");
   if (!scope) return { error: "There are no companies set up yet." };
   if (scope.problem) return { error: scope.problem };
-  return tool.run({ scope, today: new Date() }, input);
+  return tool.run({ scope, today: new Date(), organizationId: organization.id, role }, input);
 }

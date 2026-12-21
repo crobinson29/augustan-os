@@ -15,7 +15,11 @@ import type { FeeCheckRow } from "./fee-check";
 export type FindingSource =
   | { kind: "fees"; month: string }
   | { kind: "shop"; shopId: string; account: "labor" | "food" }
-  | { kind: "month"; month: string };
+  | { kind: "month"; month: string }
+  // Module 9: the rest of the business.
+  | { kind: "bills" }
+  | { kind: "cash" }
+  | { kind: "documents"; id: string };
 
 export type Finding = {
   /** "bad" for money that's missing; "warn" for costs running high. */
@@ -154,7 +158,7 @@ export function attentionAnswer(findings: readonly Finding[], label: string): st
   // "Last 12 months" reads as "the last 12 months" mid-sentence.
   const periodLabel = label.replace(/^Last /, "the last ");
   if (findings.length === 0) {
-    return `Nothing stands out in ${periodLabel}: franchise fees are recorded in full, no shop's labor or food cost is far above the others, and no month's food cost jumped.`;
+    return `Nothing stands out in ${periodLabel}: franchise fees are recorded in full, no shop's labor or food cost is far above the others, no month's food cost jumped, no bill is far overdue, cash isn't forecast to run out, and no insurance, license or permit is about to expire.`;
   }
   const head = findings.length === 1 ? `One thing needs attention in ${periodLabel}:` : `${findings.length} things need attention in ${periodLabel}:`;
   return [head, ...findings.map((f, i) => `${i + 1}. ${f.title}. ${f.detail}`)].join("\n");

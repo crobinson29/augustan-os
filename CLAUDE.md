@@ -116,7 +116,7 @@ Shared test code lives in `tests/support/`.)
 
 ## Status: what's built and what's missing
 
-_Checked 2026-12-21: 713 tests passing._
+_Checked 2026-12-21: 726 tests passing._
 
 ### 1. Dashboard: mostly built
 
@@ -216,7 +216,7 @@ Missing:
       labor %, prime cost %, franchise fees %, net margin, break-even sales, average per
       day, percent change, cash runway, trailing-average forecast, what-if. Percentages
       are basis points (show with `formatRate`); "can't work it out" is `null`.
-- [x] [tools.ts](src/modules/finance/tools.ts): eleven named tools (profit_and_loss,
+- [x] [tools.ts](src/modules/finance/tools.ts): eleven named tools, plus eight from Module 9 (profit_and_loss,
       cost_ratios, break_even, what_if, cash_runway, sales_forecast, franchise_fees,
       budget_vs_actual, compare_shops, needs_attention, trends). `compare_shops` returns a table (`ToolResult.table`,
       one column per shop, the shop that stands out in red) built by `compareShops` in
@@ -681,6 +681,26 @@ Bills (`/bills`) gained, with pure rules in [bills.ts](src/modules/operations/bi
   `necThreshold(year)`: $600 for 2025, **$2,000 from 2026** (OBBBA; inflation-adjusted from 2027: add the figure to
   `NEC_THRESHOLDS` when the IRS publishes it). CSV at `/customers/1099/export?year=` (audited "export").
 - Not done: OCR of bills, e-filing 1099s (needs TINs, so encryption first), email reminders for expiring documents.
+
+## Module 9: Ask Augustan across the business (2026-12-21)
+
+Eight more read-only tools in [tools-business.ts](src/modules/finance/tools-business.ts) (pure parts in
+[business-findings.ts](src/modules/finance/business-findings.ts), tests in `tests/business-findings.test.ts`), added to
+`tools` in tools.ts, so the Calculators page, command mode and AI mode all get them. Tools now get `organizationId` and
+`role` in their context (`Context`).
+- `daily_sales` (the Daily flash for a day; a day with nothing recorded falls back to the latest day with sales and says so;
+  a one-day "sales on …" question goes here instead of a one-day P&L), `bills_due` (overdue / next 7 days / later, vendors
+  owed most), `cash_forecast` (13 weeks, lowest week), `scheduled_labor` (hours per shop for this / next / last week or a
+  date's week, `readWeek`; wages and labor % vs target only for admins and owners), `menu_costs` (recipe food cost % vs
+  target), `purchase_orders` (drafts, sent, late), `expiring_documents`, `vendor_1099` (a year).
+- Command mode words in command.ts `toolRules` (1099/W-9, "run out of cash", schedule/shifts, "next week" + labor, expiring /
+  renew / license / permit, deliveries / purchase orders, bills / payables, yesterday / today / flash, menu items / recipes).
+  The schedule rule sits before budgets ("labor target" is about the schedule). These tools cover every shop; naming two
+  shops gets help instead.
+- **Needs attention** also reports, as of today: bills more than 30 days overdue (`billFindings`), the 13-week cash
+  forecast going below zero (`cashFindings`), and documents expired or expiring within 30 days (`documentFindings`).
+  New `FindingSource` kinds `bills`, `cash`, `documents`.
+- The AI system prompt and the period help mention the new tools; none of them writes anything.
 
 ## No brand or company names on screen (2026-12-21, user rule)
 

@@ -32,10 +32,24 @@ const toolTitles: Record<ToolName, string> = {
   compare_shops: "Compare shops",
   needs_attention: "Needs attention",
   trends: "Trends",
+  daily_sales: "Daily sales",
+  bills_due: "Bills to pay",
+  cash_forecast: "Cash forecast, 13 weeks",
+  scheduled_labor: "Scheduled labor",
+  menu_costs: "Menu food cost",
+  purchase_orders: "Open purchase orders",
+  expiring_documents: "Expiring documents",
+  vendor_1099: "1099 list",
 };
 
+/** Tools that always look at today's state for the whole business: no period or shop. */
+const asOfTodayTools: ToolName[] = ["cash_runway", "sales_forecast", "bills_due", "cash_forecast", "menu_costs", "purchase_orders", "expiring_documents"];
+/** Tools that look at every shop together and read their own period ("next week", a day, a year). */
+const ownPeriodTools: ToolName[] = ["daily_sales", "scheduled_labor", "vendor_1099"];
+const weekWords = /\b(?:this|next|last|previous|current) week\b/;
+
 /** Tools that look at one shop or all shops together, so they can't compare named shops. */
-const oneShopTools: ToolName[] = ["what_if", "break_even", "cash_runway", "sales_forecast", "franchise_fees"];
+const oneShopTools: ToolName[] = ["what_if", "break_even", "cash_runway", "sales_forecast", "franchise_fees", "daily_sales", "bills_due", "cash_forecast", "scheduled_labor", "menu_costs", "purchase_orders", "expiring_documents", "vendor_1099"];
 const compareWords = /\bcompar(?:e|ed|ing|ison)\b|\bside by side\b|\bshop by shop\b|\beach shop\b|\bevery shop\b/;
 
 /** Example questions, one or two per tool, shown when a question isn't understood. */
@@ -53,18 +67,35 @@ export const exampleQuestions = [
   "Forecast sales",
   "Are we over budget on labor this year?",
   "Compare Lakeside and the Mall in July",
+  "How did we do yesterday?",
+  "What bills are due?",
+  "Will we run out of cash?",
+  "Is next week's schedule over the labor target?",
+  "Which menu items cost too much to make?",
+  "Any late deliveries?",
+  "Is any insurance expiring?",
+  "Who needs a 1099 this year?",
 ];
 
 // Which tool a question is about, checked in this order (the first match wins), so that
 // "what if food costs rise 8%" is a what-if, not a cost ratio question.
 const toolRules: [ToolName, RegExp][] = [
+  // Module 9 tools with words of their own, before the general ones.
+  ["vendor_1099", /\b1099s?\b|\bw-?9s?\b|\bcontractors?\b/],
+  ["cash_forecast", /\brun(?:ning)? out of (?:cash|money)\b|\bcash (?:flow )?forecast\b|\b13[- ]weeks?\b|\bcash\b.*\b(?:next|coming) (?:\d+ )?(?:weeks?|months?)\b|\bweeks? of cash\b/],
   ["what_if", /\bwhat if\b|\bif (?:we|prices?|customers?|food|rent|costs?)\b|\b(?:raise|raised|raising|cut|lower) (?:our |the )?prices?\b/],
   ["break_even", /\bbreak[- ]?even\b/],
+  ["scheduled_labor", /\bschedul(?:e|ed|es|ing)\b|\bshifts?\b|\brota\b|\b(?:labou?r|hours|staff(?:ing)?)\b.*\b(?:this|next|last) week\b|\b(?:this|next|last) week\b.*\b(?:labou?r|hours|staff(?:ing)?)\b/],
   // Before cost ratios and profit: "is labor trending up?" and "sales vs last year" ask for trends.
   ["trends", /\btrend(?:s|ing|ed)?\b|\bover time\b|\byear over year\b|\byoy\b|\b(?:than|vs\.?|versus|against|compared (?:to|with)) (?:the same (?:months? |time |period )?)?last year\b|\bgetting (?:worse|better)\b|\bcreeping\b|\bpatterns?\b/],
   // Before cost ratios and profit: "over budget on labor" is a budget question.
   ["budget_vs_actual", /\bbudget(?:s|ed)?\b|\bon track\b|\b(?:against|vs\.?|versus|over|under|behind|ahead of) (?:the )?plan\b|\btargets?\b/],
   ["franchise_fees", /\broyalt(?:y|ies)\b|\bfranchise\b|\bbrand fund\b|\bfee check\b/],
+  ["expiring_documents", /\bexpir(?:e|es|ed|ing|y|ation)\b|\brenew(?:al|als|ing)?\b|\binsurance (?:certificates?|polic(?:y|ies)|cover(?:age)?)\b|\blicen[cs]es?\b|\bpermits?\b|\bcertificates?\b|\bdocuments?\b/],
+  ["purchase_orders", /\bpurchase orders?\b|\bpo-?\d+\b|\bdeliver(?:y|ies|ed)\b|\bon order\b|\border(?:s|ed)? (?:coming|arriving|due|placed)\b|\bwhat(?:'s| is| are) (?:coming|on order)\b/],
+  ["bills_due", /\bbills?\b|\bpayables?\b|\b(?:who|what) do we owe\b|\bowe (?:to )?(?:vendors|suppliers)\b|\bpay (?:the |our )?(?:vendors|suppliers)\b/],
+  ["daily_sales", /\byesterday\b|\btoday\b|\bdaily (?:sales|flash)\b|\bflash\b|\blast night\b/],
+  ["menu_costs", /\bmenu items?\b|\brecipes?\b|\bper (?:portion|serving|scoop|cone)\b|\bcosts? to make\b|\bplate cost\b|\bportion cost\b/],
   ["cash_runway", /\brunway\b|\bburn\b|\bcash (?:last|run out|left)\b|\bhow long\b.*\bcash\b|\bcash\b.*\blast\b/],
   ["sales_forecast", /\bforecast\b|\bpredict|\bprojection\b|\bnext (?:month|quarter|few months)\b|\bwill (?:sales|we sell)\b/],
   ["cost_ratios", /\bfood cost|\blabou?r\b|\bprime cost\b|\bratios?\b|\bwages?\b|\bpayroll\b|\bstaff(?:ing)? cost/],
@@ -185,6 +216,8 @@ export function interpretCommand<T extends ShopOption>(
   if (comparing) tool = "compare_shops";
   // After a comparison, naming one shop ("what about Riverside?") looks at that shop alone.
   else if (tool === "compare_shops" && named.length === 1) tool = "profit_and_loss";
+  // One day's profit means little (costs are booked monthly): a one-day question gets the daily sales.
+  if (tool === "profit_and_loss" && period && period.from === period.to && !comparing) tool = "daily_sales";
   if (!tool) return { help: `I didn't recognise "${question.trim()}". I can answer questions like these:` };
 
   const input: ToolInput = {};
@@ -198,10 +231,20 @@ export function interpretCommand<T extends ShopOption>(
     }
   }
 
-  // Cash runway and the forecast always look at the latest months; no period or shop.
-  if (tool === "cash_runway" || tool === "sales_forecast") {
+  // Cash runway, the forecasts, bills, menu costs, orders and documents look at today; no period or shop.
+  if (asOfTodayTools.includes(tool)) {
     if (!ownTool && saysSomething) return { help: `${toolTitles[tool]} always looks at the latest months, for the whole business. Try another question.` };
     return { tool, input: {}, understood: toolTitles[tool] };
+  }
+  // The daily sales, the schedule and the 1099 list cover every shop and read their own period.
+  if (ownPeriodTools.includes(tool)) {
+    const own: ToolInput = {};
+    const week = weekWords.exec(text)?.[0];
+    if (tool === "scheduled_labor" && week) own.period = week;
+    else if (tool === "scheduled_labor" && period) own.period = `week of ${period.from}`;
+    else if (period) own.period = tool === "daily_sales" && period.from === period.to ? period.from : `${period.from} to ${period.to}`;
+    else if (followUp?.tool === tool && followUp.input.period) own.period = followUp.input.period;
+    return { tool, input: own, understood: (followUp ? "Follow-up: " : "") + describeToolCall(tool, own, shops, today) };
   }
 
   if (period) input.period = `${period.from} to ${period.to}`;
@@ -232,7 +275,15 @@ const changeKeys = ["price", "volume", "cost", "fixed"] as const;
  */
 export function describeToolCall(tool: ToolName, input: ToolInput, shops: readonly ShopOption[], today: Date): string {
   const parts: string[] = [toolTitles[tool]];
-  if (tool === "cash_runway" || tool === "sales_forecast") return parts[0];
+  if (asOfTodayTools.includes(tool)) return parts[0];
+  if (ownPeriodTools.includes(tool)) {
+    const text = input.period?.trim() ?? "";
+    if (tool === "scheduled_labor") return `${parts[0]} · ${text || "this week"}`;
+    const read = text ? parsePeriod(text, today) : null;
+    const fallback = tool === "daily_sales" ? "latest day" : "this year";
+    const day = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric", timeZone: "UTC" });
+    return `${parts[0]} · ${read && !isInputError(read) ? (tool === "vendor_1099" ? read.to.slice(0, 4) : read.from === read.to ? day(read.from) : read.label) : text ? `"${text}"` : fallback}`;
+  }
   if (tool === "compare_shops") {
     const list = parseShops(input.shops ?? "", shops);
     parts.push(isInputError(list) ? `"${input.shops}"` : list.length === shops.length ? "All shops" : list.map((s) => s.name).join(", "));
