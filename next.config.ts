@@ -5,6 +5,9 @@ const nextConfig: NextConfig = {
   partialPrefetching: true,
   // Keep the development badge away from the sidebar's sign-out button.
   devIndicators: { position: "bottom-right" },
+  // In development Next.js prints every server action's inputs in the terminal: that would
+  // include PINs, passwords and Social Security numbers typed into forms. (Never on Vercel.)
+  logging: { serverFunctions: false },
   // A year of Toast monthly summaries for four shops is about 1.3 MB; the default limit
   // for a form upload is 1 MB. Stays under Vercel's 4.5 MB limit.
   experimental: {

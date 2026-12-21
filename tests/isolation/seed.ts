@@ -10,6 +10,8 @@ import { createDefaultChart } from "@/modules/finance/default-chart";
 import { postEntry } from "@/modules/finance/post-entry";
 import { saveSensitive } from "@/lib/sensitive-data";
 import { formatTaxId } from "@/lib/tax-ids";
+import { appKey } from "@/lib/secret-box";
+import { newClockToken, pinDigest, tokenDigest } from "@/modules/scheduling/time-clock";
 
 export type SeededOrg = {
   label: "Alpha" | "Bravo";
@@ -19,6 +21,10 @@ export type SeededOrg = {
   password: string;
   entityId: string;
   locationId: string;
+  /** The shop's time clock link code and the employee's PIN there (the tablet has no sign-in). */
+  clockToken: string;
+  clockId: string;
+  pin: string;
   /** Text and amounts that only this organization's pages may show. */
   markers: string[];
   ids: {
@@ -121,6 +127,12 @@ async function seedOrg(label: "Alpha" | "Bravo", saleCents: bigint, ssn: string,
         data: { entityId: entity.id, locationId: location.id, firstName: label, lastName: "Employee", hourlyRate: 1500n, hiredOn: day("2026-01-05"), ssnLast4: ssn.slice(5) },
       });
       await saveSensitive(tx, { organizationId: org.id, employeeId: employee.id }, ssn);
+      const clockToken = newClockToken();
+      const pin = label === "Alpha" ? "2580" : "3690";
+      const clock = await tx.timeClock.create({
+        data: { entityId: entity.id, locationId: location.id, name: `${label} tablet`, timeZone: "America/Chicago", tokenDigest: tokenDigest(clockToken) },
+      });
+      await tx.timeClockPin.create({ data: { entityId: entity.id, employeeId: employee.id, digest: pinDigest(pin, appKey("time-clock-pin"), entity.id) } });
       const payRun = await tx.payRun.create({
         data: {
           entityId: entity.id,
@@ -160,6 +172,9 @@ async function seedOrg(label: "Alpha" | "Bravo", saleCents: bigint, ssn: string,
         password: temporaryPassword,
         entityId: entity.id,
         locationId: location.id,
+        clockToken,
+        clockId: clock.id,
+        pin,
         // The SSN and tax ID in full, either way they could be written.
         markers: [label, dollars, ssn, formatTaxId("SSN", ssn), taxId, formatTaxId("EIN", taxId)],
         ids: {

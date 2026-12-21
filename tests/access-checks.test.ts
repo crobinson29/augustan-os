@@ -43,6 +43,8 @@ function checks(fn: { body: string }, siblings: { name: string; body: string }[]
 /** Allowed exceptions, each with the reason. */
 const EXEMPT: Record<string, string> = {
   "src/app/(auth)/sign-in/actions.ts#signInAsDemo": "Signs in the demo account; refused in production.",
+  "src/app/clock/[token]/actions.ts#clockAction":
+    "The time clock tablet: no one signs in there. It checks the clock link code (only its SHA-256 is stored) and the employee PIN at that clock company instead, and can only clock that person in or out.",
 };
 
 describe("access checks", () => {

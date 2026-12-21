@@ -17,7 +17,9 @@ import { organizationOf, recordInOrganization } from "@/lib/record-access-data";
  * Step 2 only checks that the cookie exists, not that it is valid. The real check
  * happens on the server in `src/lib/session.ts` before any business data is read.
  */
-const publicPaths = ["/sign-in", "/sign-up"];
+// /clock/<code> is the time clock tablet: no one signs in there, the code and PINs are checked
+// by the page (src/modules/scheduling/time-clock-data.ts).
+const publicPaths = ["/sign-in", "/sign-up", "/clock"];
 
 export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;

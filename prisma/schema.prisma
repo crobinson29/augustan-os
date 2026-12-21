@@ -231,6 +231,9 @@ model Entity {
   recipes            Recipe[]
   purchaseOrders     PurchaseOrder[]
   shifts             Shift[]
+  timeClocks         TimeClock[]
+  timeClockPins      TimeClockPin[]
+  timePunches        TimePunch[]
   documents          Document[]
   monthCloses        MonthClose[]
   closeTaskTemplates CloseTaskTemplate[]
@@ -272,6 +275,8 @@ model Location {
   purchaseOrders  PurchaseOrder[]
   shifts          Shift[]
   scheduleWeeks   ScheduleWeek[]
+  timeClocks      TimeClock[]
+  timePunches     TimePunch[]
   closedDays      ShopClosedDay[]
 
   @@unique([entityId, name])
@@ -932,6 +937,8 @@ model Employee {
   sensitiveId SensitiveId?
   payLines    PayRunLine[]
   shifts      Shift[]
+  clockPin    TimeClockPin?
+  timePunches TimePunch[]
 
   @@index([entityId, terminatedOn])
   @@map("employees")
@@ -1438,6 +1445,7 @@ model Shift {
   entity   Entity   @relation(fields: [entityId], references: [id], onDelete: Cascade)
   location Location @relation(fields: [locationId], references: [id], onDelete: Cascade)
   employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  punch    TimePunch?
 
   @@index([locationId, kind, date])
   @@index([employeeId, kind, date])
@@ -1463,6 +1471,75 @@ model ScheduleWeek {
 
   @@unique([locationId, weekStart])
   @@map("schedule_weeks")
+}
+
+/// A time clock: a tablet at one shop, opened by a link. Only the SHA-256 of the link's code is kept.
+model TimeClock {
+  id          String    @id @default(uuid(7)) @db.Uuid
+  entityId    String    @map("entity_id") @db.Uuid
+  locationId  String    @map("location_id") @db.Uuid
+  name        String
+  /// Where the shop is: clock times and the day a shift belongs to are in this time zone.
+  timeZone    String    @map("time_zone")
+  tokenDigest String    @unique @map("token_digest")
+  createdById String?   @map("created_by_id") @db.Uuid
+  createdAt   DateTime  @default(now()) @map("created_at")
+  lastUsedAt  DateTime? @map("last_used_at")
+  /// Turned off: the link no longer opens the clock.
+  revokedAt   DateTime? @map("revoked_at")
+  /// Wrong PINs in a row; the fifth locks the clock until lockedUntil.
+  failedPins  Int       @default(0) @map("failed_pins")
+  lockedUntil DateTime? @map("locked_until")
+
+  entity   Entity      @relation(fields: [entityId], references: [id], onDelete: Cascade)
+  location Location    @relation(fields: [locationId], references: [id], onDelete: Cascade)
+  punches  TimePunch[]
+
+  @@index([entityId])
+  @@map("time_clocks")
+}
+
+/// An employee's time clock PIN, as an HMAC with a server key (never the PIN itself). Unique per company.
+model TimeClockPin {
+  id         String   @id @default(uuid(7)) @db.Uuid
+  entityId   String   @map("entity_id") @db.Uuid
+  employeeId String   @unique @map("employee_id") @db.Uuid
+  digest     String
+  setAt      DateTime @default(now()) @map("set_at")
+  setById    String?  @map("set_by_id") @db.Uuid
+
+  entity   Entity   @relation(fields: [entityId], references: [id], onDelete: Cascade)
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@unique([entityId, digest])
+  @@map("time_clock_pins")
+}
+
+/// One clock-in on a time clock, until clock-out (which makes the worked shift, shiftId).
+/// A clock-in left open for over 16 hours is marked missed and makes no shift.
+model TimePunch {
+  id             String    @id @default(uuid(7)) @db.Uuid
+  entityId       String    @map("entity_id") @db.Uuid
+  locationId     String    @map("location_id") @db.Uuid
+  employeeId     String    @map("employee_id") @db.Uuid
+  timeClockId    String?   @map("time_clock_id") @db.Uuid
+  inAt           DateTime  @map("in_at")
+  outAt          DateTime? @map("out_at")
+  breakStartedAt DateTime? @map("break_started_at")
+  breakMinutes   Int       @default(0) @map("break_minutes")
+  missed         Boolean   @default(false)
+  /// The timecard shift made at clock-out (cleared if the week's timecards are saved again).
+  shiftId        String?   @unique @map("shift_id") @db.Uuid
+
+  entity    Entity     @relation(fields: [entityId], references: [id], onDelete: Cascade)
+  location  Location   @relation(fields: [locationId], references: [id], onDelete: Cascade)
+  employee  Employee   @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  timeClock TimeClock? @relation(fields: [timeClockId], references: [id], onDelete: SetNull)
+  shift     Shift?     @relation(fields: [shiftId], references: [id], onDelete: SetNull)
+
+  @@index([employeeId, outAt])
+  @@index([locationId, inAt])
+  @@map("time_punches")
 }
 
 // ─── Documents (Module 8) ──────────────────────────────────────────────────
