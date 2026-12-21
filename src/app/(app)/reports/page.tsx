@@ -1,4 +1,6 @@
 import { Suspense } from "react";
+import { CompletenessBadge } from "@/components/completeness-badge";
+import { loadCompleteness } from "@/modules/finance/completeness-data";
 import { PageHeader } from "@/components/page-header";
 import { requireMember } from "@/lib/session";
 import { accountTotals, loadScope, readPeriod } from "@/modules/finance/report-data";
@@ -9,7 +11,7 @@ import {
   type ReportSection,
   type Subtotal,
 } from "@/modules/finance/reports";
-import { Amount, ReportFilters, ReportTabs, ledgerHref } from "./report-parts";
+import { Amount, ReportDownloads, ReportFilters, ReportTabs, ledgerHref } from "./report-parts";
 
 export default function ProfitAndLossPage({ searchParams }: PageProps<"/reports">) {
   return (
@@ -46,6 +48,7 @@ async function ProfitAndLossView({ searchParams }: { searchParams: PageProps<"/r
     incomeAndExpenseOnly: true,
   });
   const pl = profitAndLoss(totals);
+  const completeness = await loadCompleteness(scope, from, to);
 
   // Columns: each shop (or each company when combined), "No shop" if used, then Total.
   const columns: Column[] = byCompany
@@ -136,6 +139,8 @@ async function ProfitAndLossView({ searchParams }: { searchParams: PageProps<"/r
     <div className="mt-6 flex flex-col gap-4">
       <ReportTabs active="pl" query={query} />
       <ReportFilters action="/reports" scope={scope} mode="range" from={from} to={to} quick={quick} />
+      <CompletenessBadge result={completeness} />
+      <ReportDownloads report="pl" query={query} />
       <section className="overflow-x-auto rounded-lg border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-950">
         <div className="px-4 pt-4">
           <h2 className="text-lg font-semibold">Profit &amp; loss</h2>
