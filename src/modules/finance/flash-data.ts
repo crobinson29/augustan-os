@@ -11,7 +11,7 @@ import { profitAndLoss } from "./reports";
  * over/short (6950, positive = short). Only entries with a sales line count, so payroll
  * paying out tips doesn't look like a day of sales. Year-end closes are left out.
  */
-async function dailyFigures(entityId: string, from: string, to: string): Promise<Daily> {
+export async function dailyFigures(entityId: string, from: string, to: string): Promise<Daily> {
   const rows = await db.$queryRaw<
     { location_id: string | null; date: Date; net_sales: bigint; discounts: bigint; tips: bigint; over_short: bigint }[]
   >`

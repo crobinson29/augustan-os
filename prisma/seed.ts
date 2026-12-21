@@ -20,6 +20,7 @@ import { defaultPayrollSettings } from "../src/modules/payroll/employees";
 import { createPayRun, recalculatePayRun, runSettings } from "../src/modules/payroll/pay-run-data";
 import { approvePayRunInBooks } from "../src/modules/payroll/payroll-posting";
 import { periodEndFor } from "../src/modules/payroll/pay-runs";
+import { buildDemoShifts, DEMO_TARGET_LABOR_BP, demoPublishedWeeks, demoScheduleWeeks } from "./demo-schedule";
 import { DEMO_TARGET_FOOD_COST_BP, demoCountDates, demoCountLines, demoCountValue, demoItems, demoRecipes, demoSuppliers } from "./demo-inventory";
 
 const db = new PrismaClient({
@@ -81,6 +82,52 @@ async function main() {
   await ensureDemoPayRuns();
   await ensureDemoOrderCounts();
   await ensureDemoInventory();
+  await ensureDemoSchedule();
+}
+
+/** Five weeks of demo shifts per shop (late November to late December 2026) and a 30% labor target. Not in the books. */
+async function ensureDemoSchedule() {
+  const entity = await db.entity.findFirst({
+    where: { organization: { slug: DEMO_SLUG } },
+    include: { locations: { orderBy: { code: "asc" }, select: { id: true } } },
+  });
+  if (!entity) return;
+  if ((await db.shift.count({ where: { entityId: entity.id } })) > 0) return;
+  const day = (d: string) => new Date(`${d}T00:00:00Z`);
+  const text = (d: Date | null) => (d ? d.toISOString().slice(0, 10) : null);
+  let total = 0;
+  await db.$transaction(async (tx) => {
+    for (const location of entity.locations) {
+      const staff = await tx.employee.findMany({ where: { entityId: entity.id, locationId: location.id }, orderBy: [{ lastName: "asc" }, { firstName: "asc" }] });
+      const shifts = buildDemoShifts(staff.map((e) => ({ key: e.id, jobTitle: e.jobTitle, hiredOn: text(e.hiredOn)!, terminatedOn: text(e.terminatedOn) })));
+      await tx.shift.createMany({
+        data: shifts.map((sh) => ({
+          entityId: entity.id,
+          locationId: location.id,
+          employeeId: sh.key,
+          date: day(sh.date),
+          startMinute: sh.start,
+          endMinute: sh.end,
+          breakMinutes: sh.breakMinutes,
+        })),
+      });
+      total += shifts.length;
+      for (const w of demoScheduleWeeks) {
+        const published = (demoPublishedWeeks as readonly string[]).includes(w);
+        await tx.scheduleWeek.create({ data: { locationId: location.id, weekStart: day(w), savedAt: day(w), publishedAt: published ? day(w) : null } });
+      }
+    }
+    await tx.entity.update({ where: { id: entity.id }, data: { targetLaborBp: DEMO_TARGET_LABOR_BP } });
+    await recordAudit(tx, {
+      organizationId: entity.organizationId,
+      actorId: null,
+      action: "create",
+      objectType: "ScheduleWeek",
+      objectId: entity.id,
+      after: { shifts: total, source: "demo seed" },
+    });
+  });
+  console.log(`Added ${total} demo shifts.`);
 }
 
 /** True if the demo company has activity but none from its first year (December 2024 – November 2025). */

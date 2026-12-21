@@ -6,11 +6,13 @@ import { recordAudit } from "@/lib/audit";
 import { db } from "@/lib/db";
 import { requireRole } from "@/lib/session";
 import { PostingError } from "@/modules/finance/post-entry";
-import { readPeriod, readLine, shareByHours, weeksIn, type LineInputs } from "@/modules/payroll/pay-runs";
+import { readPeriod, readLine, shareByHours, splitWeeklyHours, weeksIn, type LineInputs } from "@/modules/payroll/pay-runs";
 import { approvePayRunInBooks, voidPayRunInBooks } from "@/modules/payroll/payroll-posting";
 import { createPayRun, recalculatePayRun, runSettings } from "@/modules/payroll/pay-run-data";
 import { PAYROLL_SETTINGS_FIRST } from "@/modules/payroll/employees";
 import { dayText, loadPayrollSettings, posTipsByShop } from "@/modules/payroll/payroll-data";
+import { payWeekHours, periodHours } from "@/modules/scheduling/schedule";
+import { shiftsByEmployee } from "@/modules/scheduling/schedule-data";
 
 // Pay runs are for admins and owners only, like the rest of payroll.
 
@@ -95,6 +97,33 @@ export async function savePayRun(_prev: RunFormState, form: FormData): Promise<R
 
   let message = "Saved and recalculated.";
   const intent = text(form, "intent");
+  if (intent === "schedule") {
+    // Hours from the schedule (all shops); tips stay as typed. People with no shifts keep their typed hours.
+    const start = dayText(run.periodStart);
+    const end = dayText(run.periodEnd);
+    const shifts = await shiftsByEmployee(run.entityId, start, end);
+    let filled = 0;
+    for (const line of lines) {
+      const own = shifts.get(line.employeeId);
+      if (!own?.length) continue;
+      const i = inputs.get(line.employeeId)!;
+      if (weeks > 0) {
+        i.weekHours = payWeekHours(own, start, end, weeks);
+        const split = splitWeeklyHours(i.weekHours);
+        i.regularHours = split.regular;
+        i.overtimeHours = split.overtime;
+      } else {
+        const h = periodHours(own, start, end);
+        i.weekHours = [];
+        i.regularHours = h.regular;
+        i.overtimeHours = h.overtime;
+      }
+      filled++;
+    }
+    if (filled === 0) return { error: "Nobody on this run has shifts on the schedule in this period.", values };
+    const left = lines.length - filled;
+    message = `Hours filled from the schedule for ${filled} ${filled === 1 ? "person" : "people"}${left ? ` (${left} with no shifts kept the hours typed)` : ""}. Check them against timecards before approving.`;
+  }
   if (intent.startsWith("share:")) {
     const shopId = intent.slice("share:".length);
     const tips = (await posTipsByShop(run.entityId, dayText(run.periodStart), dayText(run.periodEnd))).get(shopId) ?? 0n;

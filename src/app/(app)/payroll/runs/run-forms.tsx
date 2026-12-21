@@ -189,6 +189,9 @@ export function PayRunGrid({ runId, weeks, editable, shops, cardTipsFromCash }: 
             <button type="submit" name="intent" value="save" disabled={pending} className={button}>
               {pending ? "Calculating…" : "Save and calculate"}
             </button>
+            <button type="submit" name="intent" value="schedule" disabled={pending} className={quiet}>
+              Fill hours from the schedule
+            </button>
             <p className="text-xs text-muted">
               Hours as 38.5 or 38:30. {weeks > 0 ? "Overtime (over 40 in a week) is worked out for you." : "Enter overtime hours separately."}
             </p>
