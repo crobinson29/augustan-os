@@ -42,3 +42,29 @@ export function buildDemoShifts(people: readonly DemoShiftPerson[], weeks: reado
   });
   return out;
 }
+
+/** Demo timecards: the four finished weeks; the first three approved, the last waiting for approval. */
+export const demoTimecardWeeks = demoScheduleWeeks.slice(0, 4);
+export const demoApprovedTimecardWeeks = demoScheduleWeeks.slice(0, 3);
+
+/**
+ * What was actually worked: each scheduled shift with small, fixed differences (a few minutes
+ * late or early, sometimes staying longer), and about one shift in 40 not worked. The same
+ * shifts always give the same timecards, so the demo never changes between rebuilds.
+ */
+export function buildDemoTimecards(shifts: readonly DemoShift[], weeks: readonly string[] = demoTimecardWeeks): DemoShift[] {
+  const last = (w: string) => {
+    const d = new Date(`${w}T00:00:00Z`);
+    d.setUTCDate(d.getUTCDate() + 6);
+    return d.toISOString().slice(0, 10);
+  };
+  const inWeeks = (date: string) => weeks.some((w) => date >= w && date <= last(w));
+  const out: DemoShift[] = [];
+  shifts.filter((s) => inWeeks(s.date)).forEach((s, i) => {
+    if (i % 40 === 17) return; // called in sick
+    const startShift = [0, 5, -5, 0, 10, 0, 15, -5, 0, 25][i % 10];
+    const endShift = [0, 10, 0, -5, 20, 5, 0, 30, -15, 0][(i * 7) % 10];
+    out.push({ ...s, start: s.start + startShift, end: s.end + endShift });
+  });
+  return out;
+}

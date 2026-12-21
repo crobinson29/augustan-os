@@ -78,12 +78,15 @@ async function Flash({ searchParams }: { searchParams: PageProps<"/flash">["sear
   const ledger = (code: string, r: FlashRow) =>
     ledgerHref({ scope: entity.id, entity: entity.id, code, from: day!, to: day!, location: r.id ?? undefined });
   const notes = flashNotes(data.rows, fmt);
-  const labor = await scheduledLaborOn(entity.id, day);
+  // Hours worked (timecards) where a shop has them for the day, otherwise the schedule.
+  const [scheduled, worked] = await Promise.all([scheduledLaborOn(entity.id, day), scheduledLaborOn(entity.id, day, "WORKED")]);
+  const labor = new Map([...scheduled, ...worked]);
+  const fromSchedule = (shopId: string) => !worked.has(shopId);
   // Wages are payroll details: only admins and owners see the money.
   const seesWages = hasRole(role, "ADMIN");
   const laborRows = data.rows.filter((r) => r.id && labor.has(r.id));
   const laborTotal = { minutes: laborRows.reduce((t, r) => t + labor.get(r.id!)!.minutes, 0), wages: laborRows.reduce((t, r) => t + labor.get(r.id!)!.wages, 0n) };
-  const scheduleHref = (shop: string) => `/schedule?${new URLSearchParams({ entity: entity.id, shop, week: weekStart(day!) })}`;
+  const scheduleHref = (shop: string, timecards = false) => `/schedule${timecards ? "/timecards" : ""}?${new URLSearchParams({ entity: entity.id, shop, week: weekStart(day!) })}`;
   const p = data.periods;
   const all = [...data.rows, data.total];
   const anyBudget = all.some((r) => r.budget !== null);
@@ -194,8 +197,8 @@ async function Flash({ searchParams }: { searchParams: PageProps<"/flash">["sear
 
       {laborRows.length ? (
         <section className={card}>
-          <h2 className="text-sm font-semibold">Scheduled labor</h2>
-          <p className="mb-3 text-xs text-muted">From the schedule, not timecards.{seesWages ? " Wages at each person's rate, before employer taxes and tips." : ""}</p>
+          <h2 className="text-sm font-semibold">Labor</h2>
+          <p className="mb-3 text-xs text-muted">Hours worked from timecards; shops without timecards for the day show what was scheduled.{seesWages ? " Wages at each person's rate, before employer taxes and tips." : ""}</p>
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b border-line text-left text-xs text-muted">
@@ -211,7 +214,10 @@ async function Flash({ searchParams }: { searchParams: PageProps<"/flash">["sear
                 const bp = r.recorded ? laborPercent(l.wages, r.netSales) : null;
                 return (
                   <tr key={r.id} className="border-b border-line/60">
-                    <td className="py-1.5"><Link href={scheduleHref(r.id!)} className="hover:text-accent hover:underline">{r.name}</Link></td>
+                    <td className="py-1.5">
+                      <Link href={scheduleHref(r.id!, !fromSchedule(r.id!))} className="hover:text-accent hover:underline">{r.name}</Link>
+                      <span className="ml-1 text-xs text-muted">{fromSchedule(r.id!) ? "scheduled" : "worked"}</span>
+                    </td>
                     <td className="py-1.5 text-right tabular-nums">{hoursText(l.minutes)}</td>
                     {seesWages ? <td className="py-1.5 text-right tabular-nums">{fmt(l.wages)}</td> : null}
                     {seesWages ? <td className="py-1.5 text-right tabular-nums">{bp === null ? "–" : formatBps(bp)}</td> : null}

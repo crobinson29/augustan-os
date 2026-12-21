@@ -20,7 +20,15 @@ import { defaultPayrollSettings } from "../src/modules/payroll/employees";
 import { createPayRun, recalculatePayRun, runSettings } from "../src/modules/payroll/pay-run-data";
 import { approvePayRunInBooks } from "../src/modules/payroll/payroll-posting";
 import { periodEndFor } from "../src/modules/payroll/pay-runs";
-import { buildDemoShifts, DEMO_TARGET_LABOR_BP, demoPublishedWeeks, demoScheduleWeeks } from "./demo-schedule";
+import {
+  buildDemoShifts,
+  buildDemoTimecards,
+  DEMO_TARGET_LABOR_BP,
+  demoApprovedTimecardWeeks,
+  demoPublishedWeeks,
+  demoScheduleWeeks,
+  demoTimecardWeeks,
+} from "./demo-schedule";
 import { DEMO_TARGET_FOOD_COST_BP, demoCountDates, demoCountLines, demoCountValue, demoItems, demoRecipes, demoSuppliers } from "./demo-inventory";
 
 const db = new PrismaClient({
@@ -96,6 +104,7 @@ async function ensureDemoSchedule() {
   const day = (d: string) => new Date(`${d}T00:00:00Z`);
   const text = (d: Date | null) => (d ? d.toISOString().slice(0, 10) : null);
   let total = 0;
+  let workedTotal = 0;
   await db.$transaction(async (tx) => {
     for (const location of entity.locations) {
       const staff = await tx.employee.findMany({ where: { entityId: entity.id, locationId: location.id }, orderBy: [{ lastName: "asc" }, { firstName: "asc" }] });
@@ -112,9 +121,36 @@ async function ensureDemoSchedule() {
         })),
       });
       total += shifts.length;
+      // Timecards: what was actually worked in the finished weeks.
+      const worked = buildDemoTimecards(shifts);
+      await tx.shift.createMany({
+        data: worked.map((sh) => ({
+          kind: "WORKED" as const,
+          entityId: entity.id,
+          locationId: location.id,
+          employeeId: sh.key,
+          date: day(sh.date),
+          startMinute: sh.start,
+          endMinute: sh.end,
+          breakMinutes: sh.breakMinutes,
+        })),
+      });
+      workedTotal += worked.length;
+      const weekEnd = (w: string) => new Date(day(w).getTime() + 7 * 86_400_000);
       for (const w of demoScheduleWeeks) {
         const published = (demoPublishedWeeks as readonly string[]).includes(w);
-        await tx.scheduleWeek.create({ data: { locationId: location.id, weekStart: day(w), savedAt: day(w), publishedAt: published ? day(w) : null } });
+        const hasTimecards = (demoTimecardWeeks as readonly string[]).includes(w);
+        const approved = (demoApprovedTimecardWeeks as readonly string[]).includes(w);
+        await tx.scheduleWeek.create({
+          data: {
+            locationId: location.id,
+            weekStart: day(w),
+            savedAt: day(w),
+            publishedAt: published ? day(w) : null,
+            timecardsSavedAt: hasTimecards ? weekEnd(w) : null,
+            timecardsApprovedAt: approved ? weekEnd(w) : null,
+          },
+        });
       }
     }
     await tx.entity.update({ where: { id: entity.id }, data: { targetLaborBp: DEMO_TARGET_LABOR_BP } });
@@ -127,7 +163,7 @@ async function ensureDemoSchedule() {
       after: { shifts: total, source: "demo seed" },
     });
   });
-  console.log(`Added ${total} demo shifts.`);
+  console.log(`Added ${total} demo shifts and ${workedTotal} timecard shifts.`);
 }
 
 /** True if the demo company has activity but none from its first year (December 2024 – November 2025). */
