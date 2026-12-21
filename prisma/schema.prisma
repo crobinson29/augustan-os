@@ -129,23 +129,31 @@ model Organization {
 /// The organization's Toast API credentials, typed in on Import → Toast (automatic).
 /// The client ID and secret are encrypted (src/lib/secret-box.ts) and never shown again.
 model ToastConnection {
-  id             String   @id @default(uuid(7)) @db.Uuid
-  organizationId String   @unique @map("organization_id") @db.Uuid
-  /// Toast's API address, e.g. https://ws-api.toasttab.com.
-  apiHost        String   @map("api_host")
-  /// {"clientId","clientSecret"} as JSON, sealed with the organization's id as context.
+  id             String      @id @default(uuid(7)) @db.Uuid
+  organizationId String      @unique @map("organization_id") @db.Uuid
+  /// Which kind of POS: the one signed in to with a client ID and secret, or Square (an access token).
+  provider       PosProvider @default(TOAST)
+  /// The POS's API address, e.g. https://ws-api.toasttab.com or https://connect.squareup.com.
+  apiHost        String      @map("api_host")
+  /// {"clientId","clientSecret"} (or {"accessToken"} for Square) as JSON, sealed with the organization's id as context.
   credentials    String
-  /// Last 4 characters of the client ID, to recognise which credentials are saved.
-  clientIdHint   String   @map("client_id_hint")
+  /// Last 4 characters of the client ID (or access token), to recognise which credentials are saved.
+  clientIdHint   String      @map("client_id_hint")
   /// Where the shops are, for "yesterday", e.g. America/Chicago.
-  timeZone       String   @map("time_zone")
-  updatedById    String?  @map("updated_by_id")
-  createdAt      DateTime @default(now()) @map("created_at")
-  updatedAt      DateTime @updatedAt @map("updated_at")
+  timeZone       String      @map("time_zone")
+  updatedById    String?     @map("updated_by_id")
+  createdAt      DateTime    @default(now()) @map("created_at")
+  updatedAt      DateTime    @updatedAt @map("updated_at")
 
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 
   @@map("toast_connections")
+}
+
+/// The POS a connection talks to. TOAST is never named on screen ("Other POS").
+enum PosProvider {
+  TOAST
+  SQUARE
 }
 
 enum Role {
@@ -243,7 +251,7 @@ model Location {
   name           String
   /// Optional short code, e.g. "S1".
   code           String?
-  /// The shop's restaurant GUID in Toast, for fetching its sales through Toast's API.
+  /// The shop's ID in the POS (a restaurant GUID, or a Square location ID), for fetching its sales.
   toastGuid      String?   @unique @map("toast_guid")
   /// Weekdays the shop is always closed (0 = Sunday … 6 = Saturday): no sales expected.
   closedWeekdays Int[]     @default([]) @map("closed_weekdays")

@@ -13,11 +13,12 @@ import {
   pairsToDo,
   todayIn,
   toastDayProblem,
-  toastDayTotals,
+  type PosProviderName,
+  type PosSettings,
   type ToastConnectionValues,
-  type ToastSettings,
 } from "./toast-api";
-import { ToastApiError, ToastClient, ToastTimeUp } from "./toast-client";
+import { SquareClient } from "./square-client";
+import { ToastApiError, ToastClient, ToastTimeUp, type PosSource } from "./toast-client";
 
 /**
  * Fetches each linked shop's sales from Toast, one business day at a time, and records each
@@ -58,34 +59,56 @@ export function sealToastCredentials(organizationId: string, c: { clientId: stri
   return seal(JSON.stringify(c), appKey(CREDENTIALS_PURPOSE), organizationId);
 }
 
-function openToastCredentials(organizationId: string, sealed: string): { clientId: string; clientSecret: string } | null {
+/** Encrypts a Square access token for one organization. */
+function sealSquareToken(organizationId: string, accessToken: string): string {
+  return seal(JSON.stringify({ accessToken }), appKey(CREDENTIALS_PURPOSE), organizationId);
+}
+
+type Credentials = { clientId: string; clientSecret: string } | { accessToken: string };
+
+function openCredentials(organizationId: string, sealed: string): Credentials | null {
   const plain = open(sealed, appKey(CREDENTIALS_PURPOSE), organizationId);
   if (!plain) return null;
-  const c = JSON.parse(plain) as { clientId?: unknown; clientSecret?: unknown };
+  const c = JSON.parse(plain) as { clientId?: unknown; clientSecret?: unknown; accessToken?: unknown };
+  if (typeof c.accessToken === "string") return { accessToken: c.accessToken };
   return typeof c.clientId === "string" && typeof c.clientSecret === "string"
     ? { clientId: c.clientId, clientSecret: c.clientSecret }
     : null;
 }
 
-/** What the Toast tab shows about the saved connection (never the ID or secret themselves). */
-export type ToastConnectionInfo = { apiHost: string; clientIdHint: string; timeZone: string; updatedAt: Date };
+/** What Settings → POS Connection shows about the saved connection (never the credentials themselves). */
+export type ToastConnectionInfo = {
+  provider: PosProviderName;
+  apiHost: string;
+  clientIdHint: string;
+  timeZone: string;
+  updatedAt: Date;
+};
 
 export async function toastConnectionInfo(organizationId: string): Promise<ToastConnectionInfo | null> {
   return db.toastConnection.findUnique({
     where: { organizationId },
-    select: { apiHost: true, clientIdHint: true, timeZone: true, updatedAt: true },
+    select: { provider: true, apiHost: true, clientIdHint: true, timeZone: true, updatedAt: true },
   });
 }
 
-/** The organization's Toast settings, or why they can't be used. */
-export async function toastSettingsFor(organizationId: string): Promise<ToastSettings | { problem: string }> {
+/** The organization's POS settings, or why they can't be used. */
+export async function toastSettingsFor(organizationId: string): Promise<PosSettings | { problem: string }> {
   const row = await db.toastConnection.findUnique({ where: { organizationId } });
-  if (!row) return { problem: "Not connected yet: type the POS API details under 1. Connection." };
-  const credentials = openToastCredentials(organizationId, row.credentials);
-  if (!credentials) {
-    return { problem: "The saved POS credentials can't be read (the app's secret was changed): type the client ID and secret again." };
+  if (!row) return { problem: "Not connected yet: enter the POS details under 1. Connection." };
+  const credentials = openCredentials(organizationId, row.credentials);
+  const unreadable = "The saved POS credentials can't be read (the app's secret was changed): enter them again.";
+  if (row.provider === "SQUARE") {
+    if (!credentials || !("accessToken" in credentials)) return { problem: unreadable };
+    return { provider: "SQUARE", host: row.apiHost, timeZone: row.timeZone, accessToken: credentials.accessToken };
   }
-  return { host: row.apiHost, timeZone: row.timeZone, ...credentials };
+  if (!credentials || !("clientId" in credentials)) return { problem: unreadable };
+  return { provider: "TOAST", host: row.apiHost, timeZone: row.timeZone, ...credentials };
+}
+
+/** The client for the organization's kind of POS. */
+export function posClientFor(settings: PosSettings): ToastClient | SquareClient {
+  return settings.provider === "SQUARE" ? new SquareClient(settings) : new ToastClient(settings);
 }
 
 /**
@@ -99,15 +122,35 @@ export async function saveToastConnection(input: {
 }): Promise<{ error: string } | { saved: true }> {
   const { organizationId, actorId, values } = input;
   const row = await db.toastConnection.findUnique({ where: { organizationId } });
-  const old = row ? openToastCredentials(organizationId, row.credentials) : null;
-  const clientId = values.clientId ?? old?.clientId;
-  const clientSecret = values.clientSecret ?? old?.clientSecret;
-  if (!clientId || !clientSecret) return { error: "Type both the client ID and the client secret." };
+  // Saved credentials are kept only for the same kind of POS.
+  const old = row && row.provider === values.provider ? openCredentials(organizationId, row.credentials) : null;
+  let credentials: string;
+  let hint: string;
+  let changed: Record<string, boolean>;
+  if (values.provider === "SQUARE") {
+    const accessToken = values.accessToken ?? (old && "accessToken" in old ? old.accessToken : null);
+    if (!accessToken) return { error: "Paste the production access token from Square's Developer Console." };
+    credentials = sealSquareToken(organizationId, accessToken);
+    hint = accessToken.slice(-4);
+    changed = { tokenChanged: values.accessToken !== null && !(old && "accessToken" in old && old.accessToken === values.accessToken) };
+  } else {
+    const before = old && "clientId" in old ? old : null;
+    const clientId = values.clientId ?? before?.clientId;
+    const clientSecret = values.clientSecret ?? before?.clientSecret;
+    if (!clientId || !clientSecret) return { error: "Type both the client ID and the client secret." };
+    credentials = sealToastCredentials(organizationId, { clientId, clientSecret });
+    hint = clientId.slice(-4);
+    changed = {
+      clientIdChanged: values.clientId !== null && values.clientId !== before?.clientId,
+      secretChanged: values.clientSecret !== null && values.clientSecret !== before?.clientSecret,
+    };
+  }
   const data = {
+    provider: values.provider,
     apiHost: values.apiHost,
     timeZone: values.timeZone,
-    credentials: sealToastCredentials(organizationId, { clientId, clientSecret }),
-    clientIdHint: clientId.slice(-4),
+    credentials,
+    clientIdHint: hint,
     updatedById: actorId,
   };
   await db.$transaction(async (tx) => {
@@ -118,18 +161,23 @@ export async function saveToastConnection(input: {
       action: row ? "update" : "create",
       objectType: "PosConnection",
       objectId: saved.id,
-      before: row ? { apiHost: row.apiHost, timeZone: row.timeZone, clientIdEnding: row.clientIdHint } : undefined,
+      before: row
+        ? { kind: posKind(row.provider), apiHost: row.apiHost, timeZone: row.timeZone, credentialsEnding: row.clientIdHint }
+        : undefined,
       after: {
+        kind: posKind(data.provider),
         apiHost: data.apiHost,
         timeZone: data.timeZone,
-        clientIdEnding: data.clientIdHint,
-        clientIdChanged: values.clientId !== null && values.clientId !== old?.clientId,
-        secretChanged: values.clientSecret !== null && values.clientSecret !== old?.clientSecret,
+        credentialsEnding: data.clientIdHint,
+        ...changed,
       },
     });
   });
   return { saved: true };
 }
+
+/** How audits name the kind of POS (the client-ID kind is never named). */
+const posKind = (p: PosProviderName) => (p === "SQUARE" ? "Square" : "Client ID and secret");
 
 /** Deletes the organization's Toast connection (the shops keep their restaurant IDs). */
 export async function removeToastConnection(organizationId: string, actorId: string): Promise<boolean> {
@@ -143,7 +191,7 @@ export async function removeToastConnection(organizationId: string, actorId: str
       action: "delete",
       objectType: "PosConnection",
       objectId: row.id,
-      before: { apiHost: row.apiHost, timeZone: row.timeZone, clientIdEnding: row.clientIdHint },
+      before: { kind: posKind(row.provider), apiHost: row.apiHost, timeZone: row.timeZone, credentialsEnding: row.clientIdHint },
     });
   });
   return true;
@@ -184,7 +232,7 @@ export async function syncToast(input: {
   /** Leave out for yesterday (where the shops are). Never today or later: the day isn't over. */
   to?: string;
   /** Injected in tests. */
-  client?: ToastClient;
+  client?: PosSource;
   /** Epoch ms: stop before this and say where to carry on (see SyncResult.resume). */
   deadline?: number;
   /** Carry on from here (an earlier result's `resume`). */
@@ -217,7 +265,7 @@ export async function syncToast(input: {
     return { days: [], error: `That's ${dates.length} days; fetch at most ${MAX_SYNC_DAYS} at a time.` };
   }
 
-  const client = input.client ?? new ToastClient(settings);
+  const client = input.client ?? posClientFor(settings);
   if (input.deadline !== undefined) client.deadline = input.deadline;
   const covered = await salesCoverage(
     entity.id,
@@ -234,9 +282,7 @@ export async function syncToast(input: {
           days.push({ shop: shop.name, date, status: "already" });
           continue;
         }
-        const orders = await client.ordersForDay(shop.toastGuid!, date);
-        const refunds = await client.refundsForDay(shop.toastGuid!, date);
-        const total = toastDayTotals(orders, refunds);
+        const total = await client.dayTotals(shop.toastGuid!, date);
         if (total.orders === 0 && total.refunds === 0n) {
           days.push({ shop: shop.name, date, status: "closed" });
           continue;

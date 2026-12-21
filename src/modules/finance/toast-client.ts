@@ -8,9 +8,9 @@
  * shop in the Toast-Restaurant-External-ID header; ordersBulk pages hold at most 100 orders;
  * on 429 (too many requests) wait as Toast says, then try again.
  */
-import { businessDateParam, type ToastOrder, type ToastPayment, type ToastSettings } from "./toast-api";
+import { businessDateParam, toastDayTotals, type ToastDay, type ToastOrder, type ToastPayment, type ToastSettings } from "./toast-api";
 
-type Fetch = (url: string, init: RequestInit) => Promise<Response>;
+export type Fetch = (url: string, init: RequestInit) => Promise<Response>;
 
 export class ToastApiError extends Error {}
 
@@ -32,24 +32,33 @@ export class ToastTimeUp extends Error {
 /** Don't start a request with less than this left: it could need all of it. */
 const MIN_LEFT_MS = 3_000;
 
-export class ToastClient {
-  private token: { value: string; expiresAt: number } | null = null;
+/**
+ * What the sync needs from any POS: one shop's day added up, a sign-in check, and a deadline.
+ * `posId` is the shop's ID in the POS (Location.toastGuid).
+ */
+export interface PosSource {
+  deadline: number | null;
+  check(): Promise<unknown>;
+  dayTotals(posId: string, date: string): Promise<ToastDay>;
+}
+
+/** Requests with a deadline and polite retries on 429 (too many requests), for any POS. */
+export class PosHttpClient {
   /** Epoch ms after which no request is started or waited for (null = no limit). */
   deadline: number | null = null;
 
   constructor(
-    private settings: Pick<ToastSettings, "host" | "clientId" | "clientSecret">,
-    private fetchFn: Fetch = (url, init) => fetch(url, init),
-    private sleep: (ms: number) => Promise<void> = (ms) => new Promise((r) => setTimeout(r, ms)),
-    private now: () => number = () => Date.now(),
+    protected fetchFn: Fetch = (url, init) => fetch(url, init),
+    protected sleep: (ms: number) => Promise<void> = (ms) => new Promise((r) => setTimeout(r, ms)),
+    protected now: () => number = () => Date.now(),
   ) {}
 
   /** Milliseconds left before the deadline (Infinity without one). */
-  private left(): number {
+  protected left(): number {
     return this.deadline === null ? Infinity : this.deadline - this.now();
   }
 
-  private async call(url: string, init: RequestInit): Promise<Response> {
+  protected async call(url: string, init: RequestInit): Promise<Response> {
     for (let attempt = 1; ; attempt++) {
       if (this.left() < MIN_LEFT_MS) throw new ToastTimeUp();
       let res: Response;
@@ -65,6 +74,26 @@ export class ToastClient {
       if (wait > this.left() - MIN_LEFT_MS) throw new ToastTimeUp();
       await this.sleep(wait);
     }
+  }
+}
+
+export class ToastClient extends PosHttpClient implements PosSource {
+  private token: { value: string; expiresAt: number } | null = null;
+
+  constructor(
+    private settings: Pick<ToastSettings, "host" | "clientId" | "clientSecret">,
+    fetchFn?: Fetch,
+    sleep?: (ms: number) => Promise<void>,
+    now?: () => number,
+  ) {
+    super(fetchFn, sleep, now);
+  }
+
+  /** One shop's business day: its orders and the payments refunded that day, added up. */
+  async dayTotals(restaurantGuid: string, date: string): Promise<ToastDay> {
+    const orders = await this.ordersForDay(restaurantGuid, date);
+    const refunds = await this.refundsForDay(restaurantGuid, date);
+    return toastDayTotals(orders, refunds);
   }
 
   /** Signs in (or reuses the token until a minute before it runs out). */

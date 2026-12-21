@@ -184,7 +184,7 @@ describe("readToastConnection (typed in on the Toast tab)", () => {
 
   it("the first time, needs the address, client ID, secret and time zone (none is assumed)", () => {
     expect(readToastConnection({ ...text, timeZone: "America/New_York" }, first)).toEqual({
-      values: { apiHost: "https://ws-api.toasttab.com", clientId: "client-123", clientSecret: "s3cret", timeZone: "America/New_York" },
+      values: { provider: "TOAST", apiHost: "https://ws-api.toasttab.com", clientId: "client-123", clientSecret: "s3cret", timeZone: "America/New_York" },
     });
     expect(readToastConnection(text, first)).toEqual({ error: "Choose the shops' time zone." });
     expect(readToastConnection({ ...text, timeZone: "America/New_York", clientId: "" }, first)).toEqual({ error: "Type the client ID from your POS." });
@@ -194,7 +194,7 @@ describe("readToastConnection (typed in on the Toast tab)", () => {
 
   it("once saved, an empty ID or secret keeps the saved one (null)", () => {
     const r = readToastConnection({ ...text, clientId: "", clientSecret: "", timeZone: "America/Denver" }, { hasCredentials: true });
-    expect(r).toEqual({ values: { apiHost: "https://ws-api.toasttab.com", clientId: null, clientSecret: null, timeZone: "America/Denver" } });
+    expect(r).toEqual({ values: { provider: "TOAST", apiHost: "https://ws-api.toasttab.com", clientId: null, clientSecret: null, timeZone: "America/Denver" } });
   });
 
   it("refuses pasted spaces, very long values and unknown time zones", () => {
