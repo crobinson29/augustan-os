@@ -515,7 +515,7 @@ async function addOverShortAccount(tx: Prisma.TransactionClient, ctx: Ctx, entit
       name: "Cash over/short",
       group,
       type: typeOfGroup(group),
-      description: 'Small differences between what customers paid and what they owed (Toast\'s "unpaid orders").',
+      description: 'Small differences between what customers paid and what they owed (the POS\'s "unpaid orders").',
     },
   });
   await recordAudit(tx, {
@@ -548,7 +548,6 @@ export async function commitPosImport(_prev: ImportState, form: FormData): Promi
   const byCode = new Map(entity.accounts.map((a) => [a.code, a.id]));
   const overShortMissing = fresh.some((d) => d.overShort !== 0n) && !byCode.has(posAccounts.overShort);
   if (overShortMissing && !hasRole(ctx.role, "ADMIN")) return { error: overShortHelp };
-  const source = result.detected ?? "POS";
 
   try {
     await db.$transaction(
@@ -559,7 +558,7 @@ export async function commitPosImport(_prev: ImportState, form: FormData): Promi
             organizationId: ctx.organization.id,
             entityId: entity.id,
             date: parseEntryDate(day.date)!,
-            memo: `${source} sales, ${day.location.name}${day.rows > 1 ? ` (${day.rows} rows)` : ""}`,
+            memo: `POS sales, ${day.location.name}${day.rows > 1 ? ` (${day.rows} rows)` : ""}`,
             kind: "MONEY_IN",
             source: "POS_IMPORT",
             lines: posDayLines(day).map((l) => ({
@@ -601,7 +600,7 @@ type ResolvedMonth = {
 
 async function readXlsxFiles(form: FormData): Promise<{ name: string; bytes: Uint8Array }[] | { error: string }> {
   const files = form.getAll("files").filter((f): f is File => f instanceof File && f.size > 0);
-  if (files.length === 0) return { error: "Choose one or more Toast Sales Summary files (.xlsx)." };
+  if (files.length === 0) return { error: "Choose one or more POS Sales Summary files (.xlsx)." };
   if (files.length > MAX_XLSX_FILES) return { error: `Choose at most ${MAX_XLSX_FILES} files at a time.` };
   const notExcel = files.find((f) => !/\.xlsx$/i.test(f.name));
   if (notExcel) return { error: `${notExcel.name} isn't an Excel (.xlsx) file.` };
@@ -626,7 +625,7 @@ function resolveMonths(entity: LoadedEntity, form: FormData, files: { name: stri
   const missing = needed.filter((code) => !entity.accounts.some((a) => a.code === code));
   if (missing.length > 0) {
     return {
-      error: `Toast imports use accounts ${needed.join(", ")} from the food & beverage chart. Missing: ${missing.join(", ")}.`,
+      error: `POS summary imports use accounts ${needed.join(", ")} from the food & beverage chart. Missing: ${missing.join(", ")}.`,
     };
   }
   const chosen = entity.locations.find((l) => l.id === String(form.get("locationId") ?? ""));
@@ -781,7 +780,7 @@ export async function commitToastMonthImport(_prev: ImportState, form: FormData)
             organizationId: ctx.organization.id,
             entityId: entity.id,
             date: parseEntryDate(row.month.to)!,
-            memo: `Toast sales, ${row.location.name}, ${periodLabel(row.month)}`,
+            memo: `POS sales, ${row.location.name}, ${periodLabel(row.month)}`,
             kind: "MONEY_IN",
             source: "POS_IMPORT",
             lines: toastMonthLines(row.month).map((l) => ({

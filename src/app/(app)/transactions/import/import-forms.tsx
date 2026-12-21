@@ -241,7 +241,7 @@ function PosImportSteps({ entityId, currency, locations, onRestart }: Common & {
           <div className="sm:col-span-2">
             <Field
               label="Sales file (CSV)"
-              hint="From any POS: Toast, Square (Transactions CSV), Clover or another. One row per day or one row per payment; Augustan adds them up per shop per day."
+              hint="From any POS (for Square, its Transactions CSV). One row per day or one row per payment; Augustan adds them up per shop per day."
             >
               <input name="file" type="file" accept=".csv,.txt,text/csv" required className={`${inputClass} py-1.5`} />
             </Field>
@@ -443,7 +443,7 @@ function ToastMonthImportSteps({ entityId, currency, locations, onRestart }: Com
         <div className="sm:col-span-2">
           <Field
             label="Sales Summary files"
-            hint="Reads Toast's Sales Summary (.xlsx) for a week or a whole month. In Toast: Reports → Sales summary, one shop and the dates (e.g. last Monday to Sunday; a week that runs into a new month goes in two files), then Export as Excel. Choose as many files as you like. Another POS's totals can go through POS Daily Summary."
+            hint="Reads a POS Sales Summary workbook (.xlsx) for a week or a whole month. In your POS: the Sales summary report, one shop and the dates (e.g. last Monday to Sunday; a week that runs into a new month goes in two files), then Export as Excel. Choose as many files as you like. Another POS's totals can go through POS Daily Summary."
           >
             <input
               name="files"
@@ -523,8 +523,8 @@ function ToastMonthImportSteps({ entityId, currency, locations, onRestart }: Com
             </table>
           </div>
           <p className="text-xs text-zinc-500">
-            Card includes Toast&apos;s “Other” payments such as Scan to Pay. Over/short is what customers paid beyond what
-            they owed (Toast lists it as unpaid orders); it goes to account 6950 Cash over/short.
+            Card includes the summary&apos;s “Other” payments such as Scan to Pay. Over/short is what customers paid beyond
+            what they owed (listed as unpaid orders); it goes to account 6950 Cash over/short.
           </p>
           <div className="flex gap-3">
             <button

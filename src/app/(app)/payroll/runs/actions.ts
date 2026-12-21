@@ -9,6 +9,7 @@ import { PostingError } from "@/modules/finance/post-entry";
 import { readPeriod, readLine, shareByHours, weeksIn, type LineInputs } from "@/modules/payroll/pay-runs";
 import { approvePayRunInBooks, voidPayRunInBooks } from "@/modules/payroll/payroll-posting";
 import { createPayRun, recalculatePayRun, runSettings } from "@/modules/payroll/pay-run-data";
+import { PAYROLL_SETTINGS_FIRST } from "@/modules/payroll/employees";
 import { dayText, loadPayrollSettings, posTipsByShop } from "@/modules/payroll/payroll-data";
 
 // Pay runs are for admins and owners only, like the rest of payroll.
@@ -28,6 +29,7 @@ export async function startPayRun(_prev: RunFormState, form: FormData): Promise<
   if (!entity) return { error: "Company not found." };
   const typed = { start: text(form, "start"), payDate: text(form, "payDate") };
   const settings = await loadPayrollSettings(entity.id);
+  if (!settings.saved) return { error: PAYROLL_SETTINGS_FIRST, values: typed };
   const others = await db.payRun.findMany({
     where: { entityId: entity.id, status: { not: "VOID" } },
     select: { periodStart: true, periodEnd: true },

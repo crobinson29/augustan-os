@@ -25,7 +25,7 @@ describe("guessing columns", () => {
     const headers = ["Business Date", "Location", "Net Sales", "Tax", "Tips", "Credit/Debit", "Cash", "Gift Card"];
     const m = guessMapping(headers);
     expect(m).toMatchObject({ date: 0, location: 1, netSales: 2, tax: 3, tips: 4, card: 5, cash: 6, giftRedeemed: 7, fees: -1 });
-    expect(detectPos(headers)).toBe("Toast");
+    expect(detectPos(headers)).toBe("daily summary");
   });
 
   test("Square Transactions CSV: Net Sales not Gross, Fees not Third Party Fees", () => {
@@ -100,7 +100,7 @@ describe("reading days", () => {
   });
 
   test("the Toast daily sample: 28 shop-days, all balanced", () => {
-    const { days, problems } = read(fs.readFileSync("docs/samples/toast-daily-sales-sample.csv", "utf8"));
+    const { days, problems } = read(fs.readFileSync("docs/samples/pos-daily-sales-sample.csv", "utf8"));
     expect(problems).toEqual([]);
     expect(days).toHaveLength(28);
     expect(days.every((d) => balanced(d) === null && d.overShort === 0n)).toBe(true);

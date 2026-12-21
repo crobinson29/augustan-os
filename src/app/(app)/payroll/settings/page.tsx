@@ -29,7 +29,11 @@ async function SettingsView({ searchParams }: { searchParams: PageProps<"/payrol
   const settings = await loadPayrollSettings(entity.id);
   const { rates } = ratesOrLatest(todayText());
   // Each state with its minimum wage, so the choice shows what it changes.
-  const states = stateOptions(rates).map((s) => ({ value: s.code, label: `${s.name} (${perHour(minimumWageFor(s.code, rates))})` }));
+  const states = [
+    // Nothing chosen until the company saves its own settings: no state is assumed.
+    ...(settings.saved ? [] : [{ value: "", label: "Choose the state…" }]),
+    ...stateOptions(rates).map((s) => ({ value: s.code, label: `${s.name} (${perHour(minimumWageFor(s.code, rates))})` })),
+  ];
   const bps = settings.stateUnemploymentRateBps;
   return (
     <div className="mt-6 flex max-w-3xl flex-col gap-4">
@@ -42,7 +46,7 @@ async function SettingsView({ searchParams }: { searchParams: PageProps<"/payrol
           entityId={entity.id}
           states={states}
           initial={{
-            workState: settings.workState,
+            workState: settings.saved ? settings.workState : "",
             payFrequency: settings.payFrequency,
             cardTipPayout: settings.cardTipPayout,
             depositSchedule: settings.depositSchedule,

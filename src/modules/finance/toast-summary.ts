@@ -141,7 +141,7 @@ export function summaryRangeProblem(from: string, to: string): string | null {
     const [y, m] = from.split("-").map(Number);
     const lastDay = `${from.slice(0, 8)}${String(lastDayOfMonth(y, m)).padStart(2, "0")}`;
     return (
-      `The report covers ${from} to ${to}, which runs into the next month. In Toast, export ` +
+      `The report covers ${from} to ${to}, which runs into the next month. In your POS, export ` +
       `${from} to ${lastDay} and ${to.slice(0, 8)}01 to ${to} as two files, so each month's sales stay in that month.`
     );
   }
@@ -223,7 +223,7 @@ export function parseToastSummary(sheets: Sheet[], fileName: string, currency: s
   if (!revenue || !netSummary || !payments) {
     return {
       error:
-        "This doesn't look like a Toast Sales Summary: it needs the sheets Revenue summary, " +
+        "This doesn't look like a POS Sales Summary: it needs the sheets Revenue summary, " +
         "Net sales summary and Payments summary.",
     };
   }

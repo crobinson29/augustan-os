@@ -182,12 +182,13 @@ describe("readToastConnection (typed in on the Toast tab)", () => {
   const text = { apiHost: "ws-api.toasttab.com", clientId: "client-123", clientSecret: "s3cret", timeZone: "" };
   const first = { hasCredentials: false };
 
-  it("the first time, needs the address, client ID and secret; time zone defaults to Central", () => {
-    expect(readToastConnection(text, first)).toEqual({
-      values: { apiHost: "https://ws-api.toasttab.com", clientId: "client-123", clientSecret: "s3cret", timeZone: "America/Chicago" },
+  it("the first time, needs the address, client ID, secret and time zone (none is assumed)", () => {
+    expect(readToastConnection({ ...text, timeZone: "America/New_York" }, first)).toEqual({
+      values: { apiHost: "https://ws-api.toasttab.com", clientId: "client-123", clientSecret: "s3cret", timeZone: "America/New_York" },
     });
-    expect(readToastConnection({ ...text, clientId: "" }, first)).toEqual({ error: "Type the client ID from Toast." });
-    expect(readToastConnection({ ...text, clientSecret: " " }, first)).toEqual({ error: "Type the client secret from Toast." });
+    expect(readToastConnection(text, first)).toEqual({ error: "Choose the shops' time zone." });
+    expect(readToastConnection({ ...text, timeZone: "America/New_York", clientId: "" }, first)).toEqual({ error: "Type the client ID from your POS." });
+    expect(readToastConnection({ ...text, timeZone: "America/New_York", clientSecret: " " }, first)).toEqual({ error: "Type the client secret from your POS." });
     expect(readToastConnection({ ...text, apiHost: "http://ws-api.toasttab.com" }, first)).toHaveProperty("error");
   });
 
@@ -197,8 +198,8 @@ describe("readToastConnection (typed in on the Toast tab)", () => {
   });
 
   it("refuses pasted spaces, very long values and unknown time zones", () => {
-    expect(readToastConnection({ ...text, clientSecret: "s3 cret" }, first)).toHaveProperty("error");
-    expect(readToastConnection({ ...text, clientId: "x".repeat(201) }, first)).toHaveProperty("error");
+    expect(readToastConnection({ ...text, timeZone: "America/New_York", clientSecret: "s3 cret" }, first)).toMatchObject({ error: expect.stringMatching(/spaces/) });
+    expect(readToastConnection({ ...text, timeZone: "America/New_York", clientId: "x".repeat(201) }, first)).toMatchObject({ error: expect.stringMatching(/too long/) });
     expect(readToastConnection({ ...text, timeZone: "Mars/Base" }, first)).toEqual({ error: `"Mars/Base" isn't a time zone, e.g. America/Chicago.` });
   });
 });

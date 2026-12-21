@@ -76,9 +76,9 @@ export function ToastPanel({
   return (
     <div className="flex flex-col gap-6">
       <p className="text-sm text-zinc-600 dark:text-zinc-400">
-        Fetches each shop&apos;s sales straight from Toast, one entry per shop per day, the same as a POS Daily Summary
-        file. Days already in the books (from files or an earlier fetch) are never recorded twice. Toast access is
-        read-only: Augustan can&apos;t change anything in Toast.
+        Fetches each shop&apos;s sales straight from your POS, one entry per shop per day, the same as a POS Daily
+        Summary file. Days already in the books (from files or an earlier fetch) are never recorded twice. The access is
+        read-only: Augustan can&apos;t change anything in your POS.
       </p>
 
       <section className="flex flex-col gap-2">
@@ -98,28 +98,28 @@ export function ToastPanel({
         {isAdmin ? (
           <form action={settingsAction} className="flex flex-col gap-3 rounded-lg border border-zinc-200 p-4 dark:border-zinc-800">
             <p className="text-xs text-zinc-500">
-              In Toast Web: Integrations → Toast API access → Manage credentials → Create new credentials → Standard API,
-              with the orders:read scope and every shop. Copy each value from there into these boxes; never send them by
-              email, text or chat. The client ID and secret are saved encrypted and never shown again.
+              In your POS&apos;s back office, create read-only API credentials (orders only, every location). Copy each
+              value from there into these boxes; never send them by email, text or chat. The client ID and secret are
+              saved encrypted and never shown again.
             </p>
             <p className="text-sm">
               <span className="font-medium">Organization:</span> {organizationName}{" "}
               <span className="text-xs text-zinc-500">(these details work for this organization only)</span>
             </p>
             <div className="grid gap-3 sm:grid-cols-2">
-              <Field label="API hostname" hint="Shown with the credentials, e.g. ws-api.toasttab.com.">
+              <Field label="API hostname" hint="The API address your POS shows with the credentials.">
                 <input
                   name="apiHost"
                   required
                   defaultValue={connection?.apiHost ?? ""}
                   autoComplete="off"
                   spellCheck={false}
-                  placeholder="ws-api.toasttab.com"
                   className={inputClass}
                 />
               </Field>
               <Field label="Shops' time zone" hint="For which day counts as yesterday.">
-                <select name="timeZone" defaultValue={connection?.timeZone ?? "America/Chicago"} className={inputClass}>
+                <select name="timeZone" required defaultValue={connection?.timeZone ?? ""} className={inputClass}>
+                  {connection ? null : <option value="">Choose…</option>}
                   {zones.map((z) => (
                     <option key={z.value} value={z.value}>
                       {z.label}
@@ -158,7 +158,7 @@ export function ToastPanel({
             </div>
           </form>
         ) : connection ? null : (
-          <p className="text-xs text-zinc-500">An admin or owner can connect Toast here.</p>
+          <p className="text-xs text-zinc-500">An admin or owner can connect the POS here.</p>
         )}
         {isAdmin && connection ? (
           <div className="flex flex-wrap items-center gap-3">
@@ -172,7 +172,7 @@ export function ToastPanel({
             <form
               action={removeAction}
               onSubmit={(e) => {
-                if (!confirm("Remove the Toast connection? Augustan stops fetching sales until it's entered again.")) e.preventDefault();
+                if (!confirm("Remove the POS connection? Augustan stops fetching sales until it's entered again.")) e.preventDefault();
               }}
             >
               <button type="submit" disabled={removing} className="text-sm text-red-700 underline dark:text-red-400">
@@ -188,7 +188,7 @@ export function ToastPanel({
       <section className="flex flex-col gap-2">
         <h2 className="text-sm font-semibold">2. Locations</h2>
         <p className="text-xs text-zinc-500">
-          Each location&apos;s ID in your POS (in Toast Web: the restaurant GUID next to the credentials). Type a
+          Each location&apos;s ID in your POS (shown in its back office next to the credentials). Type a
           location&apos;s name as it is in Augustan to link it; a new name adds a new location.
         </p>
         {/* Starts again from the saved rows after each save. */}
@@ -222,7 +222,7 @@ export function ToastPanel({
             <input name="to" type="date" className={`${inputClass} w-44`} />
           </Field>
           <button type="submit" disabled={fetching || !!setupProblem || linked === 0} className={buttonClass}>
-            {fetching ? "Fetching from Toast…" : "Fetch from Toast"}
+            {fetching ? "Fetching from the POS…" : "Fetch from POS"}
           </button>
         </form>
         <FormError message={fetched.error} />
@@ -371,7 +371,7 @@ function Backfill({ entityId, disabled }: { entityId: string; disabled: boolean 
   const [problem, setProblem] = useState<string | null>(null);
 
   async function start() {
-    if (!window.confirm("Fetch every shop's sales for the last 12 months from Toast? Days already in the books are skipped. Keep this page open until it finishes (a few minutes).")) return;
+    if (!window.confirm("Fetch every shop's sales for the last 12 months from your POS? Days already in the books are skipped. Keep this page open until it finishes (a few minutes).")) return;
     setRunning(true);
     setOutcome(null);
     setProblem(null);

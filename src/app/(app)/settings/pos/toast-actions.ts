@@ -114,7 +114,7 @@ export async function saveToastSettings(_prev: ToastState, form: FormData): Prom
   const result = await saveToastConnection({ organizationId: ctx.organization.id, actorId: ctx.user.id, values: read.values });
   if ("error" in result) return { error: result.error };
   refresh();
-  return { done: "Saved. Click Test connection to check Toast accepts them." };
+  return { done: "Saved. Click Test connection to check the POS accepts them." };
 }
 
 /** Deletes this organization's Toast API details (admins and owners). */
@@ -122,7 +122,7 @@ export async function removeToastSettings(): Promise<ToastState> {
   const ctx = await requireRole("ADMIN");
   const removed = await removeToastConnection(ctx.organization.id, ctx.user.id);
   refresh();
-  return removed ? { done: "Removed. Augustan no longer fetches from Toast." } : { done: "Nothing was saved." };
+  return removed ? { done: "Removed. Augustan no longer fetches from the POS." } : { done: "Nothing was saved." };
 }
 
 /** Signs in to Toast with the saved details, to check they work (admins and owners). */
@@ -136,7 +136,7 @@ export async function testToastConnection(): Promise<ToastState> {
     if (error instanceof ToastApiError) return { error: error.message };
     throw error;
   }
-  return { done: "Connected: Toast accepted the credentials." };
+  return { done: "Connected: the POS accepted the credentials." };
 }
 
 /** Fetches and records the linked shops' sales for the chosen days (or every missing day). */
