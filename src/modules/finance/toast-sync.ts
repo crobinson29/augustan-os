@@ -10,13 +10,14 @@ import { appKey, open, seal } from "@/lib/secret-box";
 import {
   addDays,
   datesFrom,
+  pairsToDo,
   todayIn,
   toastDayProblem,
   toastDayTotals,
   type ToastConnectionValues,
   type ToastSettings,
 } from "./toast-api";
-import { ToastApiError, ToastClient } from "./toast-client";
+import { ToastApiError, ToastClient, ToastTimeUp } from "./toast-client";
 
 /**
  * Fetches each linked shop's sales from Toast, one business day at a time, and records each
@@ -40,7 +41,12 @@ export type SyncDayResult = {
   status: "recorded" | "already" | "closed" | "skipped";
   detail?: string;
 };
-export type SyncResult = { days: SyncDayResult[]; error?: string };
+export type SyncResult = {
+  days: SyncDayResult[];
+  error?: string;
+  /** Set when the time ran out: "<locationId>:<date>" to carry on from in a new request. */
+  resume?: string;
+};
 
 // ─── The organization's connection, typed in on its Toast tab ───────────────
 
@@ -179,6 +185,10 @@ export async function syncToast(input: {
   to?: string;
   /** Injected in tests. */
   client?: ToastClient;
+  /** Epoch ms: stop before this and say where to carry on (see SyncResult.resume). */
+  deadline?: number;
+  /** Carry on from here (an earlier result's `resume`). */
+  resume?: string;
 }): Promise<SyncResult> {
   const settings = await toastSettingsFor(input.organizationId);
   if ("problem" in settings) return { days: [], error: settings.problem };
@@ -208,15 +218,18 @@ export async function syncToast(input: {
   }
 
   const client = input.client ?? new ToastClient(settings);
+  if (input.deadline !== undefined) client.deadline = input.deadline;
   const covered = await salesCoverage(
     entity.id,
     entity.locations.flatMap((l) => dates.map((date) => ({ locationId: l.id, date }))),
   );
   const byCode = new Map(entity.accounts.map((a) => [a.code, a.id]));
   const days: SyncDayResult[] = [];
+  let current = "";
   try {
-    for (const shop of entity.locations) {
-      for (const date of dates) {
+    for (const { shop, date } of pairsToDo(entity.locations, dates, input.resume)) {
+      {
+        current = `${shop.id}:${date}`;
         if (covered(shop.id, date)) {
           days.push({ shop: shop.name, date, status: "already" });
           continue;
@@ -259,7 +272,10 @@ export async function syncToast(input: {
       }
     }
   } catch (error) {
-    if (error instanceof ToastApiError || error instanceof PostingError) return { days, error: error.message };
+    // Out of time before this shop-day was recorded: the next request starts with it.
+    if (error instanceof ToastTimeUp) return { days, resume: current };
+    // A failed shop-day was not recorded: `resume` lets a retry start with it.
+    if (error instanceof ToastApiError || error instanceof PostingError) return { days, error: error.message, ...(current ? { resume: current } : {}) };
     throw error;
   }
   return { days };

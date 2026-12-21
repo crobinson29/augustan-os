@@ -5,7 +5,7 @@ import { recordAudit } from "@/lib/audit";
 import { db } from "@/lib/db";
 import { requireRole } from "@/lib/session";
 import { planLocations } from "@/modules/finance/pos-locations";
-import { readToastConnection } from "@/modules/finance/toast-api";
+import { backfillChunks, readToastConnection, todayIn, type ChunkAnswer } from "@/modules/finance/toast-api";
 import { ToastApiError, ToastClient } from "@/modules/finance/toast-client";
 import {
   removeToastConnection,
@@ -156,4 +156,52 @@ export async function fetchFromToast(_prev: ToastState, form: FormData): Promise
   if (result.days.some((d) => d.status === "recorded")) refresh();
   if (result.days.length === 0 && !result.error) return { done: "Nothing to fetch: every day up to yesterday is in." };
   return { ...(result.error ? { error: syncSummary(result) } : { done: syncSummary(result) }), days: result.days };
+}
+
+/**
+ * Seconds one backfill request may spend on Toast. The page allows 60 (maxDuration, within
+ * Vercel Hobby's limit); the rest is margin for signing in, the books and the answer.
+ */
+const BACKFILL_BUDGET_MS = 40_000;
+
+/** The chunks for "Backfill last 12 months", where the shops are (newest first). */
+export async function planToastBackfill(): Promise<{ chunks: { from: string; to: string }[] } | { error: string }> {
+  const ctx = await requireRole("MEMBER");
+  const settings = await toastSettingsFor(ctx.organization.id);
+  if ("problem" in settings) return { error: settings.problem };
+  return { chunks: backfillChunks(todayIn(settings.timeZone)) };
+}
+
+/** Fetches one backfill chunk (or the rest of it, from `resume`), within the time budget. */
+export async function backfillToastChunk(input: {
+  entityId: string;
+  from: string;
+  to: string;
+  resume?: string;
+}): Promise<ChunkAnswer> {
+  const ctx = await requireRole("MEMBER");
+  const empty = { recorded: 0, already: 0, closed: 0, skipped: 0 };
+  if (!isDate(input.from) || !isDate(input.to) || input.to < input.from) return { ...empty, error: "Those dates can't be read." };
+  if (input.resume !== undefined && !/^[0-9a-f-]{36}:\d{4}-\d{2}-\d{2}$/.test(input.resume)) {
+    return { ...empty, error: "Start the backfill again." };
+  }
+  const result = await syncToast({
+    organizationId: ctx.organization.id,
+    entityId: input.entityId,
+    actorId: ctx.user.id,
+    from: input.from,
+    to: input.to,
+    deadline: Date.now() + BACKFILL_BUDGET_MS,
+    resume: input.resume,
+  });
+  const n = (s: string) => result.days.filter((d) => d.status === s).length;
+  return {
+    recorded: n("recorded"),
+    already: n("already"),
+    closed: n("closed"),
+    skipped: n("skipped"),
+    leftOut: result.days.filter((d) => d.status === "skipped").map((d) => ({ shop: d.shop, date: d.date, detail: d.detail ?? "" })),
+    ...(result.resume ? { resume: result.resume } : {}),
+    ...(result.error ? { error: result.error } : {}),
+  };
 }

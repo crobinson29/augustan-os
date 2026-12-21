@@ -1,9 +1,13 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useActionState, useState } from "react";
+import { runBackfill, type BackfillOutcome, type BackfillTotals } from "@/modules/finance/toast-api";
 import { Field, FormError, inputClass } from "@/components/form";
 import {
+  backfillToastChunk,
   fetchFromToast,
+  planToastBackfill,
   removeToastSettings,
   saveToastSettings,
   saveToastShops,
@@ -223,6 +227,7 @@ export function ToastPanel({
         </form>
         <FormError message={fetched.error} />
         <Done message={fetched.done} />
+        <Backfill entityId={entityId} disabled={fetching || !!setupProblem || linked === 0} />
         {fetched.days?.some((d) => d.status === "recorded" || d.status === "skipped") ? (
           <div className="overflow-x-auto rounded-lg border border-zinc-200 dark:border-zinc-800">
             <table className="w-full text-sm">
@@ -351,5 +356,89 @@ function LocationRows({
         <p className="text-xs text-zinc-500">Only admins and owners can change these.</p>
       )}
     </form>
+  );
+}
+
+/**
+ * "Backfill last 12 months": one request per 31-day chunk, newest first, one after another
+ * (each inside the host's time limit; see runBackfill for carrying on and the one retry).
+ */
+function Backfill({ entityId, disabled }: { entityId: string; disabled: boolean }) {
+  const router = useRouter();
+  const [running, setRunning] = useState(false);
+  const [progress, setProgress] = useState<{ chunk: number; of: number; totals: BackfillTotals } | null>(null);
+  const [outcome, setOutcome] = useState<(BackfillOutcome & { of: number }) | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+
+  async function start() {
+    if (!window.confirm("Fetch every shop's sales for the last 12 months from Toast? Days already in the books are skipped. Keep this page open until it finishes (a few minutes).")) return;
+    setRunning(true);
+    setOutcome(null);
+    setProblem(null);
+    try {
+      const plan = await planToastBackfill();
+      if ("error" in plan) {
+        setProblem(plan.error);
+        return;
+      }
+      const result = await runBackfill(
+        plan.chunks,
+        (c) => backfillToastChunk({ entityId, ...c }),
+        (chunk, of, totals) => setProgress({ chunk, of, totals: { ...totals } }),
+      );
+      setOutcome({ ...result, of: plan.chunks.length });
+      if (result.recorded > 0) router.refresh();
+    } catch {
+      setProblem("The backfill couldn't start. Check the connection and try again.");
+    } finally {
+      setRunning(false);
+      setProgress(null);
+    }
+  }
+
+  const count = (t: BackfillTotals) =>
+    [`${t.recorded} shop-days recorded`, t.already ? `${t.already} already in` : "", t.closed ? `${t.closed} with no sales` : "", t.skipped ? `${t.skipped} left out` : ""]
+      .filter(Boolean)
+      .join(", ");
+
+  return (
+    <div className="mt-2 flex flex-col gap-2 border-t border-zinc-100 pt-3 dark:border-zinc-900">
+      <div className="flex flex-wrap items-center gap-3">
+        <button type="button" onClick={start} disabled={disabled || running} className={secondaryClass}>
+          {running ? "Backfilling…" : "Backfill last 12 months"}
+        </button>
+        <span className="text-xs text-zinc-500">From the same date last year up to yesterday, 31 days at a time.</span>
+      </div>
+      {progress ? (
+        <div className="flex flex-col gap-1" role="status" aria-live="polite">
+          <p className="text-sm">
+            <strong>
+              {progress.chunk} of {progress.of}
+            </strong>{" "}
+            <span className="text-zinc-500">· {count(progress.totals)} so far. Keep this page open.</span>
+          </p>
+          <progress value={progress.chunk - 1} max={progress.of} className="h-2 w-72 accent-blue-600" />
+        </div>
+      ) : null}
+      <FormError message={problem ?? undefined} />
+      {outcome ? (
+        outcome.failed ? (
+          <FormError
+            message={`Stopped at ${outcome.failed.chunk} of ${outcome.of} (${outcome.failed.from} to ${outcome.failed.to}), after one retry: ${outcome.failed.error} ${count(outcome)} before that. Press the button again to carry on; days already in are skipped.`}
+          />
+        ) : (
+          <Done message={`Done: ${outcome.done} of ${outcome.of}. ${count(outcome)}.`} />
+        )
+      ) : null}
+      {outcome && outcome.leftOut.length > 0 ? (
+        <ul className="text-xs text-amber-700 dark:text-amber-400">
+          {outcome.leftOut.map((d) => (
+            <li key={`${d.shop}-${d.date}`}>
+              {d.date} {d.shop}: left out{d.detail ? `: ${d.detail}` : ""}
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </div>
   );
 }

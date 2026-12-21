@@ -19,26 +19,51 @@ const PAGE_SIZE = 100;
 const MAX_PAGES = 100;
 const TIMEOUT_MS = 20_000;
 
+/**
+ * Thrown when the client's time is up (see `deadline`): nothing half done, the caller stops and
+ * carries on in a new request. Keeps each request inside the host's time limit.
+ */
+export class ToastTimeUp extends Error {
+  constructor() {
+    super("Out of time for this request.");
+  }
+}
+
+/** Don't start a request with less than this left: it could need all of it. */
+const MIN_LEFT_MS = 3_000;
+
 export class ToastClient {
   private token: { value: string; expiresAt: number } | null = null;
+  /** Epoch ms after which no request is started or waited for (null = no limit). */
+  deadline: number | null = null;
 
   constructor(
     private settings: Pick<ToastSettings, "host" | "clientId" | "clientSecret">,
     private fetchFn: Fetch = (url, init) => fetch(url, init),
     private sleep: (ms: number) => Promise<void> = (ms) => new Promise((r) => setTimeout(r, ms)),
+    private now: () => number = () => Date.now(),
   ) {}
+
+  /** Milliseconds left before the deadline (Infinity without one). */
+  private left(): number {
+    return this.deadline === null ? Infinity : this.deadline - this.now();
+  }
 
   private async call(url: string, init: RequestInit): Promise<Response> {
     for (let attempt = 1; ; attempt++) {
+      if (this.left() < MIN_LEFT_MS) throw new ToastTimeUp();
       let res: Response;
       try {
-        res = await this.fetchFn(url, { ...init, signal: AbortSignal.timeout(TIMEOUT_MS) });
+        res = await this.fetchFn(url, { ...init, signal: AbortSignal.timeout(Math.min(TIMEOUT_MS, this.left())) });
       } catch {
+        if (this.left() < MIN_LEFT_MS) throw new ToastTimeUp();
         throw new ToastApiError("Couldn't reach Toast. Check the internet connection and the API hostname under Connection.");
       }
       if (res.status !== 429 || attempt >= 4) return res;
-      const wait = Number(res.headers.get("retry-after"));
-      await this.sleep(Number.isFinite(wait) && wait > 0 ? Math.min(wait, 30) * 1000 : 1000 * attempt);
+      const header = Number(res.headers.get("retry-after"));
+      const wait = Number.isFinite(header) && header > 0 ? Math.min(header, 30) * 1000 : 1000 * attempt;
+      if (wait > this.left() - MIN_LEFT_MS) throw new ToastTimeUp();
+      await this.sleep(wait);
     }
   }
 

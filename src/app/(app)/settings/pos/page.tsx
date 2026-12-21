@@ -10,6 +10,9 @@ import { toastConnectionInfo, toastSettingsFor } from "@/modules/finance/toast-s
 import { SettingsTabs } from "../settings-tabs";
 import { ToastPanel } from "./toast-panel";
 
+// Each request (a backfill chunk, a fetch) may run this long: within Vercel Hobby's limit.
+export const maxDuration = 60;
+
 export default function PosConnectionPage({ searchParams }: PageProps<"/settings/pos">) {
   return (
     <>

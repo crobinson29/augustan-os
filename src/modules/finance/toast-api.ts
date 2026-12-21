@@ -288,3 +288,113 @@ export function readToastConnection(
   if (!isTimeZone(timeZone)) return { error: `"${timeZone}" isn't a time zone, e.g. America/Chicago.` };
   return { values: { apiHost, clientId: clientId || null, clientSecret: clientSecret || null, timeZone } };
 }
+
+// ─── Backfill: the last 12 months, a chunk at a time ────────────────────────
+
+/** One request's worth of days (at most MAX_SYNC_DAYS in toast-sync.ts). */
+export const BACKFILL_CHUNK_DAYS = 31;
+
+/**
+ * The chunks for "Backfill last 12 months": from the same date last year up to yesterday
+ * (today isn't over), newest first, each at most `size` days. Feb 29 counts back to Feb 28.
+ */
+export function backfillChunks(today: string, size = BACKFILL_CHUNK_DAYS): { from: string; to: string }[] {
+  const [y, m, d] = today.split("-").map(Number);
+  const lastOf = (year: number) => new Date(Date.UTC(year, m, 0)).getUTCDate();
+  const start = `${y - 1}-${String(m).padStart(2, "0")}-${String(Math.min(d, lastOf(y - 1))).padStart(2, "0")}`;
+  const end = addDays(today, -1);
+  const chunks: { from: string; to: string }[] = [];
+  for (let to = end; to >= start; ) {
+    const from = addDays(to, -(size - 1)) < start ? start : addDays(to, -(size - 1));
+    chunks.push({ from, to });
+    to = addDays(from, -1);
+  }
+  return chunks;
+}
+
+/**
+ * The shop-days to work through, shop by shop, from where an earlier request ran out of
+ * time (`resume` = "<locationId>:<date>", that pair included). Unknown resume: from the start.
+ */
+export function pairsToDo<S extends { id: string }>(shops: S[], dates: string[], resume?: string): { shop: S; date: string }[] {
+  const all = shops.flatMap((shop) => dates.map((date) => ({ shop, date })));
+  if (!resume) return all;
+  const at = all.findIndex((p) => `${p.shop.id}:${p.date}` === resume);
+  return at < 0 ? all : all.slice(at);
+}
+
+export type ChunkAnswer = {
+  recorded: number;
+  already: number;
+  closed: number;
+  skipped: number;
+  /** Shop-days left out, with the reason. */
+  leftOut?: { shop: string; date: string; detail: string }[];
+  resume?: string;
+  error?: string;
+};
+
+export type BackfillTotals = {
+  recorded: number;
+  already: number;
+  closed: number;
+  skipped: number;
+  leftOut: { shop: string; date: string; detail: string }[];
+};
+
+export type BackfillOutcome = BackfillTotals & {
+  /** Chunks finished. */
+  done: number;
+  /** Set when it stopped: the chunk (1-based) and why. */
+  failed?: { chunk: number; from: string; to: string; error: string };
+};
+
+/**
+ * Runs the chunks one after another. A chunk that runs out of time carries on from where it
+ * stopped (`resume`); a chunk that fails is tried once more from the shop-day that failed, and
+ * a second failure stops the backfill (pressing the button again carries on: days in are skipped). `onProgress` gets (chunk, of).
+ */
+export async function runBackfill(
+  chunks: { from: string; to: string }[],
+  fetchChunk: (chunk: { from: string; to: string; resume?: string }) => Promise<ChunkAnswer>,
+  onProgress: (chunk: number, of: number, totals: BackfillTotals) => void = () => {},
+): Promise<BackfillOutcome> {
+  const totals: BackfillTotals = { recorded: 0, already: 0, closed: 0, skipped: 0, leftOut: [] };
+  const add = (a: ChunkAnswer) => {
+    totals.recorded += a.recorded;
+    totals.already += a.already;
+    totals.closed += a.closed;
+    totals.skipped += a.skipped;
+    totals.leftOut.push(...(a.leftOut ?? []));
+  };
+  for (const [i, chunk] of chunks.entries()) {
+    onProgress(i + 1, chunks.length, totals);
+    let resume: string | undefined;
+    let failures = 0;
+    for (;;) {
+      let answer: ChunkAnswer;
+      try {
+        answer = await fetchChunk({ ...chunk, ...(resume ? { resume } : {}) });
+      } catch {
+        answer = { recorded: 0, already: 0, closed: 0, skipped: 0, error: "The request didn't finish (connection lost or timed out)." };
+      }
+      add(answer);
+      const stuck = answer.resume !== undefined && answer.resume === resume && answer.recorded + answer.already + answer.closed + answer.skipped === 0;
+      if (answer.error || stuck) {
+        failures += 1;
+        if (failures > 1) {
+          return { ...totals, done: i, failed: { chunk: i + 1, ...chunk, error: answer.error ?? "Toast answered too slowly to make progress." } };
+        }
+        // Try again from the shop-day that failed (days before it are in).
+        if (answer.resume) resume = answer.resume;
+        continue;
+      }
+      if (answer.resume) {
+        resume = answer.resume;
+        continue;
+      }
+      break;
+    }
+  }
+  return { ...totals, done: chunks.length };
+}
