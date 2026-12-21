@@ -18,6 +18,9 @@ Augustan earns nothing; move to Pro ($20/month) once it does.
   Admins add people in **Settings → Add a person**; Augustan shows a temporary password once.
 - **Database updates run by themselves.** Each production deploy runs `prisma migrate deploy`
   first (`scripts/vercel-build.mjs`); preview deploys never touch the database.
+- **Everyone sees "Updating" during a deploy.** The production build signs everyone out and
+  shows an "Updating" page (sign-in shut) until the new version is serving, then sign-in opens
+  again by itself. If the build fails, the old version comes back. A stuck flag clears after 30 minutes.
 - **Nightly Toast fetch** at 11:00 UTC (5 am Chicago in winter, 6 am in summer), set in
   `vercel.json`. It only runs when `CRON_SECRET` is set, and only for companies that saved a Toast
   connection on **Settings → POS Connection**.

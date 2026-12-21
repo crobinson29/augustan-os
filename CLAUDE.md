@@ -499,6 +499,17 @@ PDFs come from our own small writer ([src/lib/pdf.ts](src/lib/pdf.ts)), no packa
     refuses automated reads, so check Pub. 89-700. Tests in `tests/withholding-2027.test.ts` (the IRS page-6
     example: $31).
 
+## Module 1: accounting core (2026-12-20; modules 1–9 follow the Restaurant365-scope list)
+
+- **A. By shop**: Balance sheet and Cash flow have a `?view=shop` toggle (`ShopViewToggle`); each
+  shop column balances (`balanceSheet(totals, {byColumn})` adds `unclosedProfitBy` and `sharedBy`).
+- **B. Bank reconciliation** (`/bank/reconcile`, "Reconcile" on Bank): tables `bank_reconciliations`
+  and `reconciliation_lines` (one journal line in at most one reconciliation); pure rules in
+  [reconcile.ts](src/modules/finance/reconcile.ts), data in reconcile-data.ts. Bank-imported lines are
+  ticked to start; Finish only at a $0.00 difference; finished lines can't be edited or reversed
+  (`reverseEntry` refuses); Undo the newest (admins). Audited as "close" / "reopen".
+- Still to build: **D** journal entries with approval (off by default), **C** month-end close checklist.
+
 ## No brand or company names on screen (2026-12-21, user rule)
 
 - **"Toast" appears nowhere a user can see**: the connection is "your POS" (Settings → POS Connection), memos say "POS sales", the summary import is "POS Sales Summary", tab address `?type=pos-summary` (old `toast`/`toast-month` addresses redirect), sample files `pos-daily-sales-sample.csv` / `pos-sales-summary-sample.xlsx`, nightly job `/api/cron/pos-sales`, audit object `PosConnection`. Internal names (files `toast-*.ts`, `toastGuid`, refs `toast-month:`) stay: they are never shown. Migration `no_assumed_company_details` rewrote two template account descriptions.
@@ -538,3 +549,15 @@ money) and **Neon free**. Production starts empty: no demo company, no AI key, n
 the pilot's company is set up again online (the local copy had no transactions). First login
 from `npm run user:create`; the father is added as a second Owner. Weekly pg_dump backups to the
 user's Documents folder (Neon free keeps a short history).
+**Updating screen on every deploy** (user rule 2026-12-20: the father is live): a production build
+(`scripts/vercel-build.mjs`) first turns on the one-row `app_maintenance` flag with
+`VERCEL_GIT_COMMIT_SHA` and deletes every row in `sessions` (everyone signed out), then migrates and
+builds; if anything fails it turns the flag off. The proxy (`src/proxy.ts`, Node runtime) asks
+`currentMaintenance` ([maintenance-data.ts](src/lib/maintenance-data.ts), cached 10 s, a database error
+counts as open) and, while another version builds, answers every page with the plain "Updating" page
+(503, reloads every 15 s) and every API call, sign-in included, with 503. The new version sees its own
+commit (`maintenanceState` = "finish", [maintenance.ts](src/lib/maintenance.ts), tests in
+`tests/maintenance.test.ts`) and turns the flag off. Flags older than 30 minutes are ignored. The
+nightly POS job skips while updating. Rehearse locally with
+`VERCEL_ENV=production VERCEL_GIT_COMMIT_SHA=x node -r dotenv/config scripts/vercel-build.mjs`, then turn
+the flag off by hand (no commit matches locally).

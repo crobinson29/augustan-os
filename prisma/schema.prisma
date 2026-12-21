@@ -955,3 +955,14 @@ model PayRunLine {
   @@unique([payRunId, employeeId])
   @@map("pay_run_lines")
 }
+
+/// One row (id 1). Turned on by scripts/vercel-build.mjs while a new version of the live
+/// site builds; the proxy shows "Updating" until that version is serving (src/lib/maintenance.ts).
+model AppMaintenance {
+  id        Int      @id @default(1)
+  on        Boolean  @default(false)
+  commitSha String?  @map("commit_sha")
+  startedAt DateTime @default(now()) @map("started_at") @db.Timestamptz(3)
+
+  @@map("app_maintenance")
+}

@@ -1,9 +1,10 @@
 import { timingSafeEqual } from "node:crypto";
 import { db } from "@/lib/db";
+import { currentMaintenance } from "@/lib/maintenance-data";
 import { connectedOrganizations, syncSummary, syncToast } from "@/modules/finance/toast-sync";
 
 /**
- * The nightly Toast fetch. Vercel's scheduler (vercel.json "crons") calls this address with
+ * The nightly POS sales fetch (skipped while the site shows "Updating"). Vercel's scheduler (vercel.json "crons") calls this address with
  * "Authorization: Bearer <CRON_SECRET>"; anything else gets 401. There's no signed-in person:
  * it fetches for every organization that saved a Toast connection on its Toast tab, each one
  * recorded as done by that organization's first owner, and only with its own credentials.
@@ -20,6 +21,9 @@ function authorized(request: Request): boolean {
 
 export async function GET(request: Request) {
   if (!authorized(request)) return new Response("Unauthorized", { status: 401 });
+  if ((await currentMaintenance()) === "updating") {
+    return Response.json({ skipped: "The site is updating; the next nightly run will catch up." });
+  }
   const results: { organization: string; results: string[] }[] = [];
   for (const organizationId of await connectedOrganizations()) {
     const org = await db.organization.findUnique({ where: { id: organizationId }, select: { id: true, slug: true } });
