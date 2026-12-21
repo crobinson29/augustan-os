@@ -179,13 +179,14 @@ export async function setApproval(
   entityId: string,
   required: boolean,
   minAmount: bigint,
+  billsRequired = false,
 ): Promise<void> {
   const entity = await db.entity.findFirst({
     where: { id: entityId, organizationId: ctx.organization.id },
-    select: { id: true, approvalRequired: true, approvalMinAmount: true },
+    select: { id: true, approvalRequired: true, approvalMinAmount: true, billApprovalRequired: true },
   });
   if (!entity) throw new PostingError("Company not found.");
-  if (required) {
+  if (required || billsRequired) {
     const approvers = await db.membership.count({
       where: { organizationId: ctx.organization.id, role: { in: ["OWNER", "ADMIN"] } },
     });
@@ -193,15 +194,18 @@ export async function setApproval(
     if (why) throw new PostingError(why);
   }
   await db.$transaction(async (tx) => {
-    await tx.entity.update({ where: { id: entity.id }, data: { approvalRequired: required, approvalMinAmount: minAmount } });
+    await tx.entity.update({
+      where: { id: entity.id },
+      data: { approvalRequired: required, approvalMinAmount: minAmount, billApprovalRequired: billsRequired },
+    });
     await recordAudit(tx, {
       organizationId: ctx.organization.id,
       actorId: ctx.user.id,
       action: "update",
       objectType: "Entity",
       objectId: entity.id,
-      before: { approvalRequired: entity.approvalRequired, approvalMinAmount: entity.approvalMinAmount.toString() },
-      after: { approvalRequired: required, approvalMinAmount: minAmount.toString() },
+      before: { approvalRequired: entity.approvalRequired, approvalMinAmount: entity.approvalMinAmount.toString(), billApprovalRequired: entity.billApprovalRequired },
+      after: { approvalRequired: required, approvalMinAmount: minAmount.toString(), billApprovalRequired: billsRequired },
     });
   });
 }

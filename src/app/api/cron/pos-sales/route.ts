@@ -2,12 +2,15 @@ import { timingSafeEqual } from "node:crypto";
 import { db } from "@/lib/db";
 import { currentMaintenance } from "@/lib/maintenance-data";
 import { connectedOrganizations, syncSummary, syncToast } from "@/modules/finance/toast-sync";
+import { runSummary } from "@/modules/operations/bills";
+import { runRecurringBills } from "@/modules/operations/recurring-bills";
 
 /**
  * The nightly POS sales fetch (skipped while the site shows "Updating"). Vercel's scheduler (vercel.json "crons") calls this address with
  * "Authorization: Bearer <CRON_SECRET>"; anything else gets 401. There's no signed-in person:
  * it fetches for every organization that saved a Toast connection on its Toast tab, each one
  * recorded as done by that organization's first owner, and only with its own credentials.
+ * It also makes the recurring bills that have come due (acting as the first owner too).
  */
 export const maxDuration = 60;
 
@@ -47,6 +50,22 @@ export async function GET(request: Request) {
       done.push(syncSummary(r));
     }
     results.push({ organization: org.slug, results: done });
+  }
+  // Recurring bills that have come due, for every organization that has any.
+  const today = new Date();
+  const day = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate()));
+  const withRecurring = await db.organization.findMany({
+    where: { entities: { some: { recurringBills: { some: { pausedAt: null, nextDate: { lte: day } } } } } },
+    select: { id: true, slug: true },
+  });
+  for (const org of withRecurring) {
+    const owner = await db.membership.findFirst({
+      where: { organizationId: org.id, role: "OWNER" },
+      orderBy: { createdAt: "asc" },
+      select: { userId: true },
+    });
+    if (!owner) continue;
+    results.push({ organization: org.slug, results: [runSummary(await runRecurringBills(org.id, owner.userId, day))] });
   }
   return Response.json({ ok: true, results });
 }

@@ -21,7 +21,18 @@ function readForm(form: FormData): ContactFormText {
     address: text("address"),
     notes: text("notes"),
     paymentTermsDays: text("paymentTermsDays"),
+    defaultAccountCode: text("defaultAccountCode"),
   };
+}
+
+/** A default account must be an account some company of this organization has. */
+async function unknownAccount(organizationId: string, code: string | null): Promise<string | null> {
+  if (!code) return null;
+  const found = await db.ledgerAccount.findFirst({
+    where: { code, archivedAt: null, entity: { organizationId } },
+    select: { id: true },
+  });
+  return found ? null : `There is no account ${code}. Pick one from the list.`;
 }
 
 const isDuplicate = (e: unknown) => e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002";
@@ -32,6 +43,8 @@ export async function createContact(_prev: ContactFormState, form: FormData): Pr
   const text = readForm(form);
   const result = readContact(text);
   if ("error" in result) return { error: result.error, values: text };
+  const badCode = await unknownAccount(ctx.organization.id, result.values.defaultAccountCode);
+  if (badCode) return { error: badCode, values: text };
   let id: string;
   try {
     id = await db.$transaction(async (tx) => {
@@ -63,6 +76,8 @@ export async function updateContact(_prev: ContactFormState, form: FormData): Pr
   if (!existing) return { error: "Contact not found." };
   const result = readContact(text);
   if ("error" in result) return { error: result.error, values: text };
+  const badCode = await unknownAccount(ctx.organization.id, result.values.defaultAccountCode);
+  if (badCode) return { error: badCode, values: text };
   // Someone with invoices can't stop being a customer (same for vendors and bills).
   const used = await db.invoice.groupBy({ by: ["kind"], where: { contactId: existing.id }, _count: true });
   if (!result.values.isCustomer && used.some((u) => u.kind === "INVOICE")) {
@@ -86,6 +101,7 @@ export async function updateContact(_prev: ContactFormState, form: FormData): Pr
           isCustomer: existing.isCustomer,
           isVendor: existing.isVendor,
           paymentTermsDays: existing.paymentTermsDays,
+          defaultAccountCode: existing.defaultAccountCode,
         },
         after: result.values,
       });

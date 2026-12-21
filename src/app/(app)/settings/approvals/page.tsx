@@ -33,7 +33,7 @@ async function ApprovalSettings({ searchParams }: { searchParams: PageProps<"/se
     db.entity.findMany({
       where: { organizationId: organization.id, archivedAt: null },
       orderBy: { name: "asc" },
-      select: { id: true, name: true, currency: true, approvalRequired: true, approvalMinAmount: true },
+      select: { id: true, name: true, currency: true, approvalRequired: true, approvalMinAmount: true, billApprovalRequired: true },
     }),
     db.membership.count({ where: { organizationId: organization.id, role: { in: ["OWNER", "ADMIN"] } } }),
   ]);
@@ -74,7 +74,11 @@ async function ApprovalSettings({ searchParams }: { searchParams: PageProps<"/se
                 />
                 <span className="text-muted">(blank = every entry)</span>
               </label>
-              {tooFew && !e.approvalRequired ? <p className="text-warn">{tooFew}</p> : null}
+              <label className="flex items-center gap-2">
+                <input type="checkbox" name="billsRequired" defaultChecked={e.billApprovalRequired} />
+                Bills need approval (the person who enters a bill can&apos;t record it)
+              </label>
+              {tooFew && !e.approvalRequired && !e.billApprovalRequired ? <p className="text-warn">{tooFew}</p> : null}
               <div>
                 <button className="rounded-md bg-accent px-3 py-1.5 font-medium text-white hover:opacity-90">Save</button>
               </div>
@@ -84,6 +88,7 @@ async function ApprovalSettings({ searchParams }: { searchParams: PageProps<"/se
               {e.approvalRequired
                 ? `Typed-in entries${e.approvalMinAmount > 0n ? ` of ${formatMoney(money(e.approvalMinAmount, e.currency))} or more` : ""} need approval.`
                 : "Typed-in entries go straight into the books."}{" "}
+              {e.billApprovalRequired ? "Bills need approval. " : ""}
               Only admins and owners can change this.
             </p>
           )}
