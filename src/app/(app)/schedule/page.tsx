@@ -13,6 +13,7 @@ import { loadWeek } from "@/modules/scheduling/schedule-data";
 import { canSeePayroll } from "../payroll/shared";
 import { card, Notices, one, primary } from "../inventory/shared";
 import { copyWeekAction, publishWeekAction, saveWeekAction, targetLaborAction } from "./actions";
+import { ScheduleTabs } from "./schedule-tabs";
 
 const secondary = "rounded-md border border-zinc-300 px-3 py-2 text-sm hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800";
 const weekdayNames = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
@@ -96,6 +97,7 @@ async function Schedule({ searchParams }: { searchParams: PageProps<"/schedule">
 
   return (
     <div className="mt-6 flex flex-col gap-4">
+      <ScheduleTabs active="schedule" query={{ entity: entity.id, shop: shop.id, week: first }} />
       <Notices error={one(params.error)} done={one(params.done)} />
 
       <div className="flex flex-wrap items-center gap-3">

@@ -68,6 +68,8 @@ async function bravoRows(): Promise<string> {
       db.payRun.findMany({ where: entity, orderBy: { id: "asc" }, include: { lines: true } }),
       db.bankReconciliation.findMany({ where: entity, orderBy: { id: "asc" } }),
       db.document.findMany({ where: org, orderBy: { id: "asc" } }),
+      db.shift.findMany({ where: entity, orderBy: { id: "asc" } }),
+      db.scheduleWeek.findMany({ where: { location: { entityId: b.entityId } }, orderBy: { id: "asc" } }),
       db.chatMessage.findMany({ where: org, orderBy: { id: "asc" } }),
       db.shopClosedDay.findMany({ where: { locationId: b.locationId }, orderBy: { id: "asc" } }),
       db.sensitiveId.findMany({ where: org, orderBy: { id: "asc" } }),
@@ -173,6 +175,7 @@ describe("server actions handed Bravo's IDs", () => {
     const settings = await r("@/app/(app)/settings/actions");
     const pos = await r("@/app/(app)/settings/pos/toast-actions");
     const schedule = await r("@/app/(app)/schedule/actions");
+    const timecards = await r("@/app/(app)/schedule/timecards/actions");
 
     const B = b.ids;
     const attempts: [string, (...args: never[]) => unknown, Record<string, string | string[]>][] = [
@@ -210,6 +213,9 @@ describe("server actions handed Bravo's IDs", () => {
       ["add Bravo's owner as a member", settings.addMember, { email: b.email, name: "Someone", role: "VIEWER" }],
       ["link POS IDs in Bravo's company", pos.saveToastShops, { entityId: b.entityId }],
       ["schedule target in Bravo's company", schedule.targetLaborAction, { entity: b.entityId, shop: b.locationId, week: "2026-11-09", target: "50" }],
+      ["save timecards in Bravo's shop", timecards.saveTimecardsAction, { entity: b.entityId, shop: b.locationId, week: "2026-11-09" }],
+      ["timecards from Bravo's schedule", timecards.copyScheduleAction, { entity: b.entityId, shop: b.locationId, week: "2026-11-09" }],
+      ["approve Bravo's timecards", timecards.approveTimecardsAction, { entity: b.entityId, shop: b.locationId, week: "2026-11-09" }],
     ];
 
     const results: Record<string, unknown> = {};

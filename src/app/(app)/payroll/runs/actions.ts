@@ -12,7 +12,9 @@ import { createPayRun, recalculatePayRun, runSettings } from "@/modules/payroll/
 import { PAYROLL_SETTINGS_FIRST } from "@/modules/payroll/employees";
 import { dayText, loadPayrollSettings, posTipsByShop } from "@/modules/payroll/payroll-data";
 import { payWeekHours, periodHours } from "@/modules/scheduling/schedule";
-import { shiftsByEmployee } from "@/modules/scheduling/schedule-data";
+import { shiftsByEmployee, timecardApprovals } from "@/modules/scheduling/schedule-data";
+import { unapprovedWeeks } from "@/modules/scheduling/timecards";
+import { weekStart } from "@/modules/finance/flash";
 
 // Pay runs are for admins and owners only, like the rest of payroll.
 
@@ -97,11 +99,21 @@ export async function savePayRun(_prev: RunFormState, form: FormData): Promise<R
 
   let message = "Saved and recalculated.";
   const intent = text(form, "intent");
-  if (intent === "schedule") {
-    // Hours from the schedule (all shops); tips stay as typed. People with no shifts keep their typed hours.
+  if (intent === "schedule" || intent === "timecards") {
+    // Hours from the schedule or from timecards (all shops); tips stay as typed. People with no
+    // shifts keep their typed hours. Timecards only once every shop-week in the period is approved.
     const start = dayText(run.periodStart);
     const end = dayText(run.periodEnd);
-    const shifts = await shiftsByEmployee(run.entityId, start, end);
+    const fromTimecards = intent === "timecards";
+    const shifts = await shiftsByEmployee(run.entityId, start, end, fromTimecards ? "WORKED" : "SCHEDULED");
+    if (fromTimecards) {
+      const waiting = unapprovedWeeks([...shifts.values()].flat(), await timecardApprovals(run.entityId, start, end), weekStart);
+      if (waiting.length) {
+        const shops = new Map((await db.location.findMany({ where: { id: { in: waiting.map((w) => w.locationId) } }, select: { id: true, name: true } })).map((l) => [l.id, l.name]));
+        const list = waiting.map((w) => `${shops.get(w.locationId) ?? "a shop"}, week of ${w.week}`).join("; ");
+        return { error: `Approve these timecards first (Schedule → Timecards): ${list}.`, values };
+      }
+    }
     let filled = 0;
     for (const line of lines) {
       const own = shifts.get(line.employeeId);
@@ -120,9 +132,13 @@ export async function savePayRun(_prev: RunFormState, form: FormData): Promise<R
       }
       filled++;
     }
-    if (filled === 0) return { error: "Nobody on this run has shifts on the schedule in this period.", values };
+    const source = fromTimecards ? "timecards" : "the schedule";
+    // Timecards that stop before the period ends (the week isn't over yet) leave hours out.
+    const lastWorked = fromTimecards ? [...shifts.values()].flat().reduce((m, s) => (s.date > m ? s.date : m), "") : "";
+    const shortOf = fromTimecards && lastWorked && lastWorked < end ? ` Timecards only go up to ${lastWorked}: fill again once the period is over.` : "";
+    if (filled === 0) return { error: `Nobody on this run has ${fromTimecards ? "timecards" : "shifts on the schedule"} in this period.`, values };
     const left = lines.length - filled;
-    message = `Hours filled from the schedule for ${filled} ${filled === 1 ? "person" : "people"}${left ? ` (${left} with no shifts kept the hours typed)` : ""}. Check them against timecards before approving.`;
+    message = `Hours filled from ${source} for ${filled} ${filled === 1 ? "person" : "people"}${left ? ` (${left} with no ${fromTimecards ? "timecards" : "shifts"} kept the hours typed)` : ""}.${fromTimecards ? "" : " Check them against timecards before approving."}${shortOf}`;
   }
   if (intent.startsWith("share:")) {
     const shopId = intent.slice("share:".length);

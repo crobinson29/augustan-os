@@ -189,6 +189,9 @@ export function PayRunGrid({ runId, weeks, editable, shops, cardTipsFromCash }: 
             <button type="submit" name="intent" value="save" disabled={pending} className={button}>
               {pending ? "Calculating…" : "Save and calculate"}
             </button>
+            <button type="submit" name="intent" value="timecards" disabled={pending} className={quiet}>
+              Fill hours from timecards
+            </button>
             <button type="submit" name="intent" value="schedule" disabled={pending} className={quiet}>
               Fill hours from the schedule
             </button>

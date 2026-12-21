@@ -118,7 +118,7 @@ Shared test code lives in `tests/support/`.)
 
 ## Status: what's built and what's missing
 
-_Checked 2026-12-21: 812 tests passing, plus 100 organization-isolation tests (`npm run test:isolation`)._
+_Checked 2026-12-21: 820 tests passing, plus 101 organization-isolation tests (`npm run test:isolation`)._
 
 ### 1. Dashboard: mostly built
 
@@ -629,13 +629,25 @@ Bills (`/bills`) gained, with pure rules in [bills.ts](src/modules/operations/bi
   budget for the day) and labor % (red above the company's target, set on the page by admins).
 - Members and above save, "Copy last week" (only into an empty week; people no longer employed are left out), publish
   ("changed since" when saved after), and "Download for staff" (`/schedule/export`, CSV with readable times and hours, no pay, audited).
-- **Daily flash** shows "Scheduled labor" per shop for the day (hours; wages and % of net sales for admins/owners), from
+- **Daily flash** shows "Labor" per shop for the day (timecards when the shop has any that day, tagged "worked", else the schedule, tagged "scheduled"; hours, wages and % of net sales for admins/owners), from
   `scheduledLaborOn`. **Pay runs**: "Fill hours from the schedule" on a draft (intent `schedule` in `savePayRun`) puts each
   person's scheduled hours per pay week (`payWeekHours`; `periodHours` for monthly / twice-a-month) and keeps typed tips;
-  people with no shifts keep their hours.
+  people with no shifts keep their hours. "Fill hours from timecards" (intent `timecards`) does the same from worked shifts, and is
+  refused until every week of the period with timecards is approved at every shop (it names them); it notes when timecards stop
+  before the period ends.
 - Demo ([prisma/demo-schedule.ts](prisma/demo-schedule.ts), tests in `tests/demo-schedule.test.ts`): weeks from 2026-11-23 to
   2026-12-21 (the last not published), manager Tue–Sat, shift leads two evenings, crew three 4-hour shifts; target 30%.
-- Not done: timecards / clock-in (actual vs scheduled), staff logins to see their schedule, shift swaps and availability, texting or
+- **Timecards** (Schedule → **Timecards** tab, `/schedule/timecards`, tabs from `schedule-tabs.tsx`; default last week): the hours
+  actually worked, typed in the same cell format, with "Sched. …" under each cell and Worked / Scheduled / Difference per person.
+  Stored as `Shift.kind` = WORKED (scheduled shifts are SCHEDULED; enum `ShiftKind`, migration `timecards`); every schedule-data
+  function takes the kind (default SCHEDULED). "Start from the schedule" copies the schedule when the week has none
+  (`copyScheduleToTimecards`). `ScheduleWeek.timecardsSavedAt` / `timecardsApprovedAt` / `timecardsApprovedById`: admins and owners
+  approve a finished week (`approveTimecards`, audited "approve"); saving again clears the approval. "Different from the schedule"
+  notes from `compareWeek` in [timecards.ts](src/modules/scheduling/timecards.ts) (tests in `tests/timecards.test.ts`): no timecard,
+  not scheduled, started 10+ min late/early (`LATE_MINUTES`), left early or stayed 15+ min (`LONG_MINUTES`), shift counts. Wages and
+  labor % for admins/owners only. Demo: timecards for the first 4 weeks (first 3 approved), small fixed differences, every 40th
+  shift missed (`buildDemoTimecards`).
+- Not done: clock-in on a device (timecards are typed in), staff logins to see their schedule, shift swaps and availability, texting or
   emailing the schedule (needs an outside service).
 
 ## Module 7: forecasting (2026-12-21)

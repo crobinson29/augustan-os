@@ -1414,37 +1414,50 @@ model PurchaseOrderLine {
 // ─── Scheduling (Module 6) ─────────────────────────────────────────────────
 
 /// One planned shift. Not part of the books: a week is saved by replacing its shifts.
+/// SCHEDULED: the plan (Schedule). WORKED: a timecard, the hours actually worked.
+enum ShiftKind {
+  SCHEDULED
+  WORKED
+}
+
 model Shift {
-  id           String   @id @default(uuid(7)) @db.Uuid
-  entityId     String   @map("entity_id") @db.Uuid
+  id           String    @id @default(uuid(7)) @db.Uuid
+  kind         ShiftKind @default(SCHEDULED)
+  entityId     String    @map("entity_id") @db.Uuid
   /// The shop worked at (can differ from the employee's home shop).
-  locationId   String   @map("location_id") @db.Uuid
-  employeeId   String   @map("employee_id") @db.Uuid
-  date         DateTime @db.Date
+  locationId   String    @map("location_id") @db.Uuid
+  employeeId   String    @map("employee_id") @db.Uuid
+  date         DateTime  @db.Date
   /// Minutes after midnight of the date; the end can pass midnight (up to 2880).
-  startMinute  Int      @map("start_minute")
-  endMinute    Int      @map("end_minute")
+  startMinute  Int       @map("start_minute")
+  endMinute    Int       @map("end_minute")
   /// Unpaid break.
-  breakMinutes Int      @default(0) @map("break_minutes")
-  createdAt    DateTime @default(now()) @map("created_at")
+  breakMinutes Int       @default(0) @map("break_minutes")
+  createdAt    DateTime  @default(now()) @map("created_at")
 
   entity   Entity   @relation(fields: [entityId], references: [id], onDelete: Cascade)
   location Location @relation(fields: [locationId], references: [id], onDelete: Cascade)
   employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
 
-  @@index([locationId, date])
-  @@index([employeeId, date])
+  @@index([locationId, kind, date])
+  @@index([employeeId, kind, date])
+  @@index([entityId, kind, date])
   @@map("shifts")
 }
 
 /// A shop's week (Monday start): when it was last saved and published.
 model ScheduleWeek {
-  id            String    @id @default(uuid(7)) @db.Uuid
-  locationId    String    @map("location_id") @db.Uuid
-  weekStart     DateTime  @map("week_start") @db.Date
-  savedAt       DateTime? @map("saved_at")
-  publishedAt   DateTime? @map("published_at")
-  publishedById String?   @map("published_by_id") @db.Uuid
+  id                    String    @id @default(uuid(7)) @db.Uuid
+  locationId            String    @map("location_id") @db.Uuid
+  weekStart             DateTime  @map("week_start") @db.Date
+  savedAt               DateTime? @map("saved_at")
+  publishedAt           DateTime? @map("published_at")
+  publishedById         String?   @map("published_by_id") @db.Uuid
+  /// Timecards (worked shifts) for the week: last saved, and approved by an admin or owner
+  /// (saving again clears the approval). Pay runs fill hours from approved weeks only.
+  timecardsSavedAt      DateTime? @map("timecards_saved_at")
+  timecardsApprovedAt   DateTime? @map("timecards_approved_at")
+  timecardsApprovedById String?   @map("timecards_approved_by_id") @db.Uuid
 
   location Location @relation(fields: [locationId], references: [id], onDelete: Cascade)
 

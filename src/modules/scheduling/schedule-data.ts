@@ -1,6 +1,7 @@
 import "server-only";
 import { recordAudit } from "@/lib/audit";
 import { db } from "@/lib/db";
+import type { ShiftKind } from "@/generated/prisma/enums";
 import type { MemberContext } from "@/lib/session";
 import { budgetForPeriod } from "@/modules/finance/budgets";
 import { budgetAmountsFor } from "@/modules/finance/budget-data";
@@ -20,6 +21,7 @@ import {
   type EmployeeInfo,
   type PlannedShift,
 } from "./schedule";
+import { timecardsFromSchedule } from "./timecards";
 
 const day = (d: string) => new Date(`${d}T00:00:00Z`);
 
@@ -88,16 +90,16 @@ async function salesForecast(entityId: string, locationId: string, days: string[
 }
 
 /** Everything the schedule page shows for one shop and week (Monday `first`). */
-export async function loadWeek(entityId: string, locationId: string, first: string, extraIds: string[] = []) {
+export async function loadWeek(entityId: string, locationId: string, first: string, extraIds: string[] = [], kind: ShiftKind = "SCHEDULED") {
   const days = weekDays(first);
   const last = days[6];
   const here = await db.shift.findMany({
-    where: { locationId, date: { gte: day(first), lte: day(last) } },
+    where: { locationId, kind, date: { gte: day(first), lte: day(last) } },
     orderBy: [{ date: "asc" }, { startMinute: "asc" }],
   });
   const people = await weekPeople(entityId, locationId, first, [...new Set([...here.map((s) => s.employeeId), ...extraIds])]);
   const elsewhere = await db.shift.findMany({
-    where: { employeeId: { in: people.map((p) => p.id) }, locationId: { not: locationId }, date: { gte: day(first), lte: day(last) } },
+    where: { employeeId: { in: people.map((p) => p.id) }, kind, locationId: { not: locationId }, date: { gte: day(first), lte: day(last) } },
     include: { location: { select: { name: true, code: true } } },
   });
   const shifts = here.map(planned);
@@ -117,7 +119,14 @@ export async function loadWeek(entityId: string, locationId: string, first: stri
     labor: laborByDay(costs, days),
     forecast,
     problems: checkSchedule(all, people, first),
-    week: week ? { savedAt: week.savedAt, publishedAt: week.publishedAt } : null,
+    week: week
+      ? {
+          savedAt: week.savedAt,
+          publishedAt: week.publishedAt,
+          timecardsSavedAt: week.timecardsSavedAt,
+          timecardsApprovedAt: week.timecardsApprovedAt,
+        }
+      : null,
   };
 }
 
@@ -146,13 +155,15 @@ async function replaceWeek(
   first: string,
   shifts: PlannedShift[],
   action: string,
+  kind: ShiftKind = "SCHEDULED",
 ) {
   const last = addDays(first, 6);
   await db.$transaction(async (tx) => {
-    const removed = await tx.shift.deleteMany({ where: { locationId, date: { gte: day(first), lte: day(last) } } });
+    const removed = await tx.shift.deleteMany({ where: { locationId, kind, date: { gte: day(first), lte: day(last) } } });
     if (shifts.length) {
       await tx.shift.createMany({
         data: shifts.map((s) => ({
+          kind,
           entityId,
           locationId,
           employeeId: s.employeeId,
@@ -163,10 +174,12 @@ async function replaceWeek(
         })),
       });
     }
+    // Saving timecards again takes away their approval: someone has to check them again.
+    const saved = kind === "SCHEDULED" ? { savedAt: new Date() } : { timecardsSavedAt: new Date(), timecardsApprovedAt: null, timecardsApprovedById: null };
     const week = await tx.scheduleWeek.upsert({
       where: { locationId_weekStart: { locationId, weekStart: day(first) } },
-      create: { locationId, weekStart: day(first), savedAt: new Date() },
-      update: { savedAt: new Date() },
+      create: { locationId, weekStart: day(first), ...saved },
+      update: saved,
     });
     await recordAudit(tx, {
       organizationId: ctx.organization.id,
@@ -175,7 +188,7 @@ async function replaceWeek(
       objectType: "ScheduleWeek",
       objectId: week.id,
       before: { shifts: removed.count },
-      after: { weekStart: first, shifts: shifts.length, how: action },
+      after: { weekStart: first, ...(kind === "WORKED" ? { timecards: true } : {}), shifts: shifts.length, how: action },
     });
   });
 }
@@ -191,6 +204,7 @@ export async function saveWeek(
   first: string,
   rowIds: string[],
   cells: Map<string, string>,
+  kind: ShiftKind = "SCHEDULED",
 ): Promise<{ error: string } | { saved: number }> {
   // The page's rows: this shop's staff plus anyone it lists from another shop of this company.
   const own = await db.employee.findMany({ where: { id: { in: rowIds }, entityId }, select: { id: true } });
@@ -198,11 +212,11 @@ export async function saveWeek(
   const read = readGrid(cells, rows, weekDays(first), locationId);
   if ("error" in read) return read;
   const elsewhere = await db.shift.findMany({
-    where: { employeeId: { in: rows.map((p) => p.id) }, locationId: { not: locationId }, date: { gte: day(first), lte: day(addDays(first, 6)) } },
+    where: { employeeId: { in: rows.map((p) => p.id) }, kind, locationId: { not: locationId }, date: { gte: day(first), lte: day(addDays(first, 6)) } },
   });
   const blockers = checkSchedule([...read.shifts, ...elsewhere.map(planned)], rows, first).filter((p) => p.blocks);
   if (blockers.length) return { error: blockers.map((b) => b.message).join(" ") };
-  await replaceWeek(ctx, entityId, locationId, first, read.shifts, "saved");
+  await replaceWeek(ctx, entityId, locationId, first, read.shifts, "saved", kind);
   return { saved: read.shifts.length };
 }
 
@@ -213,15 +227,15 @@ export async function copyLastWeek(
   locationId: string,
   first: string,
 ): Promise<{ error: string } | { saved: number; skipped: string[] }> {
-  const count = await db.shift.count({ where: { locationId, date: { gte: day(first), lte: day(addDays(first, 6)) } } });
+  const count = await db.shift.count({ where: { locationId, kind: "SCHEDULED", date: { gte: day(first), lte: day(addDays(first, 6)) } } });
   if (count > 0) return { error: "This week already has shifts. Clear them first to copy last week." };
   const before = addDays(first, -7);
-  const rows = await db.shift.findMany({ where: { locationId, date: { gte: day(before), lte: day(addDays(before, 6)) } } });
+  const rows = await db.shift.findMany({ where: { locationId, kind: "SCHEDULED", date: { gte: day(before), lte: day(addDays(before, 6)) } } });
   if (rows.length === 0) return { error: "Last week has no shifts to copy." };
   const info = await peopleInfo([...new Set(rows.map((r) => r.employeeId))]);
   const copied = copyWeek(rows.map(planned), [...info.values()]);
   const elsewhere = await db.shift.findMany({
-    where: { employeeId: { in: [...info.keys()] }, locationId: { not: locationId }, date: { gte: day(first), lte: day(addDays(first, 6)) } },
+    where: { employeeId: { in: [...info.keys()] }, kind: "SCHEDULED", locationId: { not: locationId }, date: { gte: day(first), lte: day(addDays(first, 6)) } },
   });
   const blockers = checkSchedule([...copied.shifts, ...elsewhere.map(planned)], [...info.values()], first).filter((p) => p.blocks);
   if (blockers.length) return { error: `Can't copy: ${blockers.map((b) => b.message).join(" ")}` };
@@ -247,9 +261,9 @@ export async function publishWeek(ctx: MemberContext, locationId: string, first:
 }
 
 /** Scheduled wages per shop on one day (overtime worked out over that Monday week). */
-export async function scheduledLaborOn(entityId: string, date: string): Promise<Map<string, { minutes: number; wages: bigint }>> {
+export async function scheduledLaborOn(entityId: string, date: string, kind: ShiftKind = "SCHEDULED"): Promise<Map<string, { minutes: number; wages: bigint }>> {
   const first = addDays(date, -((new Date(`${date}T00:00:00Z`).getUTCDay() + 6) % 7));
-  const rows = await db.shift.findMany({ where: { entityId, date: { gte: day(first), lte: day(date) } } });
+  const rows = await db.shift.findMany({ where: { entityId, kind, date: { gte: day(first), lte: day(date) } } });
   const info = await peopleInfo([...new Set(rows.map((r) => r.employeeId))]);
   const costs = costShifts(rows.map(planned), [...info.values()]).filter((c) => c.date === date);
   const out = new Map<string, { minutes: number; wages: bigint }>();
@@ -261,8 +275,8 @@ export async function scheduledLaborOn(entityId: string, date: string): Promise<
 }
 
 /** Each person's shifts (all shops) in a date range, for filling a pay run's hours. */
-export async function shiftsByEmployee(entityId: string, from: string, to: string): Promise<Map<string, PlannedShift[]>> {
-  const rows = await db.shift.findMany({ where: { entityId, date: { gte: day(from), lte: day(to) } } });
+export async function shiftsByEmployee(entityId: string, from: string, to: string, kind: ShiftKind = "SCHEDULED"): Promise<Map<string, PlannedShift[]>> {
+  const rows = await db.shift.findMany({ where: { entityId, kind, date: { gte: day(from), lte: day(to) } } });
   const out = new Map<string, PlannedShift[]>();
   for (const r of rows) out.set(r.employeeId, [...(out.get(r.employeeId) ?? []), planned(r)]);
   return out;
@@ -280,4 +294,51 @@ export async function setTargetLabor(ctx: MemberContext, entityId: string, bp: n
     before: { targetLaborBp: before.targetLaborBp },
     after: { targetLaborBp: bp },
   });
+}
+
+// ─── Timecards (shifts of kind WORKED) ──────────────────────────────────────
+
+/** Starts a shop-week's timecards as a copy of its schedule (only while it has none). */
+export async function copyScheduleToTimecards(
+  ctx: MemberContext,
+  entityId: string,
+  locationId: string,
+  first: string,
+): Promise<{ error: string } | { saved: number }> {
+  const range = { gte: day(first), lte: day(addDays(first, 6)) };
+  if ((await db.shift.count({ where: { locationId, kind: "WORKED", date: range } })) > 0) {
+    return { error: "This week already has timecards. Change them in the grid." };
+  }
+  const rows = await db.shift.findMany({ where: { locationId, kind: "SCHEDULED", date: range } });
+  if (rows.length === 0) return { error: "Nothing is scheduled this week to copy." };
+  await replaceWeek(ctx, entityId, locationId, first, timecardsFromSchedule(rows.map(planned)), "copied from the schedule", "WORKED");
+  return { saved: rows.length };
+}
+
+/** An admin or owner approves a shop-week's timecards; pay runs fill hours from approved weeks. */
+export async function approveTimecards(ctx: MemberContext, locationId: string, first: string): Promise<{ error: string } | { approved: true }> {
+  const week = await db.scheduleWeek.findUnique({ where: { locationId_weekStart: { locationId, weekStart: day(first) } } });
+  if (!week?.timecardsSavedAt) return { error: "Save this week's timecards first." };
+  if (addDays(first, 6) >= new Date().toISOString().slice(0, 10)) return { error: "Approve a week once it's over." };
+  await db.$transaction(async (tx) => {
+    await tx.scheduleWeek.update({ where: { id: week.id }, data: { timecardsApprovedAt: new Date(), timecardsApprovedById: ctx.user.id } });
+    await recordAudit(tx, {
+      organizationId: ctx.organization.id,
+      actorId: ctx.user.id,
+      action: "approve",
+      objectType: "ScheduleWeek",
+      objectId: week.id,
+      after: { weekStart: first, timecards: true },
+    });
+  });
+  return { approved: true };
+}
+
+/** "locationId:monday" → whether that shop-week's timecards are approved, for weeks touching a date range. */
+export async function timecardApprovals(entityId: string, from: string, to: string): Promise<Map<string, boolean>> {
+  const rows = await db.scheduleWeek.findMany({
+    where: { location: { entityId }, weekStart: { gte: day(addDays(from, -6)), lte: day(to) } },
+    select: { locationId: true, weekStart: true, timecardsApprovedAt: true },
+  });
+  return new Map(rows.map((r) => [`${r.locationId}:${dayText(r.weekStart)}`, r.timecardsApprovedAt !== null]));
 }

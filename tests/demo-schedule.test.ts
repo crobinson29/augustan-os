@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { buildDemoShifts, demoScheduleWeeks } from "../prisma/demo-schedule";
+import { buildDemoShifts, buildDemoTimecards, demoScheduleWeeks, demoTimecardWeeks } from "../prisma/demo-schedule";
+import { compareWeek } from "@/modules/scheduling/timecards";
 import { checkSchedule, paidMinutes } from "@/modules/scheduling/schedule";
 import { buildDemoStaff } from "../prisma/demo-staff";
 
@@ -34,6 +35,26 @@ describe("demo schedule", () => {
       const hours = week.reduce((t, s) => t + paidMinutes(s), 0) / 60;
       expect(hours).toBeGreaterThan(120);
       expect(hours).toBeLessThan(260);
+    }
+  });
+  it("has timecards for the finished weeks only, a little different from the schedule, with no overlaps", () => {
+    for (const code of ["S1", "S2", "S3", "S4"]) {
+      const { people, shifts } = shopShifts(code);
+      const worked = buildDemoTimecards(shifts);
+      expect(buildDemoTimecards(shifts)).toEqual(worked);
+      expect(worked.every((w) => w.date >= demoTimecardWeeks[0] && w.date <= "2026-12-20")).toBe(true);
+      const info = people.map((p) => ({ id: p.key, name: p.firstName, history: p.changes }));
+      for (const first of demoTimecardWeeks) {
+        const days = Array.from({ length: 7 }, (_, i) => addDays(first, i));
+        const asPlanned = (list: typeof shifts) => list.filter((s) => s.date >= first && s.date <= days[6]).map((s) => ({ ...s, employeeId: s.key, locationId: code }));
+        expect(checkSchedule(asPlanned(worked), info, first).filter((p) => p.blocks)).toEqual([]);
+        const compared = compareWeek(asPlanned(shifts), asPlanned(worked), people.map((p) => ({ id: p.key, name: p.firstName })), days);
+        // Worked hours stay within 10% of the schedule, and there is something to point out.
+        const planned = compared.people.reduce((t, p) => t + p.scheduledMinutes, 0);
+        const done = compared.people.reduce((t, p) => t + p.workedMinutes, 0);
+        expect(Math.abs(done - planned) / planned).toBeLessThan(0.1);
+        expect(compared.notes.length).toBeGreaterThan(0);
+      }
     }
   });
 });
