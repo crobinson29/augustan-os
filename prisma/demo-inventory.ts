@@ -102,6 +102,12 @@ export const demoRecipes: DemoRecipe[] = [
   },
 ];
 
+/** The demo's two suppliers (fictional): food from one, paper goods from the other. */
+export const demoSuppliers = {
+  "5000": { name: "Creamline Dairy Distributors", terms: 14 },
+  "5100": { name: "Paper & Pack Supply", terms: 30 },
+} as const;
+
 export const DEMO_TARGET_FOOD_COST_BP = 2500;
 export const demoCountDates = ["2026-10-31", "2026-11-30"] as const;
 

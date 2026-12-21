@@ -31,7 +31,10 @@ async function Item({ params, searchParams }: { params: PageProps<"/inventory/it
     include: { entity: { select: { currency: true } }, costs: { orderBy: [{ effectiveDate: "desc" }, { createdAt: "desc" }], take: 50 }, recipeLines: { select: { recipe: { select: { id: true, name: true } } } } },
   });
   if (!item) notFound();
-  const accounts = await costAccounts(item.entityId);
+  const [accounts, vendors] = await Promise.all([
+    costAccounts(item.entityId),
+    db.contact.findMany({ where: { organizationId: organization.id, isVendor: true, OR: [{ archivedAt: null }, ...(item.vendorId ? [{ id: item.vendorId }] : [])] }, orderBy: { name: "asc" }, select: { id: true, name: true } }),
+  ]);
   const fmt = (c: bigint) => formatMoney(money(c, item.entity.currency));
   const canEdit = hasRole(role, "MEMBER");
   const usedIn = [...new Map(item.recipeLines.map((l) => [l.recipe.id, l.recipe])).values()];
@@ -58,8 +61,10 @@ async function Item({ params, searchParams }: { params: PageProps<"/inventory/it
                     unitCost: toDecimalString(money(item.unitCost, item.entity.currency)),
                     par: item.parMilli === null ? "" : showQuantity(item.parMilli),
                     accountId: item.accountId ?? "",
+                    vendorId: item.vendorId ?? "",
                   }}
                   accounts={accounts}
+                  vendors={vendors}
                 />
                 <label className="sm:col-span-2">
                   <span className="font-medium">Why the cost changed (optional)</span>

@@ -33,6 +33,13 @@ export async function costAccounts(entityId: string) {
   });
 }
 
+async function checkVendor(tx: Tx, organizationId: string, vendorId: string | null) {
+  if (!vendorId) return null;
+  const v = await tx.contact.findFirst({ where: { id: vendorId, organizationId, isVendor: true }, select: { id: true } });
+  if (!v) throw new PostingError("Vendor not found.");
+  return v.id;
+}
+
 async function checkAccount(tx: Tx, entityId: string, accountId: string | null) {
   if (!accountId) return null;
   const a = await tx.ledgerAccount.findFirst({
@@ -45,13 +52,14 @@ async function checkAccount(tx: Tx, entityId: string, accountId: string | null) 
 
 // ─── Items ──────────────────────────────────────────────────────────────────
 
-export async function createItem(organizationId: string, actorId: string, entityId: string, values: ItemValues, accountId: string | null) {
+export async function createItem(organizationId: string, actorId: string, entityId: string, values: ItemValues, accountId: string | null, vendorId: string | null = null) {
   return db.$transaction(async (tx) => {
     const entity = await tx.entity.findFirst({ where: { id: entityId, organizationId }, select: { id: true } });
     if (!entity) throw new PostingError("Company not found.");
     const account = await checkAccount(tx, entity.id, accountId);
     if (await tx.inventoryItem.count({ where: { entityId: entity.id, name: values.name } })) throw new PostingError(`There is already an item called ${values.name}.`);
-    const item = await tx.inventoryItem.create({ data: { entityId: entity.id, ...values, accountId: account } });
+    const vendor = await checkVendor(tx, organizationId, vendorId);
+    const item = await tx.inventoryItem.create({ data: { entityId: entity.id, ...values, accountId: account, vendorId: vendor } });
     await tx.inventoryItemCost.create({ data: { itemId: item.id, unitCost: values.unitCost, effectiveDate: new Date(dayText(new Date())), note: "First cost", createdById: actorId } });
     await recordAudit(tx, { organizationId, actorId, action: "create", objectType: "InventoryItem", objectId: item.id, after: auditJson(values) });
     return item;
@@ -59,7 +67,7 @@ export async function createItem(organizationId: string, actorId: string, entity
 }
 
 /** Saves an item; a changed cost is added to its history (dated today, with the note). */
-export async function updateItem(organizationId: string, actorId: string, itemId: string, values: ItemValues, accountId: string | null, note: string) {
+export async function updateItem(organizationId: string, actorId: string, itemId: string, values: ItemValues, accountId: string | null, note: string, vendorId: string | null = null) {
   return db.$transaction(async (tx) => {
     const item = await tx.inventoryItem.findFirst({ where: { id: itemId, entity: { organizationId } } });
     if (!item) throw new PostingError("Item not found.");
@@ -67,7 +75,8 @@ export async function updateItem(organizationId: string, actorId: string, itemId
     if (values.name !== item.name && (await tx.inventoryItem.count({ where: { entityId: item.entityId, name: values.name } }))) {
       throw new PostingError(`There is already an item called ${values.name}.`);
     }
-    await tx.inventoryItem.update({ where: { id: item.id }, data: { ...values, accountId: account } });
+    const vendor = await checkVendor(tx, organizationId, vendorId);
+    await tx.inventoryItem.update({ where: { id: item.id }, data: { ...values, accountId: account, vendorId: vendor } });
     if (values.unitCost !== item.unitCost) {
       await tx.inventoryItemCost.create({
         data: { itemId: item.id, unitCost: values.unitCost, effectiveDate: new Date(dayText(new Date())), note: note.trim().slice(0, 200) || null, createdById: actorId },

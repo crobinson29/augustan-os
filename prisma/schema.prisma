@@ -217,6 +217,7 @@ model Entity {
   inventoryItems     InventoryItem[]
   inventoryCounts    InventoryCount[]
   recipes            Recipe[]
+  purchaseOrders     PurchaseOrder[]
   monthCloses        MonthClose[]
   closeTaskTemplates CloseTaskTemplate[]
   invoices           Invoice[]
@@ -252,6 +253,7 @@ model Location {
 
   salesDayStats   SalesDayStat[]
   inventoryCounts InventoryCount[]
+  purchaseOrders  PurchaseOrder[]
 
   @@unique([entityId, name])
   @@map("locations")
@@ -521,6 +523,8 @@ model Contact {
   organization   Organization    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   invoices       Invoice[]
   recurringBills RecurringBill[]
+  suppliedItems  InventoryItem[]
+  purchaseOrders PurchaseOrder[]
   user           User?           @relation(fields: [userId], references: [id])
   userId         String?         @db.Uuid
 
@@ -578,13 +582,14 @@ model Invoice {
   createdAt     DateTime      @default(now()) @map("created_at")
   updatedAt     DateTime      @updatedAt @map("updated_at")
 
-  entity    Entity           @relation(fields: [entityId], references: [id], onDelete: Cascade)
-  contact   Contact          @relation(fields: [contactId], references: [id], onDelete: Restrict)
-  location  Location?        @relation(fields: [locationId], references: [id], onDelete: Restrict)
-  entry     JournalEntry?    @relation("InvoiceEntry", fields: [entryId], references: [id], onDelete: Restrict)
-  voidEntry JournalEntry?    @relation("InvoiceVoidEntry", fields: [voidEntryId], references: [id], onDelete: Restrict)
-  lines     InvoiceLine[]
-  payments  InvoicePayment[]
+  entity        Entity           @relation(fields: [entityId], references: [id], onDelete: Cascade)
+  contact       Contact          @relation(fields: [contactId], references: [id], onDelete: Restrict)
+  location      Location?        @relation(fields: [locationId], references: [id], onDelete: Restrict)
+  entry         JournalEntry?    @relation("InvoiceEntry", fields: [entryId], references: [id], onDelete: Restrict)
+  voidEntry     JournalEntry?    @relation("InvoiceVoidEntry", fields: [voidEntryId], references: [id], onDelete: Restrict)
+  lines         InvoiceLine[]
+  payments      InvoicePayment[]
+  purchaseOrder PurchaseOrder?
 
   @@unique([entityId, kind, number])
   @@index([entityId, kind, status])
@@ -1166,12 +1171,16 @@ model InventoryItem {
   accountId  String?   @map("account_id") @db.Uuid
   /// Par level in count units, in thousandths.
   parMilli   Int?      @map("par_milli")
+  /// The vendor it's usually ordered from.
+  vendorId   String?   @map("vendor_id") @db.Uuid
   archivedAt DateTime? @map("archived_at")
   createdAt  DateTime  @default(now()) @map("created_at")
   updatedAt  DateTime  @updatedAt @map("updated_at")
 
   entity      Entity               @relation(fields: [entityId], references: [id], onDelete: Cascade)
   costs       InventoryItemCost[]
+  vendor      Contact?             @relation(fields: [vendorId], references: [id], onDelete: SetNull)
+  orderLines  PurchaseOrderLine[]
   countLines  InventoryCountLine[]
   recipeLines RecipeLine[]
 
@@ -1277,4 +1286,68 @@ model RecipeLine {
 
   @@index([recipeId])
   @@map("recipe_lines")
+}
+
+// ─── Purchasing (Module 5) ──────────────────────────────────────────────────
+
+enum PurchaseOrderStatus {
+  DRAFT
+  SENT
+  RECEIVED
+  CANCELLED
+}
+
+/// An order to a vendor. Receiving it makes the vendor's bill.
+model PurchaseOrder {
+  id           String              @id @default(uuid(7)) @db.Uuid
+  entityId     String              @map("entity_id") @db.Uuid
+  /// Running number inside the company: PO-0001.
+  number       Int
+  contactId    String              @map("contact_id") @db.Uuid
+  locationId   String?             @map("location_id") @db.Uuid
+  orderDate    DateTime            @map("order_date") @db.Date
+  expectedDate DateTime?           @map("expected_date") @db.Date
+  status       PurchaseOrderStatus @default(DRAFT)
+  memo         String?
+  sentAt       DateTime?           @map("sent_at")
+  receivedAt   DateTime?           @map("received_at")
+  receivedById String?             @map("received_by_id") @db.Uuid
+  /// The bill made when it was received.
+  billId       String?             @unique @map("bill_id") @db.Uuid
+  createdById  String?             @map("created_by_id") @db.Uuid
+  createdAt    DateTime            @default(now()) @map("created_at")
+  updatedAt    DateTime            @updatedAt @map("updated_at")
+
+  entity   Entity              @relation(fields: [entityId], references: [id], onDelete: Cascade)
+  contact  Contact             @relation(fields: [contactId], references: [id], onDelete: Restrict)
+  location Location?           @relation(fields: [locationId], references: [id], onDelete: Restrict)
+  bill     Invoice?            @relation(fields: [billId], references: [id], onDelete: SetNull)
+  lines    PurchaseOrderLine[]
+
+  @@unique([entityId, number])
+  @@index([entityId, status])
+  @@map("purchase_orders")
+}
+
+model PurchaseOrderLine {
+  id            String  @id @default(uuid(7)) @db.Uuid
+  orderId       String  @map("order_id") @db.Uuid
+  position      Int
+  itemId        String? @map("item_id") @db.Uuid
+  description   String
+  /// Count units ordered, in thousandths.
+  quantityMilli BigInt  @map("quantity_milli")
+  /// Cents per count unit, as ordered.
+  unitCost      BigInt  @map("unit_cost")
+  /// The bill account (cost of sales or expense).
+  accountId     String  @map("account_id") @db.Uuid
+  /// What arrived, filled in on receiving.
+  receivedMilli BigInt? @map("received_milli")
+  receivedCost  BigInt? @map("received_cost")
+
+  order PurchaseOrder  @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  item  InventoryItem? @relation(fields: [itemId], references: [id], onDelete: Restrict)
+
+  @@index([orderId])
+  @@map("purchase_order_lines")
 }

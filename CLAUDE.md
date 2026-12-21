@@ -116,7 +116,7 @@ Shared test code lives in `tests/support/`.)
 
 ## Status: what's built and what's missing
 
-_Checked 2026-12-21: 646 tests passing._
+_Checked 2026-12-21: 652 tests passing._
 
 ### 1. Dashboard: mostly built
 
@@ -592,6 +592,24 @@ Bills (`/bills`) gained, with pure rules in [bills.ts](src/modules/operations/bi
   books are unchanged; target 25%. Deleting a company must delete its counts, recipe lines, recipes and items first (the demo reset does).
 - Not done: theoretical vs actual usage per item (needs item-level sales from the POS), item costs from bill lines, waste logs,
   transfers between shops.
+
+## Module 5: purchasing (2026-12-21)
+
+**Purchasing** (`/purchasing`, sidebar under Business). Pure rules in [purchasing.ts](src/modules/purchasing/purchasing.ts)
+(tests in `tests/purchasing.test.ts`), database side in purchasing-data.ts, PDF in po-pdf.ts.
+- **Purchase orders** (`purchase_orders`, `purchase_order_lines`; numbered per company PO-0001…, taken under an advisory lock):
+  vendor, deliver-to shop, order and expected dates, note; lines are an inventory item (prefills description, cost and its cost
+  account, else the vendor's default) or typed text, with quantity, cost each and account. Draft → Sent ("Mark as sent") →
+  Received, or Cancelled. PDF to send at `/purchasing/[id]/pdf` (download; no email service).
+- **Orders from par**: a shop's latest finished count, each item's par and **usual vendor** (`InventoryItem.vendorId`, on the item
+  form) → one draft per vendor, rounded up to whole units (`suggestedOrders`, `orderQuantity`).
+- **Receiving**: what arrived and the cost on the vendor's invoice per line, their invoice number and the bill date. One
+  transaction makes the bill (`saveDraft`, memo "Received on PO-…", recorded straight away when ticked and bill approval is off;
+  `receivingPlan`), saves what arrived on the lines (shown against what was ordered), links `PurchaseOrder.billId`, and, when
+  ticked, adds changed costs to the items' cost history ("Received on PO-…").
+- Demo: two fictional suppliers (`demoSuppliers`) as the items' usual vendors, and PO-0001 sent to Downtown.
+- Deleting a company must delete its purchase orders first (the demo reset does).
+- Not done: partial receipts (one receipt per order), emailing orders (needs an email service), vendor catalogs / price lists.
 
 ## No brand or company names on screen (2026-12-21, user rule)
 
