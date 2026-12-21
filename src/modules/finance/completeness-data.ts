@@ -15,11 +15,16 @@ const monthEnd = (s: string) => text(new Date(Date.UTC(Number(s.slice(0, 4)), Nu
 export async function loadCompleteness(scope: ReportScope, from: string, to: string, today: Date = new Date()): Promise<Completeness> {
   const ids = scope.entityIds;
   const several = ids.length > 1;
-  const [locations, firstSales, saleDays, summaries, payroll, expenses, bank, totals] = await Promise.all([
+  const [locations, closedDays, firstSales, saleDays, summaries, payroll, expenses, bank, totals] = await Promise.all([
     db.location.findMany({
       where: { entityId: { in: ids }, archivedAt: null },
       orderBy: [{ code: "asc" }, { name: "asc" }],
-      select: { id: true, name: true, entity: { select: { name: true } } },
+      select: { id: true, name: true, closedWeekdays: true, entity: { select: { name: true } } },
+    }),
+    // Days a shop was closed (Settings → Closed days): no sales expected.
+    db.shopClosedDay.findMany({
+      where: { location: { entityId: { in: ids } }, date: { gte: day(from), lte: day(to) } },
+      select: { locationId: true, date: true },
     }),
     // Each shop's first sale ever: days before a shop opened aren't missing.
     db.$queryRaw<{ location_id: string; first: Date }[]>`
@@ -80,7 +85,13 @@ export async function loadCompleteness(scope: ReportScope, from: string, to: str
     from,
     to,
     today: text(today),
-    shops: locations.map((l) => ({ id: l.id, name: name(l), firstSale: first.get(l.id) ?? null })),
+    shops: locations.map((l) => ({
+      id: l.id,
+      name: name(l),
+      firstSale: first.get(l.id) ?? null,
+      closedWeekdays: l.closedWeekdays,
+      closedDays: new Set(closedDays.filter((c) => c.locationId === l.id).map((c) => text(c.date))),
+    })),
     salesDays,
     payroll: new Set(payroll.map((r) => `${r.location_id}|${r.month}`)),
     expenses: new Set(expenses.map((r) => `${r.location_id}|${r.month}`)),

@@ -1,5 +1,6 @@
 import { Suspense } from "react";
 import { CompletenessBadge } from "@/components/completeness-badge";
+import { hasRole } from "@/lib/roles";
 import { loadCompleteness } from "@/modules/finance/completeness-data";
 import { PageHeader } from "@/components/page-header";
 import { requireMember } from "@/lib/session";
@@ -30,7 +31,7 @@ export default function ProfitAndLossPage({ searchParams }: PageProps<"/reports"
 type Column = { id: string | null; label: string; entity?: string };
 
 async function ProfitAndLossView({ searchParams }: { searchParams: PageProps<"/reports">["searchParams"] }) {
-  const { organization } = await requireMember();
+  const { organization, role } = await requireMember();
   const params = await searchParams;
   const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?? "";
   const scope = await loadScope(organization.id, one(params.entity));
@@ -139,7 +140,7 @@ async function ProfitAndLossView({ searchParams }: { searchParams: PageProps<"/r
     <div className="mt-6 flex flex-col gap-4">
       <ReportTabs active="pl" query={query} />
       <ReportFilters action="/reports" scope={scope} mode="range" from={from} to={to} quick={quick} />
-      <CompletenessBadge result={completeness} />
+      <CompletenessBadge result={completeness} notice={{ done: one(params.done), error: one(params.error) }} canMarkClosed={hasRole(role, "ADMIN")} returnTo={`/reports?${query}`} />
       <ReportDownloads report="pl" query={query} />
       <section className="overflow-x-auto rounded-lg border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-950">
         <div className="px-4 pt-4">

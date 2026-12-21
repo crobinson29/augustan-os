@@ -148,7 +148,7 @@ async function BudgetView({ searchParams }: { searchParams: PageProps<"/reports/
         quick={quick}
         shop={single ? { value: shopValue, options: shops } : undefined}
       />
-      <CompletenessBadge result={completeness} />
+      <CompletenessBadge result={completeness} notice={{ done: one(params.done), error: one(params.error) }} canMarkClosed={hasRole(role, "ADMIN")} returnTo={`/reports/budget?${query}`} />
       <ReportDownloads report="budget" query={`${query}${shopValue ? `&shop=${shopValue}` : ""}`} />
 
       {!report.hasBudget ? (

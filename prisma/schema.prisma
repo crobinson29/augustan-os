@@ -238,16 +238,18 @@ model Entity {
 /// A place the business operates, e.g. one shop. Transactions can be tagged with a
 /// location so each shop gets its own profit & loss.
 model Location {
-  id         String    @id @default(uuid(7)) @db.Uuid
-  entityId   String    @map("entity_id") @db.Uuid
-  name       String
+  id             String    @id @default(uuid(7)) @db.Uuid
+  entityId       String    @map("entity_id") @db.Uuid
+  name           String
   /// Optional short code, e.g. "S1".
-  code       String?
+  code           String?
   /// The shop's restaurant GUID in Toast, for fetching its sales through Toast's API.
-  toastGuid  String?   @unique @map("toast_guid")
-  archivedAt DateTime? @map("archived_at")
-  createdAt  DateTime  @default(now()) @map("created_at")
-  updatedAt  DateTime  @updatedAt @map("updated_at")
+  toastGuid      String?   @unique @map("toast_guid")
+  /// Weekdays the shop is always closed (0 = Sunday … 6 = Saturday): no sales expected.
+  closedWeekdays Int[]     @default([]) @map("closed_weekdays")
+  archivedAt     DateTime? @map("archived_at")
+  createdAt      DateTime  @default(now()) @map("created_at")
+  updatedAt      DateTime  @updatedAt @map("updated_at")
 
   entity      Entity        @relation(fields: [entityId], references: [id], onDelete: Cascade)
   lines       JournalLine[]
@@ -261,6 +263,7 @@ model Location {
   purchaseOrders  PurchaseOrder[]
   shifts          Shift[]
   scheduleWeeks   ScheduleWeek[]
+  closedDays      ShopClosedDay[]
 
   @@unique([entityId, name])
   @@map("locations")
@@ -1460,4 +1463,21 @@ model DocumentFile {
   document   Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
 
   @@map("document_files")
+}
+
+/// A day a shop was (or will be) closed, e.g. a holiday: no POS sales are expected, so the
+/// data completeness check does not count it as missing. Entered on Settings → Closed days
+/// or from the "Incomplete" badge; admins and owners only, audited.
+model ShopClosedDay {
+  id          String   @id @default(uuid(7)) @db.Uuid
+  locationId  String   @map("location_id") @db.Uuid
+  date        DateTime @db.Date
+  note        String?
+  createdById String?  @map("created_by_id") @db.Uuid
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  location Location @relation(fields: [locationId], references: [id], onDelete: Cascade)
+
+  @@unique([locationId, date])
+  @@map("shop_closed_days")
 }

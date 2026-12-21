@@ -4,7 +4,7 @@
  * for gaps; it never changes a figure.
  *
  * Per shop: POS sales for every day (from the day the shop's first sale was recorded, up
- * to yesterday), and any payroll and any bills or expenses in each finished month. Per
+ * to yesterday, leaving out the days the shop was closed), and any payroll and any bills or expenses in each finished month. Per
  * company: any bank import in each finished month. And a sanity check: a net margin above
  * 60% usually means costs haven't been entered.
  *
@@ -22,6 +22,10 @@ export type CompletenessShop = {
   name: string;
   /** The shop's first recorded sale ever (YYYY-MM-DD); null if it has none. */
   firstSale: string | null;
+  /** Weekdays the shop is always closed (0 = Sunday … 6 = Saturday). */
+  closedWeekdays?: readonly number[];
+  /** Other days it was closed (holidays and the like), YYYY-MM-DD. */
+  closedDays?: ReadonlySet<string>;
 };
 
 export type CompletenessInput = {
@@ -43,7 +47,12 @@ export type CompletenessInput = {
   margins: readonly { name: string | null; netSales: bigint; netProfit: bigint }[];
 };
 
-export type CompletenessIssue = { kind: "sales" | "payroll" | "expenses" | "bank" | "margin"; text: string };
+export type CompletenessIssue = {
+  kind: "sales" | "payroll" | "expenses" | "bank" | "margin";
+  text: string;
+  /** Sales gaps: the shop and the day ranges listed, so they can be marked as closed. */
+  gaps?: { shopId: string; ranges: { from: string; to: string }[] };
+};
 export type Completeness = {
   /** Gaps in the data: these make the badge say "Incomplete". */
   missing: CompletenessIssue[];
@@ -82,11 +91,12 @@ export function monthsLabel(months: readonly string[], withYear: boolean): strin
   return runs.map((r) => (r.length === 1 ? label(r[0]) : r.length === 2 ? `${label(r[0])}, ${label(r[1])}` : `${label(r[0])} to ${label(r.at(-1)!)}`)).join(", ");
 }
 
-/** The runs of days from `from` to `to` that are not in `have`. */
-export function missingRanges(have: ReadonlySet<string>, from: string, to: string): { from: string; to: string }[] {
+/** The runs of days from `from` to `to` that are not in `have` (a set, or a test for each day). */
+export function missingRanges(have: ReadonlySet<string> | ((day: string) => boolean), from: string, to: string): { from: string; to: string }[] {
+  const has = typeof have === "function" ? have : (d: string) => have.has(d);
   const out: { from: string; to: string }[] = [];
   for (let d = from; d <= to; d = addDays(d, 1)) {
-    if (have.has(d)) continue;
+    if (has(d)) continue;
     const run = out.at(-1);
     if (run && addDays(run.to, 1) === d) run.to = d;
     else out.push({ from: d, to: d });
@@ -117,11 +127,17 @@ export function checkCompleteness(input: CompletenessInput): Completeness {
       continue;
     }
     if (start > end) continue;
-    const gaps = missingRanges(input.salesDays.get(shop.id) ?? new Set(), start, end);
+    const sold = input.salesDays.get(shop.id) ?? new Set<string>();
+    const closed = (d: string) => (shop.closedDays?.has(d) ?? false) || (shop.closedWeekdays?.includes(new Date(`${d}T00:00:00Z`).getUTCDay()) ?? false);
+    const gaps = missingRanges((d) => sold.has(d) || closed(d), start, end);
     if (gaps.length === 0) continue;
     const shown = gaps.slice(0, MAX_RANGES).map((g) => rangeLabel(g.from, g.to, withYear));
     const rest = gaps.slice(MAX_RANGES).reduce((t, g) => t + (Date.parse(g.to) - Date.parse(g.from)) / DAY + 1, 0);
-    missing.push({ kind: "sales", text: `POS sales missing ${shown.join(", ")}${rest ? ` and ${rest} more day${rest === 1 ? "" : "s"}` : ""} for ${shop.name}` });
+    missing.push({
+      kind: "sales",
+      text: `POS sales missing ${shown.join(", ")}${rest ? ` and ${rest} more day${rest === 1 ? "" : "s"}` : ""} for ${shop.name}`,
+      gaps: { shopId: shop.id, ranges: gaps.slice(0, MAX_RANGES) },
+    });
   }
 
   // Payroll and bills/expenses: per finished month, per shop that was selling by then.
@@ -173,4 +189,71 @@ export function hasIssues(c: Completeness): boolean {
 export function completenessLines(c: Completeness): string[] {
   if (!hasIssues(c)) return [];
   return [...(c.missing.length ? ["Incomplete: some data is missing for this period"] : []), ...c.missing.map((i) => i.text), ...c.checks.map((i) => i.text)];
+}
+
+// ─── Closed days ─────────────────────────────────────────────────────────────
+
+/** At most this many days are marked closed at once (one form, one click). */
+export const MAX_CLOSED_DAYS = 62;
+export const weekdayNames = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+
+const isDay = (d: string) => /^\d{4}-\d{2}-\d{2}$/.test(d) && !Number.isNaN(Date.parse(`${d}T00:00:00Z`)) && new Date(`${d}T00:00:00Z`).toISOString().slice(0, 10) === d;
+
+/** Every day from `from` to `to` (inclusive). */
+export function daysIn(from: string, to: string): string[] {
+  const out: string[] = [];
+  for (let d = from; d <= to; d = addDays(d, 1)) out.push(d);
+  return out;
+}
+
+export type ClosedDayRow = { id: string; date: string; note: string | null };
+export type ClosedDayGroup = { from: string; to: string; note: string | null; ids: string[] };
+
+/** Runs of back-to-back closed days with the same note, for listing ("Dec 24 to 26 · Christmas"). */
+export function groupClosedDays(rows: readonly ClosedDayRow[]): ClosedDayGroup[] {
+  const groups: ClosedDayGroup[] = [];
+  for (const row of [...rows].sort((a, b) => a.date.localeCompare(b.date))) {
+    const last = groups.at(-1);
+    if (last && last.note === row.note && addDays(last.to, 1) === row.date) {
+      last.to = row.date;
+      last.ids.push(row.id);
+    } else groups.push({ from: row.date, to: row.date, note: row.note, ids: [row.id] });
+  }
+  return groups;
+}
+
+/**
+ * Days to mark closed: one or more "from:to" ranges (or a single "from" and "to" date), at
+ * most MAX_CLOSED_DAYS days in all, none more than a year ahead.
+ */
+export function readClosedRanges(ranges: readonly { from: string; to: string }[], today: string): { days: string[] } | { error: string } {
+  if (ranges.length === 0) return { error: "Choose the days the shop was closed." };
+  const days = new Set<string>();
+  for (const r of ranges) {
+    const from = r.from.trim();
+    const to = r.to.trim() || from;
+    if (!isDay(from) || !isDay(to)) return { error: "Enter dates as YYYY-MM-DD." };
+    if (to < from) return { error: "The last day is before the first." };
+    if (to > addDays(today, 366)) return { error: "Closed days can be entered up to a year ahead." };
+    for (const d of daysIn(from, to)) days.add(d);
+    if (days.size > MAX_CLOSED_DAYS) return { error: `Mark at most ${MAX_CLOSED_DAYS} days at a time.` };
+  }
+  return { days: [...days].sort() };
+}
+
+/** The badge's hidden "from:to,from:to" list back into ranges. */
+export function parseRangeList(text: string): { from: string; to: string }[] {
+  return text
+    .split(",")
+    .map((p) => p.trim())
+    .filter(Boolean)
+    .map((p) => {
+      const [from, to] = p.split(":");
+      return { from: from ?? "", to: to ?? from ?? "" };
+    });
+}
+
+/** Weekday checkboxes ("0".."6") into a sorted list; anything else is ignored. */
+export function readWeekdays(values: readonly string[]): number[] {
+  return [...new Set(values.filter((v) => /^[0-6]$/.test(v)).map(Number))].sort((a, b) => a - b);
 }

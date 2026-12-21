@@ -1,11 +1,12 @@
 // The tabs of Settings: the organization itself, the POS connection (automatic daily sales)
-// and approvals for typed-in entries.
+// approvals for typed-in entries, and the days each shop is closed.
 import Link from "next/link";
 
 const tabs = [
   { key: "organization", label: "Organization", href: "/settings" },
   { key: "pos", label: "POS Connection", href: "/settings/pos" },
   { key: "approvals", label: "Approvals", href: "/settings/approvals" },
+  { key: "closed", label: "Closed days", href: "/settings/closed-days" },
 ] as const;
 
 export function SettingsTabs({ active }: { active: (typeof tabs)[number]["key"] }) {

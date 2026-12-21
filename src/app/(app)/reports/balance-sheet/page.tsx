@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Suspense } from "react";
 import { CompletenessBadge } from "@/components/completeness-badge";
+import { hasRole } from "@/lib/roles";
 import { loadCompleteness } from "@/modules/finance/completeness-data";
 import { db } from "@/lib/db";
 import { PageHeader } from "@/components/page-header";
@@ -22,7 +23,7 @@ export default function BalanceSheetPage({ searchParams }: PageProps<"/reports/b
 }
 
 async function BalanceSheetView({ searchParams }: { searchParams: PageProps<"/reports/balance-sheet">["searchParams"] }) {
-  const { organization } = await requireMember();
+  const { organization, role } = await requireMember();
   const params = await searchParams;
   const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?? "";
   const scope = await loadScope(organization.id, one(params.entity));
@@ -96,7 +97,7 @@ async function BalanceSheetView({ searchParams }: { searchParams: PageProps<"/re
     <div className="mt-6 flex flex-col gap-4">
       <ReportTabs active="bs" query={query} />
       <ReportFilters action="/reports/balance-sheet" scope={scope} mode="date" to={to} quick={quick} />
-      <CompletenessBadge result={completeness} />
+      <CompletenessBadge result={completeness} notice={{ done: one(params.done), error: one(params.error) }} canMarkClosed={hasRole(role, "ADMIN")} returnTo={`/reports/balance-sheet?${viewQuery}`} />
       <ReportDownloads report="bs" query={viewQuery} />
       {toggle}
       {byShop ? (

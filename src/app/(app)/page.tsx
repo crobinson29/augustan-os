@@ -30,6 +30,7 @@ import {
 } from "@/modules/finance/budgets";
 import { toDateInput } from "@/modules/finance/journal";
 import { CompletenessBadge } from "@/components/completeness-badge";
+import { hasRole } from "@/lib/roles";
 import { loadCompleteness } from "@/modules/finance/completeness-data";
 import { accountTotals, booksStartDate, cashOnDate, loadScope, monthlyAccountTotals, readPeriod } from "@/modules/finance/report-data";
 import { profitAndLoss, quickPeriods } from "@/modules/finance/reports";
@@ -54,7 +55,7 @@ const longMonth = (day: string) =>
   new Date(`${day}T00:00:00Z`).toLocaleDateString("en-US", { month: "long", year: "numeric", timeZone: "UTC" });
 
 async function DashboardView({ searchParams }: { searchParams: PageProps<"/">["searchParams"] }) {
-  const { organization } = await requireMember();
+  const { organization, role } = await requireMember();
   const params = await searchParams;
   const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?? "";
   const scope = await loadScope(organization.id, one(params.entity) || "all");
@@ -404,7 +405,7 @@ async function DashboardView({ searchParams }: { searchParams: PageProps<"/">["s
           {scope.label} · {periodLabel}
         </p>
       </div>
-      <CompletenessBadge result={completeness} />
+      <CompletenessBadge result={completeness} notice={{ done: one(params.done), error: one(params.error) }} canMarkClosed={hasRole(role, "ADMIN")} returnTo={`/?${new URLSearchParams({ entity: scope.key, from, to })}`} />
 
       <section aria-label="Key numbers" className="grid items-start gap-3 sm:grid-cols-2 xl:grid-cols-4">
         {moneyTiles.map((t) => (

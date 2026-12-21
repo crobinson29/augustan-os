@@ -111,12 +111,13 @@ After editing `prisma/schema.prisma`: `npm run db:migrate -- --name what_changed
 `npm run dev`. Before saying a change is done, run `npm test`, `npm run lint` and `npm run build`.
 (Vitest's disk cache is off in `vitest.config.mts` (`fsModuleCache: false`): a stale copy
 made every test file fail with "reading 'config'". Keep it off. The same error still shows up
-now and then on the first run after files change; running `npm test` again clears it.
+now and then on the first run after files change; running `npm test` again clears it. If it keeps failing on every file, delete the folder
+`node_modules/.vite/vitest` (Vitest's results cache; it is rebuilt) and run again: that fixed it on 2026-12-21.
 Shared test code lives in `tests/support/`.)
 
 ## Status: what's built and what's missing
 
-_Checked 2026-12-21: 739 tests passing._
+_Checked 2026-12-21: 744 tests passing._
 
 ### 1. Dashboard: mostly built
 
@@ -713,6 +714,12 @@ data in completeness-data.ts. It never changes a figure.
   payroll line (6000–6099) and any other cost line at each shop ("No payroll for Nov", "… at Riverside" when only some).
 - Per company, per finished month: any entry with source `BANK_IMPORT` ("No bank imports for Nov"; the demo has none).
 - Net margin above 60% (`HIGH_MARGIN_BPS`), for the total and each shop/company: "Check: costs may be missing (net margin …)".
+- **Closed days** (Settings → **Closed days**, `/settings/closed-days`): days a shop is closed don't count as missing POS
+  sales. Each shop has weekdays it is always closed (`Location.closedWeekdays`, 0 = Sunday) and other closed days (table
+  `shop_closed_days`, one row per shop per day with a note; migration `shop_closed_days`), listed in runs (`groupClosedDays`) with
+  Remove. Admins and owners edit; up to 62 days at a time and a year ahead (`readClosedRanges`). Each "POS sales missing" line on
+  the badge has a **Shop was closed these days** button (admins) that marks its gaps closed and comes back to the same page.
+  Data in closed-days-data.ts, audited (ShopClosedDay, Location). Closed days never change a figure.
 - **Report downloads**: "Download CSV" / "Download PDF" under each report tab's filters → `/reports/export?report=pl|bs|cf|budget&format=…`
   (members, audited "export"). Tables built in report-export-data.ts from the same report functions as the pages; CSV and
   PDF written by report-export.ts, the badge lines at the top (`completenessLines`). The by-shop views of the balance sheet

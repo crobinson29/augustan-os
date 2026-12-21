@@ -1,5 +1,6 @@
 import { Suspense } from "react";
 import { CompletenessBadge } from "@/components/completeness-badge";
+import { hasRole } from "@/lib/roles";
 import { loadCompleteness } from "@/modules/finance/completeness-data";
 import { PageHeader } from "@/components/page-header";
 import { db } from "@/lib/db";
@@ -21,7 +22,7 @@ export default function CashFlowPage({ searchParams }: PageProps<"/reports/cash-
 }
 
 async function CashFlowView({ searchParams }: { searchParams: PageProps<"/reports/cash-flow">["searchParams"] }) {
-  const { organization } = await requireMember();
+  const { organization, role } = await requireMember();
   const params = await searchParams;
   const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?? "";
   const scope = await loadScope(organization.id, one(params.entity));
@@ -69,7 +70,7 @@ async function CashFlowView({ searchParams }: { searchParams: PageProps<"/report
     <div className="mt-6 flex flex-col gap-4">
       <ReportTabs active="cf" query={query} />
       <ReportFilters action="/reports/cash-flow" scope={scope} mode="range" from={from} to={to} quick={quick} />
-      <CompletenessBadge result={completeness} />
+      <CompletenessBadge result={completeness} notice={{ done: one(params.done), error: one(params.error) }} canMarkClosed={hasRole(role, "ADMIN")} returnTo={`/reports/cash-flow?${query}`} />
       <ReportDownloads report="cf" query={query} />
       {scope.locations?.length ? <ShopViewToggle action="/reports/cash-flow" query={query} byShop={byShop} /> : null}
       {byShop && anyCash ? (
