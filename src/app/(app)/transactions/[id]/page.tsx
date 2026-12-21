@@ -13,7 +13,7 @@ import { formatInvoiceNumber, kindWords } from "@/modules/operations/invoices";
 import { reverseEntryAction } from "../actions";
 
 /** Entries changed from their own page (opening balances, year-end close, invoices), not reversed here. */
-const lockedKinds: string[] = ["REVERSAL", "OPENING_BALANCE", "YEAR_END_CLOSE", "INVOICE", "BILL", "PAYMENT", "PAYROLL"];
+const lockedKinds: string[] = ["REVERSAL", "OPENING_BALANCE", "YEAR_END_CLOSE", "INVOICE", "BILL", "PAYMENT", "PAYROLL", "INVENTORY"];
 
 const kindLabels = {
   MONEY_IN: "Money in",
@@ -27,6 +27,7 @@ const kindLabels = {
   BILL: "Bill",
   PAYMENT: "Payment",
   PAYROLL: "Payroll",
+  INVENTORY: "Inventory count",
 } as const;
 
 const sourceLabels = {

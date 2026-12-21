@@ -20,6 +20,7 @@ import { defaultPayrollSettings } from "../src/modules/payroll/employees";
 import { createPayRun, recalculatePayRun, runSettings } from "../src/modules/payroll/pay-run-data";
 import { approvePayRunInBooks } from "../src/modules/payroll/payroll-posting";
 import { periodEndFor } from "../src/modules/payroll/pay-runs";
+import { DEMO_TARGET_FOOD_COST_BP, demoCountDates, demoCountLines, demoCountValue, demoItems, demoRecipes } from "./demo-inventory";
 
 const db = new PrismaClient({
   adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL! }),
@@ -79,6 +80,7 @@ async function main() {
   await ensureDemoPayroll();
   await ensureDemoPayRuns();
   await ensureDemoOrderCounts();
+  await ensureDemoInventory();
 }
 
 /** True if the demo company has activity but none from its first year (December 2024 – November 2025). */
@@ -115,6 +117,11 @@ async function deleteDemoOrganization() {
     // Pay runs point at employees, and employees at shops, which the database won't delete while they do.
     db.payRun.deleteMany({ where: { entity: { organizationId: org.id } } }),
     db.employee.deleteMany({ where: { entity: { organizationId: org.id } } }),
+    // Counts point at shops, recipe lines at items: both go before the company.
+    db.inventoryCount.deleteMany({ where: { entity: { organizationId: org.id } } }),
+    db.recipeLine.deleteMany({ where: { recipe: { entity: { organizationId: org.id } } } }),
+    db.recipe.deleteMany({ where: { entity: { organizationId: org.id } } }),
+    db.inventoryItem.deleteMany({ where: { entity: { organizationId: org.id } } }),
     db.journalEntry.deleteMany({ where: { entity: { organizationId: org.id } } }),
     db.organization.delete({ where: { id: org.id } }),
   ]);
@@ -540,4 +547,77 @@ async function ensureDemoOrderCounts() {
       HAVING SUM(jl.credit - jl.debit) > 0
     ) x JOIN locations l ON l.id = x.location_id`;
   console.log(`Added ${added} demo order counts (shop-days).`);
+}
+
+/**
+ * Demo items, recipes and month-end counts (October and November 2026). The counts are
+ * finished without an entry, so the demo's books stay exactly as they were.
+ */
+async function ensureDemoInventory() {
+  const entity = await db.entity.findFirst({
+    where: { organization: { slug: DEMO_SLUG } },
+    include: { accounts: { select: { id: true, code: true } }, locations: { orderBy: { code: "asc" }, select: { id: true } } },
+  });
+  if (!entity) return;
+  if ((await db.inventoryItem.count({ where: { entityId: entity.id } })) > 0) return;
+  const accountId = (code: string) => entity.accounts.find((a) => a.code === code)?.id ?? null;
+  await db.$transaction(
+    async (tx) => {
+      const ids = new Map<string, string>();
+      for (const d of demoItems) {
+        const item = await tx.inventoryItem.create({
+          data: {
+            entityId: entity.id,
+            name: d.name,
+            category: d.category,
+            baseUnit: d.baseUnit,
+            countUnit: d.countUnit,
+            sizeMilli: d.sizeMilli,
+            unitCost: d.newCost ?? d.firstCost,
+            accountId: accountId(d.account),
+            parMilli: d.parMilli,
+          },
+        });
+        ids.set(d.key, item.id);
+        await tx.inventoryItemCost.create({ data: { itemId: item.id, unitCost: d.firstCost, effectiveDate: new Date("2026-06-01T00:00:00Z"), note: "Distributor price list" } });
+        if (d.newCost) await tx.inventoryItemCost.create({ data: { itemId: item.id, unitCost: d.newCost, effectiveDate: new Date("2026-10-01T00:00:00Z"), note: "Price increase" } });
+      }
+      const recipeIds = new Map<string, string>();
+      for (const r of demoRecipes) {
+        const recipe = await tx.recipe.create({
+          data: { entityId: entity.id, name: r.name, category: r.category, menuPrice: r.menuPrice, portionsMilli: r.portionsMilli, portionUnit: r.portionUnit },
+        });
+        recipeIds.set(r.key, recipe.id);
+        await tx.recipeLine.createMany({
+          data: r.lines.map((l, position) => ({
+            recipeId: recipe.id,
+            position,
+            itemId: l.item ? ids.get(l.item)! : null,
+            subRecipeId: l.recipe ? recipeIds.get(l.recipe)! : null,
+            quantityMilli: l.quantityMilli,
+          })),
+        });
+      }
+      for (const [shopIndex, location] of entity.locations.entries()) {
+        for (const date of demoCountDates) {
+          const lines = demoCountLines(shopIndex, date);
+          const value = demoCountValue(shopIndex, date);
+          await tx.inventoryCount.create({
+            data: {
+              entityId: entity.id,
+              locationId: location.id,
+              date: new Date(`${date}T00:00:00Z`),
+              status: "FINISHED",
+              value,
+              finishedAt: new Date(`${date}T23:00:00Z`),
+              lines: { create: lines.map((l) => ({ itemId: ids.get(l.key)!, quantityMilli: l.quantityMilli, unitCost: l.unitCost })) },
+            },
+          });
+        }
+      }
+      await tx.entity.update({ where: { id: entity.id }, data: { targetFoodCostBp: DEMO_TARGET_FOOD_COST_BP } });
+    },
+    { timeout: 60_000 },
+  );
+  console.log(`Added ${demoItems.length} demo inventory items, ${demoRecipes.length} recipes and ${entity.locations.length * demoCountDates.length} counts.`);
 }

@@ -9,7 +9,7 @@ import { MoneyError, parseMoney } from "@/lib/money";
 import type { LineDraft } from "./journal";
 
 /** Entries that are edited elsewhere (or not at all) and so can't be edited here. */
-export const notEditableKinds: readonly EntryKind[] = ["REVERSAL", "OPENING_BALANCE", "YEAR_END_CLOSE", "INVOICE", "BILL", "PAYMENT", "PAYROLL"];
+export const notEditableKinds: readonly EntryKind[] = ["REVERSAL", "OPENING_BALANCE", "YEAR_END_CLOSE", "INVOICE", "BILL", "PAYMENT", "PAYROLL", "INVENTORY"];
 
 /** Why an entry can't be edited, or null when it can. */
 export function whyNotEditable(entry: { kind: EntryKind; reversed: boolean; corrected: boolean }): string | null {
@@ -28,6 +28,8 @@ export function whyNotEditable(entry: { kind: EntryKind; reversed: boolean; corr
       return "Change this from its invoice or bill.";
     case "PAYROLL":
       return "This records a pay run. To undo it, void the pay run (Payroll → Pay runs).";
+    case "INVENTORY":
+      return "This records an inventory count. To undo it, reopen the count (Inventory → Counts).";
     default:
       return null;
   }
