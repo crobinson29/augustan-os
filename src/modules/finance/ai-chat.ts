@@ -59,7 +59,7 @@ export function aiCost(model: string, inputTokens: number, outputTokens: number)
 
 const paramHelp: Record<ToolParamName, string> = {
   period:
-    'The time period in plain words, e.g. "last month", "July 2026", "Q3 2026", "last 3 months", "this year" or "2026-07-01 to 2026-07-31". Leave out for last month.',
+    'The time period in plain words, e.g. "last month", "July 2026", "Q3 2026", "last 3 months", "this year" or "2026-07-01 to 2026-07-31". Leave out for last month. For scheduled_labor: "this week", "next week", "last week" or a date in the week. For daily_sales: one day, e.g. "yesterday" or "2026-11-28". For vendor_1099: a year, e.g. "2025".',
   shop: 'One shop by name or code, e.g. "Lakeside" or "S4". Leave out for all shops together.',
   shops: 'Two or more shops to compare, by name or code, separated by commas, e.g. "Lakeside, Mall". Leave out to compare every shop.',
   price: 'Change in prices as a percentage, e.g. "+5%".',
@@ -90,7 +90,7 @@ export function aiSystemPrompt(orgName: string, shops: readonly ShopOption[]): s
     "- Call as many tools as you need. To compare shops, use compare_shops. For \"what needs attention\" or problems in general, use needs_attention. For trends, or how things compare with last year, use trends.",
     "- Say which period and shop each number is for.",
     "- You can only read. You can't record, change or delete anything; if asked to, say a person has to do that in the app.",
-    "- If no tool fits, say briefly what you can answer instead (profit, cost ratios, break-even, what-ifs, cash runway, sales forecast, franchise fees, budget vs actual, comparing shops, what needs attention, trends).",
+    "- If no tool fits, say briefly what you can answer instead (profit, cost ratios, break-even, what-ifs, cash runway, sales forecast, franchise fees, budget vs actual, comparing shops, what needs attention, trends, daily sales, bills to pay, the 13-week cash forecast, the labor schedule, menu food cost, purchase orders, expiring documents, the 1099 list).",
     "- Write for a small business owner: plain English, one to four sentences, no tables or headings.",
   ].join("\n");
 }

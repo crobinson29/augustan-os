@@ -10,6 +10,40 @@ const shops = [
 ];
 const ask = (q: string) => interpretCommand(q, shops, today);
 
+describe("Module 9: questions about the rest of the business", () => {
+  test("each new tool is picked by its own words", () => {
+    expect(ask("How did we do yesterday?")).toEqual({ tool: "daily_sales", input: { period: "2026-12-17" }, understood: "Daily sales · December 17, 2026" });
+    expect(ask("What bills are due?")).toEqual({ tool: "bills_due", input: {}, understood: "Bills to pay" });
+    expect(ask("Will we run out of cash?")).toMatchObject({ tool: "cash_forecast", input: {} });
+    expect(ask("cash over the next 3 months")).toMatchObject({ tool: "cash_forecast" });
+    expect(ask("Is next week's schedule over the labor target?")).toEqual({ tool: "scheduled_labor", input: { period: "next week" }, understood: "Scheduled labor · next week" });
+    expect(ask("how many hours are scheduled")).toMatchObject({ tool: "scheduled_labor", input: {} });
+    expect(ask("Which menu items cost too much to make?")).toMatchObject({ tool: "menu_costs" });
+    expect(ask("Any late deliveries?")).toMatchObject({ tool: "purchase_orders" });
+    expect(ask("Is any insurance expiring?")).toMatchObject({ tool: "expiring_documents" });
+    expect(ask("which licenses need renewing")).toMatchObject({ tool: "expiring_documents" });
+    expect(ask("sales on 2026-11-28")).toEqual({ tool: "daily_sales", input: { period: "2026-11-28" }, understood: "Daily sales · November 28, 2026" });
+    expect(ask("hours scheduled the week of 2026-12-14")).toMatchObject({ tool: "scheduled_labor", input: { period: "week of 2026-12-14" } });
+    expect(ask("Who needs a 1099 this year?")).toMatchObject({ tool: "vendor_1099", input: { period: "2026-01-01 to 2026-12-18" }, understood: "1099 list · 2026" });
+  });
+
+  test("the older questions still go where they did", () => {
+    expect(ask("Labor at Lakeside in July")).toMatchObject({ tool: "cost_ratios" });
+    expect(ask("How long will our cash last?")).toMatchObject({ tool: "cash_runway" });
+    expect(ask("Forecast sales")).toMatchObject({ tool: "sales_forecast" });
+    expect(ask("what if insurance goes up 5%")).toMatchObject({ tool: "what_if", input: { fixed: "+5%" } });
+    expect(ask("Did we pay all the royalties in July?")).toMatchObject({ tool: "franchise_fees" });
+  });
+
+  test("tools for the whole business refuse a shop comparison", () => {
+    expect(ask("compare bills for Lakeside and the Mall")).toHaveProperty("help");
+  });
+
+  test("every example question is understood", () => {
+    for (const q of exampleQuestions) expect(ask(q)).toHaveProperty("tool");
+  });
+});
+
 describe("picking the tool, period and shop", () => {
   test("profit questions", () => {
     expect(ask("How did we do last month?")).toEqual({
