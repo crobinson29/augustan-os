@@ -26,7 +26,13 @@ const timeZones = [
   { value: "Pacific/Honolulu", label: "Hawaii" },
 ];
 
-export type ToastConnectionView = { apiHost: string; clientIdHint: string; timeZone: string; updatedAt: string };
+export type ToastConnectionView = {
+  provider: "TOAST" | "SQUARE";
+  apiHost: string;
+  clientIdHint: string;
+  timeZone: string;
+  updatedAt: string;
+};
 
 const buttonClass =
   "rounded-md bg-zinc-900 px-4 py-2 text-sm font-medium text-white hover:bg-zinc-700 disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900";
@@ -65,6 +71,9 @@ export function ToastPanel({
   const [settingsSaved, settingsAction, savingSettings] = useActionState<ToastState, FormData>(saveToastSettings, {});
   const [removed, removeAction, removing] = useActionState<ToastState, FormData>(removeToastSettings, {});
   const [tested, testAction, testing] = useActionState<ToastState, FormData>(testToastConnection, {});
+  const [provider, setProvider] = useState<"TOAST" | "SQUARE">(connection?.provider ?? "SQUARE");
+  // Saved credentials are only kept when the same kind of POS stays chosen.
+  const keeps = connection !== null && connection.provider === provider;
   const zones = connection && !timeZones.some((z) => z.value === connection.timeZone)
     ? [...timeZones, { value: connection.timeZone, label: connection.timeZone }]
     : timeZones;
@@ -85,7 +94,10 @@ export function ToastPanel({
         <h2 className="text-sm font-semibold">1. Connection</h2>
         {connection ? (
           <p className="text-sm text-zinc-600 dark:text-zinc-400">
-            Connected to {connection.apiHost} with client ID ending …{connection.clientIdHint} (saved{" "}
+            {connection.provider === "SQUARE"
+              ? `Connected to Square with an access token ending …${connection.clientIdHint}`
+              : `Connected to ${connection.apiHost} with client ID ending …${connection.clientIdHint}`}{" "}
+            (saved{" "}
             {connection.updatedAt}). Shops&apos; time zone:{" "}
             {zones.find((z) => z.value === connection.timeZone)?.label ?? connection.timeZone}.
           </p>
@@ -97,26 +109,60 @@ export function ToastPanel({
         ) : null}
         {isAdmin ? (
           <form action={settingsAction} className="flex flex-col gap-3 rounded-lg border border-zinc-200 p-4 dark:border-zinc-800">
-            <p className="text-xs text-zinc-500">
-              In your POS&apos;s back office, create read-only API credentials (orders only, every location). Copy each
-              value from there into these boxes; never send them by email, text or chat. The client ID and secret are
-              saved encrypted and never shown again.
-            </p>
+            <Field label="Your POS">
+              <select
+                name="provider"
+                value={provider}
+                onChange={(e) => setProvider(e.target.value === "TOAST" ? "TOAST" : "SQUARE")}
+                className={inputClass}
+              >
+                <option value="SQUARE">Square (access token)</option>
+                <option value="TOAST">Other POS (client ID and secret)</option>
+              </select>
+            </Field>
+            {provider === "SQUARE" ? (
+              <p className="text-xs text-zinc-500">
+                Sign in at developer.squareup.com with your Square account, create an application (any name), open its
+                Credentials page, switch to <span className="font-medium">Production</span> and copy the Production access
+                token into the box below. Never send it by email, text or chat. It is saved encrypted and never shown again.
+                Square doesn&apos;t charge for this; Augustan only reads locations, orders and refunds.
+              </p>
+            ) : (
+              <p className="text-xs text-zinc-500">
+                In your POS&apos;s back office, create read-only API credentials (orders only, every location). Copy each
+                value from there into these boxes; never send them by email, text or chat. The client ID and secret are
+                saved encrypted and never shown again.
+              </p>
+            )}
             <p className="text-sm">
               <span className="font-medium">Organization:</span> {organizationName}{" "}
               <span className="text-xs text-zinc-500">(these details work for this organization only)</span>
             </p>
             <div className="grid gap-3 sm:grid-cols-2">
-              <Field label="API hostname" hint="The API address your POS shows with the credentials.">
-                <input
-                  name="apiHost"
-                  required
-                  defaultValue={connection?.apiHost ?? ""}
-                  autoComplete="off"
-                  spellCheck={false}
-                  className={inputClass}
-                />
-              </Field>
+              {provider === "SQUARE" ? (
+                <Field label="Production access token" hint={keeps ? "Leave empty to keep the saved one." : undefined}>
+                  <input
+                    name="accessToken"
+                    type="password"
+                    required={!keeps}
+                    autoComplete="new-password"
+                    spellCheck={false}
+                    placeholder={keeps ? `Saved (ending …${connection?.clientIdHint})` : ""}
+                    className={`${inputClass} font-mono text-xs`}
+                  />
+                </Field>
+              ) : (
+                <Field label="API hostname" hint="The API address your POS shows with the credentials.">
+                  <input
+                    name="apiHost"
+                    required
+                    defaultValue={connection?.provider === "TOAST" ? connection.apiHost : ""}
+                    autoComplete="off"
+                    spellCheck={false}
+                    className={inputClass}
+                  />
+                </Field>
+              )}
               <Field label="Shops' time zone" hint="For which day counts as yesterday.">
                 <select name="timeZone" required defaultValue={connection?.timeZone ?? ""} className={inputClass}>
                   {connection ? null : <option value="">Choose…</option>}
@@ -127,27 +173,31 @@ export function ToastPanel({
                   ))}
                 </select>
               </Field>
-              <Field label="Client ID" hint={connection ? "Leave empty to keep the saved one." : undefined}>
-                <input
-                  name="clientId"
-                  required={!connection}
-                  autoComplete="off"
-                  spellCheck={false}
-                  placeholder={connection ? `Saved (ending …${connection.clientIdHint})` : ""}
-                  className={`${inputClass} font-mono text-xs`}
-                />
-              </Field>
-              <Field label="Client secret" hint={connection ? "Leave empty to keep the saved one." : undefined}>
-                <input
-                  name="clientSecret"
-                  type="password"
-                  required={!connection}
-                  autoComplete="new-password"
-                  spellCheck={false}
-                  placeholder={connection ? "Saved" : ""}
-                  className={`${inputClass} font-mono text-xs`}
-                />
-              </Field>
+              {provider === "TOAST" ? (
+                <>
+                  <Field label="Client ID" hint={keeps ? "Leave empty to keep the saved one." : undefined}>
+                    <input
+                      name="clientId"
+                      required={!keeps}
+                      autoComplete="off"
+                      spellCheck={false}
+                      placeholder={keeps ? `Saved (ending …${connection?.clientIdHint})` : ""}
+                      className={`${inputClass} font-mono text-xs`}
+                    />
+                  </Field>
+                  <Field label="Client secret" hint={keeps ? "Leave empty to keep the saved one." : undefined}>
+                    <input
+                      name="clientSecret"
+                      type="password"
+                      required={!keeps}
+                      autoComplete="new-password"
+                      spellCheck={false}
+                      placeholder={keeps ? "Saved" : ""}
+                      className={`${inputClass} font-mono text-xs`}
+                    />
+                  </Field>
+                </>
+              ) : null}
             </div>
             <div className="flex flex-wrap items-center gap-3">
               <button type="submit" disabled={savingSettings} className={secondaryClass}>
@@ -169,6 +219,27 @@ export function ToastPanel({
               <FormError message={tested.error} />
               <Done message={tested.done} />
             </form>
+            {tested.locations && tested.locations.length > 0 ? (
+              <table className="order-last w-full max-w-xl basis-full text-sm">
+                <thead>
+                  <tr className="text-left text-xs text-zinc-500">
+                    <th className="py-1 font-medium">Square location</th>
+                    <th className="py-1 font-medium">Location ID (copy into 2. Locations)</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {tested.locations.map((l) => (
+                    <tr key={l.id} className="border-t border-zinc-200 dark:border-zinc-800">
+                      <td className="py-1">
+                        {l.name}
+                        {l.active ? null : <span className="ml-2 text-xs text-zinc-500">(inactive)</span>}
+                      </td>
+                      <td className="py-1 font-mono text-xs select-all">{l.id}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            ) : null}
             <form
               action={removeAction}
               onSubmit={(e) => {
@@ -188,7 +259,8 @@ export function ToastPanel({
       <section className="flex flex-col gap-2">
         <h2 className="text-sm font-semibold">2. Locations</h2>
         <p className="text-xs text-zinc-500">
-          Each location&apos;s ID in your POS (shown in its back office next to the credentials). Type a
+          Each location&apos;s ID in your POS (shown in its back office next to the credentials; for Square, click
+          Test connection above to list them). Type a
           location&apos;s name as it is in Augustan to link it; a new name adds a new location.
         </p>
         {/* Starts again from the saved rows after each save. */}
@@ -325,7 +397,7 @@ function LocationRows({
               value={r.posId}
               onChange={(e) => change(r.key, "posId", e.target.value)}
               disabled={!isAdmin}
-              placeholder="3f2504e0-4f89-11d3-9a0c-0305e82c3301"
+              placeholder="Copied from your POS"
               aria-label={`POS location ID, row ${i + 1}`}
               className={`${inputClass} mt-0 w-full font-mono text-xs`}
             />

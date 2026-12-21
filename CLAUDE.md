@@ -111,13 +111,13 @@ After editing `prisma/schema.prisma`: `npm run db:migrate -- --name what_changed
 `npm run dev`. Before saying a change is done, run `npm test`, `npm run lint` and `npm run build`.
 (Vitest's disk cache is off in `vitest.config.mts` (`fsModuleCache: false`): a stale copy
 made every test file fail with "reading 'config'". Keep it off. The same error still shows up
-now and then on the first run after files change; running `npm test` again clears it. If it keeps failing on every file, delete the folder
-`node_modules/.vite/vitest` (Vitest's results cache; it is rebuilt) and run again: that fixed it on 2026-12-21.
+now and then on the first run after files change; running `npm test` again clears it. It happens most after `prisma generate`, a build or many changed
+files, and can fail every file once more: just run it again (deleting `node_modules/.vite/vitest` doesn't prevent it).
 Shared test code lives in `tests/support/`.)
 
 ## Status: what's built and what's missing
 
-_Checked 2026-12-21: 744 tests passing._
+_Checked 2026-12-21: 760 tests passing._
 
 ### 1. Dashboard: mostly built
 
@@ -392,8 +392,7 @@ PDFs come from our own small writer ([src/lib/pdf.ts](src/lib/pdf.ts)), no packa
     Duplicate check shared with the file imports in [sales-coverage.ts](src/modules/finance/sales-coverage.ts).
     Nightly: `/api/cron/pos-sales` (was /api/cron/toast) (vercel.json cron 11:00 UTC, `Authorization: Bearer CRON_SECRET`, acts as the org's
     owner; skipped by proxy.ts). Tests in `tests/toast-api.test.ts`. Checked end to end against a fake Toast on
-    127.0.0.1 (http allowed only for localhost). **Next: Square live** (check Square's API
-    costs first; needs an app the owner registers), **then payroll**.
+    127.0.0.1 (http allowed only for localhost). **Square live is done** (section "Square live" below).
 18. **Payroll** decision (2026-12-19): **calculate only**: wages, hours, tips, withholding, pay
     stubs, journal entries, and an export for tax deposits and filings. No direct deposit and
     no automatic filing. All tax rates in **one file**, updated each year. Run tests after each step.
@@ -729,6 +728,27 @@ data in completeness-data.ts. It never changes a figure.
 
 - **"Toast" appears nowhere a user can see**: the connection is "your POS" (Settings → POS Connection), memos say "POS sales", the summary import is "POS Sales Summary", tab address `?type=pos-summary` (old `toast`/`toast-month` addresses redirect), sample files `pos-daily-sales-sample.csv` / `pos-sales-summary-sample.xlsx`, nightly job `/api/cron/pos-sales`, audit object `PosConnection`. Internal names (files `toast-*.ts`, `toastGuid`, refs `toast-month:`) stay: they are never shown. Migration `no_assumed_company_details` rewrote two template account descriptions.
 - **Nothing about one company is assumed**: no default time zone for the POS connection (must be chosen); no default payroll state (`payroll_settings.work_state` has no default; adding staff and starting a pay run first ask for Payroll → Settings, `PAYROLL_SETTINGS_FIRST`). Checked 2026-12-21: none of the pilot's shop names (from their report file names) appears in any tracked file.
+
+## Square live (2026-12-21)
+
+Settings → POS Connection → **Your POS**: "Square (access token)" or "Other POS (client ID and secret)" (Toast, never named).
+`ToastConnection.provider` (enum `PosProvider` TOAST / SQUARE, migration `pos_provider`); a Square connection keeps
+`{accessToken}` sealed in `credentials` (last 4 in `clientIdHint`) and `apiHost` is always `SQUARE_HOST`
+(https://connect.squareup.com: the form can't change it). Square's API costs nothing to read your own account.
+- The owner makes an application at developer.squareup.com (any name) and pastes its **Production access token**; **Test
+  connection** lists Square's locations with their IDs to copy into 2. Locations (`Location.toastGuid` now holds either a GUID
+  or a Square location ID, `readToastGuid`).
+- [square-client.ts](src/modules/finance/square-client.ts): `SquareClient` (Square-Version `SQUARE_VERSION` = 2026-11-18): GET
+  /v2/locations, POST /v2/orders/search (COMPLETED, closed_at within the day, sorted by CLOSED_AT, cursor pages), GET /v2/refunds
+  (COMPLETED, created that day). Days run midnight to midnight in the connection's time zone (`squareDayRange`).
+- [square-api.ts](src/modules/finance/square-api.ts) `squareDayTotals` (tests in `tests/square-api.test.ts`): line items gross less
+  discounts (GIFT_CARD items = gift cards sold), service charges (AUTO_GRATUITY = tips), order tax, tenders by type
+  (`squareTenderField`; amount includes the tip) and Square's fees per tender; orders without line items (returns) count only
+  through refunds, which lower sales and the payment type by their whole amount.
+- Both POS clients extend `PosHttpClient` (deadline, 429 retries) and implement `PosSource.dayTotals`; `syncToast` picks one with
+  `posClientFor`, so fetching, backfill, the nightly job and the duplicate checks are shared. Checked end to end against a fake
+  Square on 127.0.0.1 (the row's api_host changed by hand; the demo rebuilt afterwards).
+- Not done: Square's own payouts (deposits) or item-level sales; refunds don't split tax and tips back out.
 
 ## Sign-in security (before the first real user, 2026-12-20)
 

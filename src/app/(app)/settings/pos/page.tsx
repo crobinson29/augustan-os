@@ -53,7 +53,7 @@ async function PosConnection({ searchParams }: { searchParams: PageProps<"/setti
   // This organization's saved connection (never the ID or secret themselves).
   const [info, settings] = await Promise.all([toastConnectionInfo(organization.id), toastSettingsFor(organization.id)]);
   const connection = info
-    ? { apiHost: info.apiHost, clientIdHint: info.clientIdHint, timeZone: info.timeZone, updatedAt: info.updatedAt.toISOString().slice(0, 10) }
+    ? { provider: info.provider, apiHost: info.apiHost, clientIdHint: info.clientIdHint, timeZone: info.timeZone, updatedAt: info.updatedAt.toISOString().slice(0, 10) }
     : null;
 
   return (

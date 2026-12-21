@@ -6,8 +6,10 @@ import { db } from "@/lib/db";
 import { requireRole } from "@/lib/session";
 import { planLocations } from "@/modules/finance/pos-locations";
 import { backfillChunks, readToastConnection, todayIn, type ChunkAnswer } from "@/modules/finance/toast-api";
-import { ToastApiError, ToastClient } from "@/modules/finance/toast-client";
+import { SquareClient } from "@/modules/finance/square-client";
+import { ToastApiError } from "@/modules/finance/toast-client";
 import {
+  posClientFor,
   removeToastConnection,
   saveToastConnection,
   syncSummary,
@@ -17,7 +19,13 @@ import {
   type SyncDayResult,
 } from "@/modules/finance/toast-sync";
 
-export type ToastState = { error?: string; done?: string; days?: SyncDayResult[] };
+export type ToastState = {
+  error?: string;
+  done?: string;
+  days?: SyncDayResult[];
+  /** Square's locations, listed after a test, so their IDs can be copied into 2. Locations. */
+  locations?: { id: string; name: string; active: boolean }[];
+};
 
 const isDate = (s: string) => /^\d{4}-\d{2}-\d{2}$/.test(s);
 
@@ -104,9 +112,18 @@ export async function saveToastSettings(_prev: ToastState, form: FormData): Prom
   const ctx = await requireRole("ADMIN");
   const text = (k: string) => String(form.get(k) ?? "");
   const existing = await toastConnectionInfo(ctx.organization.id);
+  const provider = text("provider") === "SQUARE" ? "SQUARE" : "TOAST";
   const read = readToastConnection(
-    { apiHost: text("apiHost"), clientId: text("clientId"), clientSecret: text("clientSecret"), timeZone: text("timeZone") },
-    { hasCredentials: existing !== null },
+    {
+      provider,
+      apiHost: text("apiHost"),
+      clientId: text("clientId"),
+      clientSecret: text("clientSecret"),
+      accessToken: text("accessToken"),
+      timeZone: text("timeZone"),
+    },
+    // Saved credentials count only for the same kind of POS.
+    { hasCredentials: existing !== null && existing.provider === provider },
     // A test Toast on this computer (http://127.0.0.1) only in development, never online.
     { allowLocal: process.env.NODE_ENV !== "production" },
   );
@@ -115,6 +132,7 @@ export async function saveToastSettings(_prev: ToastState, form: FormData): Prom
   if ("error" in result) return { error: result.error };
   refresh();
   return { done: "Saved. Click Test connection to check the POS accepts them." };
+
 }
 
 /** Deletes this organization's Toast API details (admins and owners). */
@@ -125,13 +143,27 @@ export async function removeToastSettings(): Promise<ToastState> {
   return removed ? { done: "Removed. Augustan no longer fetches from the POS." } : { done: "Nothing was saved." };
 }
 
-/** Signs in to Toast with the saved details, to check they work (admins and owners). */
+/**
+ * Signs in to the POS with the saved details, to check they work (admins and owners). For Square
+ * it also lists the locations, so their IDs can be copied into 2. Locations.
+ */
 export async function testToastConnection(): Promise<ToastState> {
   const ctx = await requireRole("ADMIN");
   const settings = await toastSettingsFor(ctx.organization.id);
   if ("problem" in settings) return { error: settings.problem };
+  const client = posClientFor(settings);
   try {
-    await new ToastClient(settings).check();
+    if (client instanceof SquareClient) {
+      const found = await client.locations();
+      const locations = found
+        .filter((l): l is typeof l & { id: string } => typeof l.id === "string")
+        .map((l) => ({ id: l.id, name: String(l.name ?? "(no name)"), active: l.status !== "INACTIVE" }));
+      return {
+        done: `Connected: Square accepted the access token and has ${locations.length} location${locations.length === 1 ? "" : "s"}.`,
+        locations,
+      };
+    }
+    await client.check();
   } catch (error) {
     if (error instanceof ToastApiError) return { error: error.message };
     throw error;

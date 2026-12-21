@@ -9,6 +9,7 @@
  * part is toast-client.ts; recording is toast-sync.ts.
  */
 import { MAX_OVER_SHORT_CENTS, owed, paid, type AmountField } from "./pos-import";
+import { isSquareLocationId, SQUARE_HOST } from "./square-api";
 
 // The parts of Toast's objects these totals use. Everything else Toast sends is ignored.
 export type ToastPayment = {
@@ -196,15 +197,21 @@ export function datesFrom(from: string, to: string): string[] {
   return out;
 }
 
-/** Toast restaurant IDs are GUIDs like 3f2504e0-4f89-11d3-9a0c-0305e82c3301. */
+/**
+ * A POS location ID: a restaurant GUID like 3f2504e0-4f89-11d3-9a0c-0305e82c3301 (kept in lower
+ * case), or a Square location ID like L8GBZ6QJ8B7A1 (kept as typed).
+ */
 export function readToastGuid(text: string): string | null | "invalid" {
-  const s = text.trim().toLowerCase();
-  if (s === "") return null;
-  return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(s) ? s : "invalid";
+  const raw = text.trim();
+  if (raw === "") return null;
+  const s = raw.toLowerCase();
+  if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(s)) return s;
+  return isSquareLocationId(raw) ? raw : "invalid";
 }
 
 /** One organization's Toast connection, as saved on its Toast tab (see toast-sync.ts). */
 export type ToastSettings = {
+  provider?: "TOAST";
   host: string;
   clientId: string;
   clientSecret: string;
@@ -250,24 +257,69 @@ export const US_TIME_ZONES: { value: string; label: string }[] = [
   { value: "Pacific/Honolulu", label: "Hawaii" },
 ];
 
-export type ToastConnectionText = { apiHost: string; clientId: string; clientSecret: string; timeZone: string };
-export type ToastConnectionValues = {
+/** A Square connection: one access token, always sent to Square's own API address. */
+export type SquareSettings = { provider: "SQUARE"; host: string; accessToken: string; timeZone: string };
+
+/** Either kind of POS connection, as saved on Settings → POS Connection. */
+export type PosSettings = ToastSettings | SquareSettings;
+
+export type PosProviderName = "TOAST" | "SQUARE";
+
+export type ToastConnectionText = {
+  /** "SQUARE", or anything else for the POS signed in to with a client ID and secret. */
+  provider?: string;
   apiHost: string;
-  /** null = keep the one already saved. */
-  clientId: string | null;
-  clientSecret: string | null;
+  clientId: string;
+  clientSecret: string;
+  accessToken?: string;
   timeZone: string;
 };
+export type ToastConnectionValues =
+  | {
+      provider: "TOAST";
+      apiHost: string;
+      /** null = keep the one already saved. */
+      clientId: string | null;
+      clientSecret: string | null;
+      timeZone: string;
+    }
+  | {
+      provider: "SQUARE";
+      apiHost: string;
+      /** null = keep the one already saved. */
+      accessToken: string | null;
+      timeZone: string;
+    };
+
+/** The shops' time zone as chosen, or why it can't be used. No time zone is assumed. */
+function readTimeZone(raw: string): { timeZone: string } | { error: string } {
+  const timeZone = raw.trim();
+  if (!timeZone) return { error: "Choose the shops' time zone." };
+  if (!isTimeZone(timeZone)) return { error: `"${timeZone}" isn't a time zone, e.g. America/Chicago.` };
+  return { timeZone };
+}
 
 /**
- * Checks the Toast connection typed in on the Toast tab. An empty client ID or secret keeps
- * the one already saved (they are never shown again), so they're only required the first time.
+ * Checks the POS connection typed in on Settings → POS Connection. An empty client ID, secret or
+ * access token keeps the one already saved (they are never shown again), so they're only required
+ * the first time. `saved.hasCredentials` must be false when the saved ones are for the other kind of POS.
  */
 export function readToastConnection(
   text: ToastConnectionText,
   saved: { hasCredentials: boolean },
   opts: { allowLocal?: boolean } = {},
 ): { values: ToastConnectionValues } | { error: string } {
+  if (text.provider === "SQUARE") {
+    const accessToken = (text.accessToken ?? "").trim();
+    if (!saved.hasCredentials && !accessToken) return { error: "Paste the production access token from Square's Developer Console." };
+    if (/\s/.test(accessToken)) return { error: "The access token has no spaces: copy it again from Square." };
+    if (accessToken && (accessToken.length < 20 || accessToken.length > 500)) {
+      return { error: "That doesn't look like a whole access token: copy it again from Square." };
+    }
+    const zone = readTimeZone(text.timeZone);
+    if ("error" in zone) return zone;
+    return { values: { provider: "SQUARE", apiHost: SQUARE_HOST, accessToken: accessToken || null, timeZone: zone.timeZone } };
+  }
   const apiHost = readToastHost(text.apiHost, opts);
   if (!apiHost) return { error: "Type the API hostname exactly as your POS shows it (only the POS's own addresses are allowed)." };
   const clientId = text.clientId.trim();
@@ -283,10 +335,11 @@ export function readToastConnection(
     return { error: "That client ID or secret is too long: copy it again from your POS." };
   }
   // No time zone is assumed: each company chooses where its shops are.
-  const timeZone = text.timeZone.trim();
-  if (!timeZone) return { error: "Choose the shops' time zone." };
-  if (!isTimeZone(timeZone)) return { error: `"${timeZone}" isn't a time zone, e.g. America/Chicago.` };
-  return { values: { apiHost, clientId: clientId || null, clientSecret: clientSecret || null, timeZone } };
+  const zone = readTimeZone(text.timeZone);
+  if ("error" in zone) return zone;
+  return {
+    values: { provider: "TOAST", apiHost, clientId: clientId || null, clientSecret: clientSecret || null, timeZone: zone.timeZone },
+  };
 }
 
 // ─── Backfill: the last two years, a chunk at a time ───────────────────────
