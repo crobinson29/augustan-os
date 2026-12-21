@@ -160,3 +160,43 @@ export function ledgerHref(input: {
   if (input.location !== undefined) p.set("location", input.location ?? "none");
   return `/reports/ledger?${p}`;
 }
+
+/**
+ * "Whole company / By shop" switch for the balance sheet and cash flow. Only shown when one
+ * company with shops is chosen (combined companies have no shared shop columns).
+ */
+export function ShopViewToggle({ action, query, byShop }: { action: string; query: string; byShop: boolean }) {
+  const base = new URLSearchParams(query);
+  base.delete("view");
+  const shopQuery = new URLSearchParams(base);
+  shopQuery.set("view", "shop");
+  const link = (active: boolean, href: string, label: string) => (
+    <Link
+      href={href}
+      aria-current={active ? "page" : undefined}
+      className={
+        active
+          ? "rounded-md bg-zinc-900 px-3 py-1 text-xs font-medium text-white dark:bg-zinc-100 dark:text-zinc-900"
+          : "rounded-md border border-zinc-300 px-3 py-1 text-xs hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800"
+      }
+    >
+      {label}
+    </Link>
+  );
+  return (
+    <nav aria-label="Columns" className="flex gap-2">
+      {link(!byShop, `${action}?${base}`, "Whole company")}
+      {link(byShop, `${action}?${shopQuery}`, "By shop")}
+    </nav>
+  );
+}
+
+/** Columns for a by-shop report: each shop, then "No shop" when anything has no shop. */
+export function shopColumns(
+  locations: { id: string; name: string }[],
+  used: Iterable<string | null>,
+): { id: string | null; label: string }[] {
+  const columns: { id: string | null; label: string }[] = locations.map((l) => ({ id: l.id, label: l.name }));
+  if ([...used].some((c) => c === null)) columns.push({ id: null, label: "No shop" });
+  return columns;
+}

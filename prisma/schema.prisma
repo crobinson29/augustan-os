@@ -194,16 +194,17 @@ model Entity {
   createdAt          DateTime  @default(now()) @map("created_at")
   updatedAt          DateTime  @updatedAt @map("updated_at")
 
-  organization  Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  locations     Location[]
-  accounts      LedgerAccount[]
-  entries       JournalEntry[]
-  yearEndCloses YearEndClose[]
-  invoices      Invoice[]
-  budgets       Budget[]
-  employees     Employee[]
-  payroll       PayrollSettings?
-  payRuns       PayRun[]
+  organization    Organization         @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  locations       Location[]
+  accounts        LedgerAccount[]
+  entries         JournalEntry[]
+  yearEndCloses   YearEndClose[]
+  reconciliations BankReconciliation[]
+  invoices        Invoice[]
+  budgets         Budget[]
+  employees       Employee[]
+  payroll         PayrollSettings?
+  payRuns         PayRun[]
 
   @@unique([organizationId, name])
   @@map("entities")
@@ -281,8 +282,9 @@ model LedgerAccount {
   createdAt   DateTime     @default(now()) @map("created_at")
   updatedAt   DateTime     @updatedAt @map("updated_at")
 
-  entity          Entity           @relation(fields: [entityId], references: [id], onDelete: Cascade)
+  entity          Entity               @relation(fields: [entityId], references: [id], onDelete: Cascade)
   lines           JournalLine[]
+  reconciliations BankReconciliation[]
   invoiceLines    InvoiceLine[]
   invoicePayments InvoicePayment[]
   budgetLines     BudgetLine[]
@@ -389,9 +391,10 @@ model JournalLine {
   /// Keeps lines in the order they were entered.
   position   Int
 
-  entry    JournalEntry  @relation(fields: [entryId], references: [id], onDelete: Cascade)
-  account  LedgerAccount @relation(fields: [accountId], references: [id], onDelete: NoAction)
-  location Location?     @relation(fields: [locationId], references: [id], onDelete: NoAction)
+  entry      JournalEntry        @relation(fields: [entryId], references: [id], onDelete: Cascade)
+  account    LedgerAccount       @relation(fields: [accountId], references: [id], onDelete: NoAction)
+  location   Location?           @relation(fields: [locationId], references: [id], onDelete: NoAction)
+  reconciled ReconciliationLine?
 
   @@index([entryId])
   @@index([accountId])
@@ -418,6 +421,53 @@ model YearEndClose {
 
   @@index([entityId, closedThrough])
   @@map("year_end_closes")
+}
+
+// ─── Bank reconciliation ────────────────────────────────────────────────────
+
+enum ReconciliationStatus {
+  /// Being ticked off; can be saved and finished later.
+  IN_PROGRESS
+  /// Matched the statement to the cent; its lines are locked.
+  FINISHED
+}
+
+/// Ticking off a bank or card account's lines against one statement, until the books
+/// agree with the statement's ending balance. The transactions are never changed: which
+/// lines were ticked is kept in reconciliation_lines.
+model BankReconciliation {
+  id               String               @id @default(uuid(7)) @db.Uuid
+  entityId         String               @map("entity_id") @db.Uuid
+  accountId        String               @map("account_id") @db.Uuid
+  /// The statement's last day.
+  statementDate    DateTime             @map("statement_date") @db.Date
+  /// The statement's ending balance in cents: money in the account, or owed on a card.
+  statementBalance BigInt               @map("statement_balance")
+  status           ReconciliationStatus @default(IN_PROGRESS)
+  startedById      String?              @map("started_by_id") @db.Uuid
+  finishedById     String?              @map("finished_by_id") @db.Uuid
+  finishedAt       DateTime?            @map("finished_at")
+  createdAt        DateTime             @default(now()) @map("created_at")
+  updatedAt        DateTime             @updatedAt @map("updated_at")
+
+  entity  Entity               @relation(fields: [entityId], references: [id], onDelete: Cascade)
+  account LedgerAccount        @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  lines   ReconciliationLine[]
+
+  @@index([accountId, statementDate])
+  @@map("bank_reconciliations")
+}
+
+/// One transaction line ticked in a reconciliation. A line is ticked in one reconciliation only.
+model ReconciliationLine {
+  reconciliationId String @map("reconciliation_id") @db.Uuid
+  journalLineId    String @unique @map("journal_line_id") @db.Uuid
+
+  reconciliation BankReconciliation @relation(fields: [reconciliationId], references: [id], onDelete: Cascade)
+  journalLine    JournalLine        @relation(fields: [journalLineId], references: [id], onDelete: Cascade)
+
+  @@id([reconciliationId, journalLineId])
+  @@map("reconciliation_lines")
 }
 
 // ─── Customers, vendors, invoices and bills ───────────────────────────────

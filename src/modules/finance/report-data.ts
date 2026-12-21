@@ -147,6 +147,7 @@ export async function cashEntries(scope: ReportScope, from: string, to: string) 
         select: {
           debit: true,
           credit: true,
+          locationId: true,
           account: { select: { code: true, name: true, type: true, group: true } },
         },
       },
@@ -161,6 +162,7 @@ export async function cashEntries(scope: ReportScope, from: string, to: string) 
         group: l.account.group,
         debit: l.debit,
         credit: l.credit,
+        locationId: l.locationId,
       }),
     ),
   );

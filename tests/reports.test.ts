@@ -99,7 +99,7 @@ describe("cash flow", () => {
       // Register cash to the bank: not a cash flow at all.
       [line("1010", "ASSET", "CURRENT_ASSET", 300, 0), line("1000", "ASSET", "CURRENT_ASSET", 0, 300)],
     ]);
-    expect(rows).toEqual([
+    expect(rows.map((r) => ({ key: r.key, title: r.title, amount: r.amount }))).toEqual([
       { key: "sales", title: "Sales received", amount: 1000n },
       { key: "operating", title: "Paid for running costs (wages, rent, fees…)", amount: -500n },
       { key: "owedNow", title: "Owed, collected or prepaid (short-term)", amount: 80n },
@@ -120,10 +120,31 @@ describe("cash flow", () => {
     expect(rows.reduce((s, r) => s + r.amount, 0n)).toBe(100n);
     // Sales of 300 count in full; the 200 still on its way from the card processor and
     // the 20 gift card redemption show as short-term items (−220), tips owed as +20.
-    expect(rows).toEqual([
+    expect(rows.map((r) => ({ key: r.key, title: r.title, amount: r.amount }))).toEqual([
       { key: "sales", title: "Sales received", amount: 300n },
       { key: "owedNow", title: "Owed, collected or prepaid (short-term)", amount: -200n },
     ]);
+  });
+
+  test("by shop: each line counts for its own shop, and the shops add up to the total", () => {
+    const at = (l: ReturnType<typeof line>, locationId: string | null) => ({ ...l, locationId });
+    const rows = cashFlow([
+      // Shop A's sale banked in the company account (no shop on the cash line).
+      [at(line("1010", "ASSET", "CURRENT_ASSET", 1000, 0), null), at(line("4000", "INCOME", "REVENUE", 0, 1000), "A")],
+      // Rent split between shops A and B, paid once.
+      [
+        at(line("6200", "EXPENSE", "OPERATING_EXPENSE", 300, 0), "A"),
+        at(line("6200", "EXPENSE", "OPERATING_EXPENSE", 200, 0), "B"),
+        at(line("1010", "ASSET", "CURRENT_ASSET", 0, 500), null),
+      ],
+      // Insurance for the whole company.
+      [at(line("6400", "EXPENSE", "OPERATING_EXPENSE", 50, 0), null), at(line("1010", "ASSET", "CURRENT_ASSET", 0, 50), null)],
+    ]);
+    const operating = rows.find((r) => r.key === "operating")!;
+    expect(operating.amount).toBe(-550n);
+    expect(Object.fromEntries(operating.amounts)).toEqual({ A: -300n, B: -200n, null: -50n });
+    expect(Object.fromEntries(rows.find((r) => r.key === "sales")!.amounts)).toEqual({ A: 1000n });
+    for (const r of rows) expect([...r.amounts.values()].reduce((x, y) => x + y, 0n)).toBe(r.amount);
   });
 
   test("cash accounts are assets numbered 10xx", () => {
@@ -139,5 +160,40 @@ describe("quick periods", () => {
     expect(lastMonth).toMatchObject({ from: "2026-11-01", to: "2026-11-30", label: "November" });
     const [, lastJan] = quickPeriods(new Date("2027-01-05T00:00:00Z"));
     expect(lastJan).toMatchObject({ from: "2026-12-01", to: "2026-12-31" });
+  });
+});
+
+describe("balance sheet by shop", () => {
+  // Shop A sold 1,000 and shop B 400, both banked in the company account (no shop);
+  // shop A owns an oven of 2,000 bought with a loan for the whole company.
+  const totals = [
+    t("1010", "ASSET", "CURRENT_ASSET", null, 1400, 0),
+    t("4000", "INCOME", "REVENUE", "A", 0, 1000),
+    t("4000", "INCOME", "REVENUE", "B", 0, 400),
+    t("1500", "ASSET", "FIXED_ASSET", "A", 2000, 0),
+    t("2700", "LIABILITY", "LONG_TERM_LIABILITY", null, 0, 2000),
+  ];
+  const bs = balanceSheet(totals, { byColumn: true });
+
+  test("keeps each shop's amounts and the same totals as the one-column sheet", () => {
+    const one = balanceSheet(totals);
+    expect(bs.totalAssets.total).toBe(one.totalAssets.total);
+    expect(bs.totalLiabilitiesAndEquity.total).toBe(one.totalLiabilitiesAndEquity.total);
+    expect(bs.difference).toBe(0n);
+    expect(bs.totalAssets.amounts.get("A")).toBe(2000n);
+    expect(bs.unclosedProfitBy.get("A")).toBe(1000n);
+    expect(bs.unclosedProfitBy.get("B")).toBe(400n);
+  });
+
+  test("every column balances through 'shared with the rest of the business', which adds up to zero", () => {
+    for (const c of ["A", "B", null]) {
+      expect(bs.totalAssets.amounts.get(c) ?? 0n).toBe(bs.totalLiabilitiesAndEquity.amounts.get(c) ?? 0n);
+    }
+    expect(Object.fromEntries(bs.sharedBy)).toEqual({ A: 1000n, B: -400n, null: -600n });
+    expect([...bs.sharedBy.values()].reduce((x, y) => x + y, 0n)).toBe(0n);
+  });
+
+  test("without columns nothing is shared", () => {
+    expect(balanceSheet(totals).sharedBy.size).toBe(0);
   });
 });

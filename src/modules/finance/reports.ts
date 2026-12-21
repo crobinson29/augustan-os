@@ -152,6 +152,14 @@ export type BalanceSheet = {
   equity: ReportSection;
   /** Profit not yet moved to retained earnings by a year-end close. */
   unclosedProfit: bigint;
+  /** The same, per column (one entry, under null, without columns). */
+  unclosedProfitBy: Map<string | null, bigint>;
+  /**
+   * By shop only: what makes each column balance. An entry split between shops (a sale at a
+   * shop, banked in an account that belongs to no shop) leaves each column out by its share;
+   * these add up to zero across the columns. Empty without columns.
+   */
+  sharedBy: Map<string | null, bigint>;
   totalEquity: Subtotal;
   totalLiabilitiesAndEquity: Subtotal;
   /** Assets − liabilities − equity. Always zero when the books are right. */
@@ -162,9 +170,10 @@ export type BalanceSheet = {
  * Balance sheet on a date: what the business owns (assets), owes (liabilities) and the
  * owners' share (equity). Pass totals for ALL accounts from the beginning up to the date,
  * in one column; income and expenses become "profit not yet closed" inside equity.
+ * With `byColumn` (totals from columns "location"), every amount is also kept per shop.
  */
-export function balanceSheet(totals: readonly AccountTotal[]): BalanceSheet {
-  const single = totals.map((t) => ({ ...t, column: null }));
+export function balanceSheet(totals: readonly AccountTotal[], options: { byColumn?: boolean } = {}): BalanceSheet {
+  const single = options.byColumn ? [...totals] : totals.map((t) => ({ ...t, column: null }));
   const currentAssets = section("currentAssets", accountGroupLabels.CURRENT_ASSET, single, ["CURRENT_ASSET"]);
   const fixedAssets = section("fixedAssets", accountGroupLabels.FIXED_ASSET, single, ["FIXED_ASSET"]);
   const otherAssets = section("otherAssets", accountGroupLabels.OTHER_ASSET, single, ["OTHER_ASSET"]);
@@ -180,15 +189,29 @@ export function balanceSheet(totals: readonly AccountTotal[]): BalanceSheet {
     { s: longTermLiabilities, sign: 1n },
   ]);
   const equity = section("equity", accountGroupLabels.EQUITY, single, ["EQUITY"]);
-  const unclosedProfit = profitAndLoss(single).netProfit.total;
+  const profit = profitAndLoss(single).netProfit;
+  const unclosedProfit = profit.total;
+  const columns = new Set<string | null>([...totalAssets.amounts.keys(), ...totalLiabilities.amounts.keys(), ...equity.totals.keys(), ...profit.amounts.keys()]);
+  const at = (m: Map<string | null, bigint>, c: string | null) => m.get(c) ?? 0n;
+  const sharedBy = new Map<string | null, bigint>();
+  if (options.byColumn) {
+    for (const c of columns) {
+      const gap = at(totalAssets.amounts, c) - at(totalLiabilities.amounts, c) - at(equity.totals, c) - at(profit.amounts, c);
+      if (gap !== 0n) sharedBy.set(c, gap);
+    }
+  }
   const totalEquityValue = equity.total + unclosedProfit;
+  const equityBy = new Map<string | null, bigint>();
+  for (const c of columns) equityBy.set(c, at(equity.totals, c) + at(profit.amounts, c) + at(sharedBy, c));
   const totalEquity: Subtotal = {
     key: "totalEquity",
     title: "Total equity",
-    amounts: new Map([[null, totalEquityValue]]),
+    amounts: options.byColumn ? equityBy : new Map([[null, totalEquityValue]]),
     total: totalEquityValue,
   };
   const both = totalLiabilities.total + totalEquityValue;
+  const bothBy = new Map<string | null, bigint>();
+  for (const c of columns) bothBy.set(c, at(totalLiabilities.amounts, c) + at(equityBy, c));
   return {
     currentAssets,
     fixedAssets,
@@ -199,11 +222,13 @@ export function balanceSheet(totals: readonly AccountTotal[]): BalanceSheet {
     totalLiabilities,
     equity,
     unclosedProfit,
+    unclosedProfitBy: options.byColumn ? profit.amounts : new Map([[null, unclosedProfit]]),
+    sharedBy,
     totalEquity,
     totalLiabilitiesAndEquity: {
       key: "totalLE",
       title: "Total liabilities & equity",
-      amounts: new Map([[null, both]]),
+      amounts: options.byColumn ? bothBy : new Map([[null, both]]),
       total: both,
     },
     difference: totalAssets.total - both,
@@ -217,9 +242,23 @@ export function isCashAccount(code: string, type: AccountType): boolean {
   return type === "ASSET" && /^10\d\d$/.test(code);
 }
 
-export type CashLine = { code: string; name: string; type: AccountType; debit: bigint; credit: bigint };
+export type CashLine = {
+  code: string;
+  name: string;
+  type: AccountType;
+  debit: bigint;
+  credit: bigint;
+  /** The line's shop (null = the whole company), for cash flow by shop. */
+  locationId?: string | null;
+};
 
-export type CashFlowRow = { key: string; title: string; amount: bigint };
+export type CashFlowRow = {
+  key: string;
+  title: string;
+  amount: bigint;
+  /** Per shop: each line counts for the shop it is tagged with (null = no shop). */
+  amounts: Map<string | null, bigint>;
+};
 
 const cashHeadings: Record<string, string> = {
   sales: "Sales received",
@@ -267,6 +306,7 @@ function cashHeading(line: CashLine & { group: AccountGroup }): string {
  */
 export function cashFlow(entries: readonly (readonly (CashLine & { group: AccountGroup })[])[]): CashFlowRow[] {
   const sums = new Map<string, bigint>();
+  const byShop = new Map<string, Map<string | null, bigint>>();
   for (const lines of entries) {
     const cashChange = lines
       .filter((l) => isCashAccount(l.code, l.type))
@@ -276,11 +316,14 @@ export function cashFlow(entries: readonly (readonly (CashLine & { group: Accoun
       if (isCashAccount(l.code, l.type)) continue;
       const key = cashHeading(l);
       sums.set(key, (sums.get(key) ?? 0n) + l.credit - l.debit);
+      const shops = byShop.get(key) ?? new Map<string | null, bigint>();
+      addTo(shops, l.locationId ?? null, l.credit - l.debit);
+      byShop.set(key, shops);
     }
   }
   return Object.entries(cashHeadings)
-    .map(([key, title]) => ({ key, title, amount: sums.get(key) ?? 0n }))
-    .filter((r) => r.amount !== 0n);
+    .map(([key, title]) => ({ key, title, amount: sums.get(key) ?? 0n, amounts: byShop.get(key) ?? new Map() }))
+    .filter((r) => r.amount !== 0n || [...r.amounts.values()].some((v) => v !== 0n));
 }
 
 // ─── Periods ────────────────────────────────────────────────────────────────
