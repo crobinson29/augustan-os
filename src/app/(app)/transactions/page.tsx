@@ -7,6 +7,7 @@ import { db } from "@/lib/db";
 import { formatMoney, money } from "@/lib/money";
 import { hasRole } from "@/lib/roles";
 import { requireMember } from "@/lib/session";
+import { pendingCount } from "@/modules/finance/approvals-data";
 import { whyNotEditable } from "@/modules/finance/corrections";
 import { formatEntryNumber, toDateInput, totals } from "@/modules/finance/journal";
 import { EntryForm } from "./entry-form";
@@ -40,6 +41,7 @@ async function TransactionsView({
   // Edits are kept as corrections; the replaced versions are hidden unless asked for.
   const showHistory = one(params.history) === "1";
 
+  const waiting = await pendingCount(organization.id);
   const entities = await db.entity.findMany({
     where: { organizationId: organization.id, archivedAt: null },
     orderBy: { name: "asc" },
@@ -112,13 +114,27 @@ async function TransactionsView({
         </nav>
       ) : null}
 
+      {waiting > 0 ? (
+        <p className="rounded-lg bg-warn-soft px-3 py-2 text-sm text-warn">
+          {waiting === 1 ? "1 entry is" : `${waiting} entries are`} waiting for approval.{" "}
+          <Link href="/transactions/approvals" className="font-medium underline">
+            See them
+          </Link>
+        </p>
+      ) : null}
+
       {canRecord ? (
         <section className="rounded-lg border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-950">
           <div className="mb-3 flex items-center justify-between gap-3">
             <h2 className="text-sm font-semibold">Record a transaction</h2>
-            <Link href={`/transactions/import?entity=${entity.id}`} className="text-sm underline">
-              Import a Bank or POS file
-            </Link>
+            <span className="flex gap-4">
+              <Link href="/transactions/approvals" className="text-sm underline">
+                Waiting for approval
+              </Link>
+              <Link href={`/transactions/import?entity=${entity.id}`} className="text-sm underline">
+                Import a Bank or POS file
+              </Link>
+            </span>
           </div>
           <EntryForm
             entityId={entity.id}

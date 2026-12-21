@@ -508,7 +508,16 @@ PDFs come from our own small writer ([src/lib/pdf.ts](src/lib/pdf.ts)), no packa
   [reconcile.ts](src/modules/finance/reconcile.ts), data in reconcile-data.ts. Bank-imported lines are
   ticked to start; Finish only at a $0.00 difference; finished lines can't be edited or reversed
   (`reverseEntry` refuses); Undo the newest (admins). Audited as "close" / "reopen".
-- Still to build: **D** journal entries with approval (off by default), **C** month-end close checklist.
+- **D. Journal entries with approval** (off by default): Settings → **Approvals** per company
+  (`Entity.approvalRequired`, `approvalMinAmount` cents; turning on needs 2+ admins/owners). While on,
+  typed-in entries and edits are saved as `entry_drafts` (`draftIfNeeded` in
+  [approvals-data.ts](src/modules/finance/approvals-data.ts); rules in [approvals.ts](src/modules/finance/approvals.ts),
+  tests in `tests/approvals.test.ts`) and wait on **Transactions → Waiting for approval**
+  (`/transactions/approvals`). An admin or owner other than the author approves (posts via `postEntry`,
+  or `correctEntry` for an edit; claimed with `updateMany` so it can't post twice) or rejects with a
+  reason; the author can withdraw. Imports, invoices, bills and payroll are not affected. Audited
+  ("approve", "reject").
+- Still to build: **C** month-end close checklist.
 
 ## No brand or company names on screen (2026-12-21, user rule)
 

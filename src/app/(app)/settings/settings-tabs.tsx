@@ -1,10 +1,11 @@
-// The tabs of Settings: the organization itself, and the POS connection (Toast's automatic
-// daily sales import).
+// The tabs of Settings: the organization itself, the POS connection (automatic daily sales)
+// and approvals for typed-in entries.
 import Link from "next/link";
 
 const tabs = [
   { key: "organization", label: "Organization", href: "/settings" },
   { key: "pos", label: "POS Connection", href: "/settings/pos" },
+  { key: "approvals", label: "Approvals", href: "/settings/approvals" },
 ] as const;
 
 export function SettingsTabs({ active }: { active: (typeof tabs)[number]["key"] }) {

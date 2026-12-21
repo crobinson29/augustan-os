@@ -190,6 +190,11 @@ model Entity {
   brandFundRateBps   Int?      @map("brand_fund_rate_bps")
   /// Set by a year-end close: nothing dated on or before this day can be recorded.
   booksClosedThrough DateTime? @map("books_closed_through") @db.Date
+  /// Typed-in entries and edits wait for an admin or owner (not the person who typed them)
+  /// before they are recorded. Off by default. Set on Settings → Approvals.
+  approvalRequired   Boolean   @default(false) @map("approval_required")
+  /// Only entries of at least this many cents need approval (0 = all of them).
+  approvalMinAmount  BigInt    @default(0) @map("approval_min_amount")
   archivedAt         DateTime? @map("archived_at")
   createdAt          DateTime  @default(now()) @map("created_at")
   updatedAt          DateTime  @updatedAt @map("updated_at")
@@ -200,6 +205,7 @@ model Entity {
   entries         JournalEntry[]
   yearEndCloses   YearEndClose[]
   reconciliations BankReconciliation[]
+  entryDrafts     EntryDraft[]
   invoices        Invoice[]
   budgets         Budget[]
   employees       Employee[]
@@ -965,4 +971,43 @@ model AppMaintenance {
   startedAt DateTime @default(now()) @map("started_at") @db.Timestamptz(3)
 
   @@map("app_maintenance")
+}
+
+enum DraftStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  WITHDRAWN
+}
+
+/// A typed-in entry (or an edit of one) waiting for approval. Nothing is in the books until an
+/// admin or owner other than its author approves it: then it is posted through postEntry
+/// (or correctEntry for an edit) and journalEntryId points at the result. Rules in
+/// src/modules/finance/approvals.ts.
+model EntryDraft {
+  id             String      @id @default(uuid(7)) @db.Uuid
+  organizationId String      @map("organization_id") @db.Uuid
+  entityId       String      @map("entity_id") @db.Uuid
+  kind           EntryKind
+  date           DateTime    @db.Date
+  memo           String
+  /// [{ accountId, locationId, debit, credit }] with amounts as cent strings.
+  lines          Json
+  /// Total of the debits, in cents (for the list and the minimum amount).
+  amount         BigInt
+  /// Set when the draft is an edit of this entry.
+  correctsId     String?     @map("corrects_id") @db.Uuid
+  status         DraftStatus @default(PENDING)
+  createdById    String      @map("created_by_id") @db.Uuid
+  createdAt      DateTime    @default(now()) @map("created_at")
+  decidedById    String?     @map("decided_by_id") @db.Uuid
+  decidedAt      DateTime?   @map("decided_at")
+  /// The reason given when rejecting.
+  note           String?
+  journalEntryId String?     @unique @map("journal_entry_id") @db.Uuid
+
+  entity Entity @relation(fields: [entityId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, status])
+  @@map("entry_drafts")
 }

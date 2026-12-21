@@ -16,6 +16,8 @@ import {
 } from "@/modules/finance/journal";
 import { readLineRows, type LineRow } from "@/modules/finance/corrections";
 import { correctEntry, PostingError, postEntry, reverseEntry } from "@/modules/finance/post-entry";
+import { SENT_FOR_APPROVAL } from "@/modules/finance/approvals";
+import { draftIfNeeded } from "@/modules/finance/approvals-data";
 
 export type EntryFormValues = {
   kind: "MONEY_IN" | "MONEY_OUT" | "TRANSFER";
@@ -119,6 +121,12 @@ export async function recordEntry(
 
   let number: number;
   try {
+    // With approval on (Settings → Approvals), the entry waits as a draft instead.
+    const draftId = await draftIfNeeded(ctx, { entityId: entity.id, kind: values.kind, date, memo: values.memo, lines });
+    if (draftId) {
+      refresh();
+      return { saved: SENT_FOR_APPROVAL, values: { ...values, amount: "", memo: "", accountB: "" } };
+    }
     const entry = await db.$transaction((tx) =>
       postEntry(tx, {
         organizationId: ctx.organization.id,
@@ -212,6 +220,15 @@ export async function editEntry(_previous: EditFormState, form: FormData): Promi
 
   let replacementId: string;
   try {
+    const draftId = await draftIfNeeded(ctx, {
+      entityId: entity.id,
+      kind: original.kind,
+      date,
+      memo,
+      lines,
+      correctsId: original.id,
+    });
+    if (draftId) redirect("/transactions/approvals?sent=1");
     const { replacement } = await db.$transaction((tx) =>
       correctEntry(tx, { organizationId: ctx.organization.id, entryId: original.id, date, memo, lines, actorId: ctx.user.id }),
     );

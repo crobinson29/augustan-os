@@ -56,7 +56,9 @@ async function EntryDetail({
 }) {
   const { organization, role } = await requireMember();
   const { id } = await params;
-  const justEdited = (await searchParams).edited === "1";
+  const query = await searchParams;
+  const justEdited = query.edited === "1";
+  const justApproved = query.approved === "1";
   if (!/^[0-9a-f-]{36}$/i.test(id)) notFound();
 
   // Only entries in the signed-in user's own organization.
@@ -122,6 +124,11 @@ async function EntryDetail({
       {justEdited ? (
         <p role="status" className="rounded-lg bg-good-soft px-3 py-2 text-sm text-good">
           Saved. The original was cancelled on its own date and this version recorded in its place.
+        </p>
+      ) : null}
+      {justApproved ? (
+        <p role="status" className="rounded-lg bg-good-soft px-3 py-2 text-sm text-good">
+          Approved and recorded in the books.
         </p>
       ) : null}
       {entry.correctedBy ? (
