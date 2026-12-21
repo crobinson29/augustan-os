@@ -2,6 +2,7 @@
 
 import { useActionState, useState } from "react";
 import { Field, FormError, inputClass } from "@/components/form";
+import { maskedTaxId } from "@/lib/tax-ids";
 import {
   changePay,
   createEmployee,
@@ -52,10 +53,13 @@ export function EmployeeForm({
   shops,
   states,
   filingStatuses,
+  ssnLast4,
 }: {
   id?: string;
   entityId: string;
   initial: Values;
+  /** Last 4 digits of the saved Social Security number; the number never comes to the browser. */
+  ssnLast4?: string | null;
   shops: Option[];
   states: Option[];
   filingStatuses: Option[];
@@ -115,6 +119,21 @@ export function EmployeeForm({
         <Field label="ZIP code">
           <input name="postalCode" defaultValue={t("postalCode")} className={inputClass} />
         </Field>
+      </fieldset>
+
+      <fieldset className="grid gap-3 sm:grid-cols-2">
+        <legend className="mb-2 text-sm font-semibold text-ink">Social Security number</legend>
+        <p className="-mt-1 text-xs text-muted sm:col-span-2">
+          For the W-2. Saved encrypted; screens only ever show the last 4 digits.
+        </p>
+        <Field label={ssnLast4 ? `Saved: ${maskedTaxId("SSN", ssnLast4)}` : "Not entered yet"} hint={ssnLast4 ? "Leave blank to keep it, or type a new one to replace it." : undefined}>
+          <input name="ssn" autoComplete="off" inputMode="numeric" spellCheck={false} className={inputClass} placeholder="###-##-####" />
+        </Field>
+        {ssnLast4 ? (
+          <label className="flex items-center gap-2 self-end pb-2 text-sm">
+            <input type="checkbox" name="ssnRemove" /> Remove the saved number
+          </label>
+        ) : null}
       </fieldset>
 
       <fieldset className="grid gap-3 sm:grid-cols-2">

@@ -5,7 +5,10 @@ import { redirect } from "next/navigation";
 import { Prisma } from "@/generated/prisma/client";
 import { recordAudit } from "@/lib/audit";
 import { db } from "@/lib/db";
+import { hasRole } from "@/lib/roles";
+import { removeSensitive, saveSensitive } from "@/lib/sensitive-data";
 import { requireRole } from "@/lib/session";
+import { readTaxIdChange, type TaxIdKind } from "@/lib/tax-ids";
 import { readContact, type ContactFormText } from "@/modules/operations/contacts";
 
 export type ContactFormState = { error?: string; saved?: boolean; values?: ContactFormText };
@@ -35,6 +38,21 @@ async function unknownAccount(organizationId: string, code: string | null): Prom
     select: { id: true },
   });
   return found ? null : `There is no account ${code}. Pick one from the list.`;
+}
+
+/**
+ * The vendor tax ID boxes (admins and owners only): blank keeps the saved number, the Remove
+ * box deletes it. The number is never sent back to the form or written to the audit log.
+ */
+function taxIdFromForm(form: FormData, existing: { taxIdKind: TaxIdKind | null; taxIdLast4: string | null }) {
+  const typed = String(form.get("taxId") ?? "");
+  const remove = form.get("taxIdRemove") === "on";
+  const kind: TaxIdKind = form.get("taxIdKind") === "SSN" ? "SSN" : "EIN";
+  const change = readTaxIdChange(kind, typed, remove);
+  if ("keep" in change && existing.taxIdLast4 && form.has("taxIdKind") && kind !== existing.taxIdKind) {
+    return { error: "Type the number again to change between EIN and SSN." };
+  }
+  return { kind, change, touched: typed.trim() !== "" || remove };
 }
 
 const isDuplicate = (e: unknown) => e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002";
@@ -88,9 +106,24 @@ export async function updateContact(_prev: ContactFormState, form: FormData): Pr
   if (!result.values.isVendor && used.some((u) => u.kind === "BILL")) {
     return { error: `${existing.name} has bills, so they stay a vendor.`, values: text };
   }
+  const tax = taxIdFromForm(form, existing);
+  if ("error" in tax) return { error: tax.error, values: text };
+  if ("error" in tax.change) return { error: tax.change.error, values: text };
+  if (tax.touched && !hasRole(ctx.role, "ADMIN")) return { error: "Only admins and owners can change a tax ID.", values: text };
+  if ("digits" in tax.change && !result.values.isVendor) return { error: "Only vendors have a tax ID here.", values: text };
+  const owner = { organizationId: ctx.organization.id, contactId: existing.id };
+  const taxIdNote = "digits" in tax.change ? (existing.taxIdLast4 ? "changed" : "set") : "remove" in tax.change && existing.taxIdLast4 ? "removed" : undefined;
+  const taxData =
+    "digits" in tax.change
+      ? { taxIdKind: tax.kind, taxIdLast4: tax.change.last4 }
+      : "remove" in tax.change
+        ? { taxIdKind: null, taxIdLast4: null }
+        : {};
   try {
     await db.$transaction(async (tx) => {
-      await tx.contact.update({ where: { id: existing.id }, data: result.values });
+      if ("digits" in tax.change) await saveSensitive(tx, owner, tax.change.digits);
+      if ("remove" in tax.change) await removeSensitive(tx, owner);
+      await tx.contact.update({ where: { id: existing.id }, data: { ...result.values, ...taxData } });
       await recordAudit(tx, {
         organizationId: ctx.organization.id,
         actorId: ctx.user.id,
@@ -107,7 +140,7 @@ export async function updateContact(_prev: ContactFormState, form: FormData): Pr
           is1099: existing.is1099,
           w9OnFile: existing.w9OnFile,
         },
-        after: result.values,
+        after: { ...result.values, ...(taxIdNote ? { taxId: taxIdNote } : {}) },
       });
     });
   } catch (e) {

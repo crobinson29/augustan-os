@@ -139,9 +139,19 @@ describe("1099 list", () => {
     ]);
     const csv = vendor1099Csv(rows, 2026, (c) => (Number(c) / 100).toFixed(2));
     expect(csv).toEqual([
-      ["Vendor", "Year", "Nonemployee compensation (box 1)", "Paid by card (left out)", "W-9 on file"],
-      ["Cleaner", "2026", "2100.00", "500.00", "No"],
+      ["Vendor", "Year", "Nonemployee compensation (box 1)", "Paid by card (left out)", "W-9 on file", "Tax ID"],
+      ["Cleaner", "2026", "2100.00", "500.00", "No", "Admins and owners only"],
     ]);
+  });
+  it("puts tax IDs in the 1099 file for admins, and says when one is missing", () => {
+    const rows = vendor1099s([pay("Cleaner", { amount: 300_000n, taxIdKind: "EIN", taxIdLast4: "6789" }), pay("Painter", { amount: 300_000n })], 2026);
+    const fmt = (c: bigint) => (Number(c) / 100).toFixed(2);
+    const csv = vendor1099Csv(rows, 2026, fmt, new Map([[rows.find((r) => r.name === "Cleaner")!.contactId, "123456789"]]));
+    expect(csv.slice(1).map((r) => [r[0], r[5]])).toEqual([
+      ["Cleaner", "EIN 12-3456789"],
+      ["Painter", "Missing"],
+    ]);
+    expect(rows.find((r) => r.name === "Cleaner")).toMatchObject({ taxIdKind: "EIN", taxIdLast4: "6789" });
   });
   it("adds up bills per month", () => {
     expect(

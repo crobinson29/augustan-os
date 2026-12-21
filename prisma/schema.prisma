@@ -122,6 +122,7 @@ model Organization {
   contacts        Contact[]
   documents       Document[]
   toastConnection ToastConnection?
+  sensitiveIds    SensitiveId[]
 
   @@map("organizations")
 }
@@ -520,29 +521,57 @@ model ReconciliationLine {
 
 /// Someone the business sells to (customer), buys from (vendor), or both.
 /// Shared by all the organization's companies.
+/// An employee's Social Security number or a vendor's tax ID, encrypted (src/lib/sensitive.ts),
+/// bound to the organization and the record. Kept apart so no ordinary query ever loads it:
+/// only saving and the W-2 / 1099 files read this table.
+model SensitiveId {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  employeeId     String?  @unique @map("employee_id") @db.Uuid
+  contactId      String?  @unique @map("contact_id") @db.Uuid
+  sealed         String
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  employee     Employee?    @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  contact      Contact?     @relation(fields: [contactId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId])
+  @@map("sensitive_ids")
+}
+
+enum TaxIdKind {
+  SSN
+  EIN
+}
+
 model Contact {
-  id                 String    @id @default(uuid(7)) @db.Uuid
-  organizationId     String    @map("organization_id") @db.Uuid
+  id                 String     @id @default(uuid(7)) @db.Uuid
+  organizationId     String     @map("organization_id") @db.Uuid
   name               String
-  isCustomer         Boolean   @default(false) @map("is_customer")
-  isVendor           Boolean   @default(false) @map("is_vendor")
+  isCustomer         Boolean    @default(false) @map("is_customer")
+  isVendor           Boolean    @default(false) @map("is_vendor")
   email              String?
   phone              String?
   /// Postal address, printed on invoices. Several lines.
   address            String?
   notes              String?
   /// Days until payment is due, e.g. 30 ("net 30"). Used to suggest due dates.
-  paymentTermsDays   Int       @default(30) @map("payment_terms_days")
+  paymentTermsDays   Int        @default(30) @map("payment_terms_days")
   /// For vendors: the account their bills usually go to, by code (e.g. "5000"), so it works
   /// in every company. Fills in new bills and imported ones.
-  defaultAccountCode String?   @map("default_account_code")
+  defaultAccountCode String?    @map("default_account_code")
   /// Paid for services (not goods): payments go on a 1099-NEC once the year's total reaches the threshold.
-  is1099             Boolean   @default(false) @map("is_1099")
-  /// A W-9 is on file (kept outside Augustan: it holds a tax ID, which isn't stored yet).
-  w9OnFile           Boolean   @default(false) @map("w9_on_file")
-  archivedAt         DateTime? @map("archived_at")
-  createdAt          DateTime  @default(now()) @map("created_at")
-  updatedAt          DateTime  @updatedAt @map("updated_at")
+  is1099             Boolean    @default(false) @map("is_1099")
+  /// A W-9 is on file (the form itself is kept outside Augustan).
+  w9OnFile           Boolean    @default(false) @map("w9_on_file")
+  /// Vendors: the kind and last 4 digits of the tax ID from their W-9; the number is in SensitiveId.
+  taxIdKind          TaxIdKind? @map("tax_id_kind")
+  taxIdLast4         String?    @map("tax_id_last4")
+  archivedAt         DateTime?  @map("archived_at")
+  createdAt          DateTime   @default(now()) @map("created_at")
+  updatedAt          DateTime   @updatedAt @map("updated_at")
 
   organization   Organization    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   invoices       Invoice[]
@@ -550,6 +579,7 @@ model Contact {
   suppliedItems  InventoryItem[]
   purchaseOrders PurchaseOrder[]
   documents      Document[]
+  sensitiveId    SensitiveId?
   user           User?           @relation(fields: [userId], references: [id])
   userId         String?         @db.Uuid
 
@@ -869,7 +899,8 @@ model Employee {
   /// Two-letter state code of their home (can differ from the work state).
   homeState         String       @default("") @map("home_state")
   postalCode        String       @default("") @map("postal_code")
-  // Social Security numbers are not stored yet: they need encryption first (see CLAUDE.md).
+  /// Last 4 digits of their Social Security number (or ITIN); the number itself is in SensitiveId.
+  ssnLast4          String?      @map("ssn_last4")
   hourlyRate        BigInt       @map("hourly_rate")
   hiredOn           DateTime     @map("hired_on") @db.Date
   /// Last day worked. Empty while they still work here.
@@ -895,11 +926,12 @@ model Employee {
   createdAt         DateTime     @default(now()) @map("created_at")
   updatedAt         DateTime     @updatedAt @map("updated_at")
 
-  entity     Entity              @relation(fields: [entityId], references: [id], onDelete: Cascade)
-  location   Location            @relation(fields: [locationId], references: [id], onDelete: NoAction)
-  payChanges EmployeePayChange[]
-  payLines   PayRunLine[]
-  shifts     Shift[]
+  entity      Entity              @relation(fields: [entityId], references: [id], onDelete: Cascade)
+  location    Location            @relation(fields: [locationId], references: [id], onDelete: NoAction)
+  payChanges  EmployeePayChange[]
+  sensitiveId SensitiveId?
+  payLines    PayRunLine[]
+  shifts      Shift[]
 
   @@index([entityId, terminatedOn])
   @@map("employees")

@@ -14,7 +14,7 @@ export async function vendorPayments(organizationId: string, year: number, entit
       date: true,
       amount: true,
       account: { select: { code: true, type: true } },
-      invoice: { select: { contact: { select: { id: true, name: true, is1099: true, w9OnFile: true } } } },
+      invoice: { select: { contact: { select: { id: true, name: true, is1099: true, w9OnFile: true, taxIdKind: true, taxIdLast4: true } } } },
     },
   });
   return rows.map((r) => ({
@@ -22,6 +22,8 @@ export async function vendorPayments(organizationId: string, year: number, entit
     name: r.invoice.contact.name,
     is1099: r.invoice.contact.is1099,
     w9OnFile: r.invoice.contact.w9OnFile,
+    taxIdKind: r.invoice.contact.taxIdKind,
+    taxIdLast4: r.invoice.contact.taxIdLast4,
     date: r.date.toISOString().slice(0, 10),
     amount: r.amount,
     byCard: isCardAccount(r.account),

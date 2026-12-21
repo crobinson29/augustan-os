@@ -8,6 +8,8 @@ import { db } from "@/lib/db";
 import { createPasswordUser } from "@/lib/users";
 import { createDefaultChart } from "@/modules/finance/default-chart";
 import { postEntry } from "@/modules/finance/post-entry";
+import { saveSensitive } from "@/lib/sensitive-data";
+import { formatTaxId } from "@/lib/tax-ids";
 
 export type SeededOrg = {
   label: "Alpha" | "Bravo";
@@ -46,7 +48,7 @@ const PNG = Buffer.from(
   "hex",
 );
 
-async function seedOrg(label: "Alpha" | "Bravo", saleCents: bigint): Promise<SeededOrg> {
+async function seedOrg(label: "Alpha" | "Bravo", saleCents: bigint, ssn: string, taxId: string): Promise<SeededOrg> {
   const lower = label.toLowerCase();
   return db.$transaction(
     async (tx) => {
@@ -94,8 +96,9 @@ async function seedOrg(label: "Alpha" | "Bravo", saleCents: bigint): Promise<See
       });
 
       const contact = await tx.contact.create({
-        data: { organizationId: org.id, name: `${label} Vendor Co`, isVendor: true, isCustomer: true },
+        data: { organizationId: org.id, name: `${label} Vendor Co`, isVendor: true, isCustomer: true, taxIdKind: "EIN", taxIdLast4: taxId.slice(5) },
       });
+      await saveSensitive(tx, { organizationId: org.id, contactId: contact.id }, taxId);
       const line = (accountId: string) => ({
         create: [{ position: 0, description: `${label} line marker`, quantityMilli: 1000, unitPrice: 4321n, amount: 4321n, accountId }],
       });
@@ -115,8 +118,9 @@ async function seedOrg(label: "Alpha" | "Bravo", saleCents: bigint): Promise<See
         data: { entityId: entity.id, number: 1, contactId: contact.id, orderDate: day("2026-11-20"), memo: `${label} order marker` },
       });
       const employee = await tx.employee.create({
-        data: { entityId: entity.id, locationId: location.id, firstName: label, lastName: "Employee", hourlyRate: 1500n, hiredOn: day("2026-01-05") },
+        data: { entityId: entity.id, locationId: location.id, firstName: label, lastName: "Employee", hourlyRate: 1500n, hiredOn: day("2026-01-05"), ssnLast4: ssn.slice(5) },
       });
+      await saveSensitive(tx, { organizationId: org.id, employeeId: employee.id }, ssn);
       const payRun = await tx.payRun.create({
         data: {
           entityId: entity.id,
@@ -156,7 +160,8 @@ async function seedOrg(label: "Alpha" | "Bravo", saleCents: bigint): Promise<See
         password: temporaryPassword,
         entityId: entity.id,
         locationId: location.id,
-        markers: [label, dollars],
+        // The SSN and tax ID in full, either way they could be written.
+        markers: [label, dollars, ssn, formatTaxId("SSN", ssn), taxId, formatTaxId("EIN", taxId)],
         ids: {
           saleEntryId: sale.id,
           accountId: acct("4000"),
@@ -181,7 +186,7 @@ async function seedOrg(label: "Alpha" | "Bravo", saleCents: bigint): Promise<See
 
 /** Alpha sells $1,111.11 and Bravo $9,876.54, so either amount on the other's page is a leak. */
 export async function seedTwoOrgs(): Promise<{ a: SeededOrg; b: SeededOrg }> {
-  const a = await seedOrg("Alpha", 111_111n);
-  const b = await seedOrg("Bravo", 987_654n);
+  const a = await seedOrg("Alpha", 111_111n, "123451111", "123451112");
+  const b = await seedOrg("Bravo", 987_654n, "234564321", "234564322");
   return { a, b };
 }

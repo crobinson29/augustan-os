@@ -256,15 +256,27 @@ describe("state and W-2", () => {
     expect(t.stateTax).toBe(43_00n);
   });
 
-  it("writes the W-2 file with the W-3 totals and a note about SSNs", () => {
+  it("writes the W-2 file with the W-3 totals and says which SSNs are missing", () => {
     const people = new Map<string, TaxPerson>([
       ["a", { id: "a", firstName: "Ann", lastName: "Lee", shop: "S1", addressLine1: "1 Main", addressLine2: "", city: "Jackson", homeState: "MS", postalCode: "39201" }],
     ]);
     const csv = w2Csv(2026, w2s(taxed), people, { name: "Demo LLC", ein: null, address: null, stateIds: { withholding: null, unemployment: null } });
-    expect(csv).toContain('"Lee, Ann","1 Main, Jackson MS 39201",1900.00');
+    expect(csv).toContain('"Lee, Ann",Missing,"1 Main, Jackson MS 39201",1900.00');
     expect(csv).toContain("W-3 totals (2 forms)");
-    expect(csv).toContain("Social Security numbers aren't stored");
+    expect(csv).toContain("2 of 2 employees have no Social Security number in Augustan");
     expect(csv).toContain("Not set: add it in Payroll settings");
+  });
+
+  it("puts each saved SSN in full in the W-2 file, and warns to keep it private", () => {
+    const people = new Map<string, TaxPerson>([
+      ["a", { id: "a", firstName: "Ann", lastName: "Lee", shop: "S1", addressLine1: "", addressLine2: "", city: "", homeState: "", postalCode: "" }],
+    ]);
+    const forms = w2s(taxed);
+    const all = new Map(forms.map((f, i) => [f.employeeId, `12345678${i}`]));
+    const csv = w2Csv(2026, forms, people, { name: "Demo LLC", ein: null, address: null, stateIds: { withholding: null, unemployment: null } }, all);
+    expect(csv).toContain('"Lee, Ann",123-45-6780,');
+    expect(csv).toContain("This file holds Social Security numbers");
+    expect(csv).not.toContain("Missing");
   });
 });
 
