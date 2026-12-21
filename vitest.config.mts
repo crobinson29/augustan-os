@@ -13,5 +13,8 @@ export default defineConfig({
     // without the cache, so we turn it off.
     fsModuleCache: false,
     include: ["tests/**/*.test.ts", "src/**/*.test.ts"],
+    // The organization-isolation tests need their own database and the built app:
+    // npm run test:isolation (vitest.isolation.config.mts).
+    exclude: ["tests/isolation/**", "node_modules/**"],
   },
 });

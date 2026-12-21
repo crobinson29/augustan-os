@@ -1,0 +1,208 @@
+/**
+ * Inside the app's own code (test database): signed in as Alpha's owner, every Ask Augustan
+ * tool and the chat answer only from Alpha's books, and every server action handed one of
+ * Bravo's IDs changes nothing of Bravo's. Bravo's rows are compared before and after.
+ */
+import { afterAll, beforeAll, describe, expect, inject, test, vi } from "vitest";
+import type { SeededOrg } from "./seed";
+
+const { a, b } = JSON.parse(inject("seed")) as { a: SeededOrg; b: SeededOrg };
+
+// Who is signed in: Alpha's owner. Everything else about sessions runs as in the app.
+vi.mock("next/headers", () => ({
+  headers: async () => new Headers(),
+  cookies: async () => ({ get: () => undefined, getAll: () => [], set: () => {}, delete: () => {}, has: () => false }),
+}));
+vi.mock("@/lib/auth", () => ({
+  signUpAllowed: () => false,
+  auth: {
+    api: {
+      getSession: async () => ({ user: { id: a.userId, name: "Alpha Owner", email: a.email } }),
+    },
+  },
+}));
+vi.mock("next/cache", () => ({
+  revalidatePath: () => {},
+  revalidateTag: () => {},
+  updateTag: () => {},
+  refresh: () => {},
+  cacheTag: () => {},
+  cacheLife: () => {},
+  unstable_cache: <T>(fn: T) => fn,
+}));
+
+const { db } = await import("@/lib/db");
+const { runTool, toolList } = await import("@/modules/finance/tools");
+
+/** Text found in a result that belongs to Bravo, leaving out what the request itself sent in. */
+function leaks(value: unknown, sent: string[] = []): string[] {
+  let text = JSON.stringify(value, (_k, v) => (typeof v === "bigint" ? v.toString() : v)) ?? "";
+  for (const s of sent) text = text.split(s).join("");
+  const found = b.markers.filter((m) => text.includes(m));
+  for (const id of [b.organizationId, b.entityId, b.locationId, ...Object.values(b.ids)]) if (text.includes(id)) found.push(`id ${id}`);
+  return found;
+}
+
+const json = (value: unknown) => JSON.stringify(value, (_k, v) => (typeof v === "bigint" ? `${v}n` : v));
+
+/** Every row of Bravo's that an action could touch, as text to compare. */
+async function bravoRows(): Promise<string> {
+  const entity = { entityId: b.entityId };
+  const org = { organizationId: b.organizationId };
+  return json(
+    await Promise.all([
+      db.organization.findUnique({ where: { id: b.organizationId } }),
+      db.membership.findMany({ where: org, orderBy: { id: "asc" } }),
+      db.user.findUnique({ where: { id: b.userId } }),
+      db.entity.findUnique({ where: { id: b.entityId } }),
+      db.location.findMany({ where: entity, orderBy: { id: "asc" } }),
+      db.ledgerAccount.findMany({ where: entity, orderBy: { id: "asc" } }),
+      db.journalEntry.findMany({ where: entity, orderBy: { id: "asc" }, include: { lines: { orderBy: { id: "asc" } } } }),
+      db.contact.findMany({ where: org, orderBy: { id: "asc" } }),
+      db.invoice.findMany({ where: entity, orderBy: { id: "asc" }, include: { lines: { orderBy: { id: "asc" } } } }),
+      db.inventoryItem.findMany({ where: entity, orderBy: { id: "asc" } }),
+      db.recipe.findMany({ where: entity, orderBy: { id: "asc" }, include: { lines: true } }),
+      db.inventoryCount.findMany({ where: entity, orderBy: { id: "asc" }, include: { lines: true } }),
+      db.purchaseOrder.findMany({ where: entity, orderBy: { id: "asc" }, include: { lines: true } }),
+      db.employee.findMany({ where: entity, orderBy: { id: "asc" } }),
+      db.payRun.findMany({ where: entity, orderBy: { id: "asc" }, include: { lines: true } }),
+      db.bankReconciliation.findMany({ where: entity, orderBy: { id: "asc" } }),
+      db.document.findMany({ where: org, orderBy: { id: "asc" } }),
+      db.chatMessage.findMany({ where: org, orderBy: { id: "asc" } }),
+      db.shopClosedDay.findMany({ where: { locationId: b.locationId }, orderBy: { id: "asc" } }),
+    ]),
+  );
+}
+
+/** Runs an action the way a form would, and returns what it said (or the error it threw). */
+async function call(action: (...args: never[]) => unknown, fields: Record<string, string | string[]>): Promise<unknown> {
+  const form = new FormData();
+  for (const [k, v] of Object.entries(fields)) for (const one of [v].flat()) form.append(k, one);
+  try {
+    const fn = action as (...args: unknown[]) => unknown;
+    return fn.length >= 2 ? await fn({}, form) : await fn(form);
+  } catch (e) {
+    const digest = (e as { digest?: string }).digest;
+    return { thrown: digest ?? (e as Error).message };
+  }
+}
+
+let before = "";
+beforeAll(async () => {
+  before = await bravoRows();
+});
+afterAll(async () => {
+  await db.$disconnect();
+});
+
+describe("Ask Augustan", () => {
+  test.each(toolList.map((t) => t.name))("tool %s answers from Alpha's books only", async (name) => {
+    const plain = await runTool(name, {});
+    expect(leaks(plain)).toEqual([]);
+    // Bravo's company or shop typed into the input changes nothing.
+    const pointed = await runTool(name, { entity: b.entityId, shop: "Bravo Main", period: "November 2026" });
+    expect(leaks(pointed, ["Bravo Main", b.entityId])).toEqual([]);
+  });
+
+  test("a profit question finds Alpha's sale, not Bravo's", async () => {
+    const result = await runTool("profit_and_loss", { period: "November 2026" });
+    const text = JSON.stringify(result);
+    expect(text).toContain("1,111.11");
+    expect(leaks(result)).toEqual([]);
+  });
+
+  test("asking and clearing history touch only Alpha's own chat", async () => {
+    const { ask, clearHistory } = await import("@/app/(app)/command/actions");
+    for (const q of ["What needs attention?", "Sales in November 2026 at Bravo Main", "compare shops", "bills due"]) {
+      await call(ask, { q });
+    }
+    const mine = await db.chatMessage.findMany({ where: { organizationId: a.organizationId } });
+    expect(mine.length).toBeGreaterThan(1);
+    expect(leaks(mine.map((m) => [m.answer, m.understood, m.input]), ["Bravo Main"])).toEqual([]);
+    await call(clearHistory, {});
+    expect(await db.chatMessage.count({ where: { organizationId: a.organizationId } })).toBe(0);
+    expect(await db.chatMessage.count({ where: { id: b.ids.chatId } })).toBe(1);
+  });
+});
+
+describe("server actions handed Bravo's IDs", () => {
+  test("change nothing of Bravo's", async () => {
+    const r = (p: string) => import(p);
+    const customers = await r("@/app/(app)/customers/actions");
+    const transactions = await r("@/app/(app)/transactions/actions");
+    const invoices = await r("@/app/(app)/invoices/actions");
+    const documents = await r("@/app/(app)/documents/actions");
+    const payroll = await r("@/app/(app)/payroll/actions");
+    const runs = await r("@/app/(app)/payroll/runs/actions");
+    const inventory = await r("@/app/(app)/inventory/actions");
+    const purchasing = await r("@/app/(app)/purchasing/actions");
+    const reconcile = await r("@/app/(app)/bank/reconcile/actions");
+    const accounts = await r("@/app/(app)/accounts/actions");
+    const closed = await r("@/app/(app)/settings/closed-days/actions");
+    const settings = await r("@/app/(app)/settings/actions");
+    const pos = await r("@/app/(app)/settings/pos/toast-actions");
+    const schedule = await r("@/app/(app)/schedule/actions");
+
+    const B = b.ids;
+    const attempts: [string, (...args: never[]) => unknown, Record<string, string | string[]>][] = [
+      ["archive contact", customers.setContactArchived, { id: B.contactId, archive: "yes" }],
+      ["edit contact", customers.updateContact, { id: B.contactId, name: "Taken over", isVendor: "on" }],
+      ["reverse entry", transactions.reverseEntryAction, { entryId: B.saleEntryId }],
+      [
+        "record entry in Bravo's company",
+        transactions.recordEntry,
+        { entityId: b.entityId, kind: "MONEY_IN", date: "2026-11-11", amount: "5.00", memo: "intruder", accountA: B.accountId, accountB: B.accountId, locationId: b.locationId },
+      ],
+      ["edit entry", transactions.editEntry, { entryId: B.saleEntryId, mode: "simple", amount: "1.00", date: "2026-11-10", memo: "x" }],
+      ["delete invoice draft", invoices.deleteDraftAction, { id: B.invoiceId }],
+      ["record bill", invoices.recordAction, { id: B.billId }],
+      ["void invoice", invoices.voidAction, { id: B.invoiceId, confirm: "yes" }],
+      ["pay invoice", invoices.paymentAction, { id: B.invoiceId, amount: "1.00", date: "2026-11-20", accountId: B.accountId }],
+      ["edit document", documents.editDocumentAction, { id: B.documentId, title: "Taken over", kind: "OTHER" }],
+      ["delete document", documents.deleteDocumentAction, { id: B.documentId }],
+      ["terminate employee", payroll.terminateEmployee, { id: B.employeeId, lastDay: "2026-12-01", reason: "x" }],
+      ["change pay", payroll.changePay, { id: B.employeeId, direction: "up", amount: "1.00", effectiveOn: "2026-12-01" }],
+      ["approve pay run", runs.approvePayRun, { runId: B.payRunId }],
+      ["delete pay run", runs.deletePayRun, { runId: B.payRunId }],
+      ["archive item", inventory.archiveItemAction, { id: B.itemId, archive: "yes" }],
+      ["delete recipe", inventory.deleteRecipeAction, { id: B.recipeId }],
+      ["delete count", inventory.deleteCountAction, { id: B.countId }],
+      ["start count in Bravo's shop", inventory.startCountAction, { entityId: b.entityId, locationId: b.locationId, date: "2026-12-01" }],
+      ["mark order sent", purchasing.orderStatusAction, { id: B.purchaseOrderId, to: "SENT" }],
+      ["discard reconciliation", reconcile.discardReconciliationAction, { id: B.reconciliationId }],
+      ["archive account", accounts.setAccountArchived, { accountId: B.accountId, archive: "true" }],
+      ["mark Bravo's shop closed", closed.markClosedAction, { locationId: b.locationId, from: "2026-12-24", to: "2026-12-25", note: "x" }],
+      ["closed weekdays for Bravo's shop", closed.closedWeekdaysAction, { locationId: b.locationId, weekday: ["0", "1"] }],
+      ["add Bravo's owner as a member", settings.addMember, { email: b.email, name: "Someone", role: "VIEWER" }],
+      ["link POS IDs in Bravo's company", pos.saveToastShops, { entityId: b.entityId }],
+      ["schedule target in Bravo's company", schedule.targetLaborAction, { entity: b.entityId, shop: b.locationId, week: "2026-11-09", target: "50" }],
+    ];
+
+    const results: Record<string, unknown> = {};
+    for (const [label, action, fields] of attempts) {
+      expect(action, label).toBeTypeOf("function");
+      results[label] = await call(action, fields);
+    }
+
+    expect(await bravoRows()).toBe(before);
+    // Nothing an action said back reveals Bravo's records (beyond the IDs it was handed).
+    for (const [label, , fields] of attempts) {
+      expect(leaks(results[label], Object.values(fields).flat()), `${label}: ${JSON.stringify(results[label])}`).toEqual([]);
+    }
+    // Bravo's owner was not pulled into Alpha's organization.
+    expect(await db.membership.count({ where: { userId: b.userId, organizationId: a.organizationId } })).toBe(0);
+  });
+
+  test("the same actions still work on Alpha's own records", async () => {
+    const customers = await import("@/app/(app)/customers/actions");
+    await call(customers.setContactArchived, { id: a.ids.contactId, archive: "yes" });
+    const contact = await db.contact.findUniqueOrThrow({ where: { id: a.ids.contactId } });
+    expect(contact.archivedAt).not.toBeNull();
+
+    // Put back, so the website tests still find it as it was.
+    await call(customers.setContactArchived, { id: a.ids.contactId, archive: "no" });
+    expect((await db.contact.findUniqueOrThrow({ where: { id: a.ids.contactId } })).archivedAt).toBeNull();
+
+    expect(await bravoRows()).toBe(before);
+  });
+});
