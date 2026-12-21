@@ -1,5 +1,7 @@
 import Link from "next/link";
 import { Suspense } from "react";
+import { CompletenessBadge } from "@/components/completeness-badge";
+import { loadCompleteness } from "@/modules/finance/completeness-data";
 import { PageHeader } from "@/components/page-header";
 import { formatMoney, money } from "@/lib/money";
 import { hasRole } from "@/lib/roles";
@@ -17,7 +19,7 @@ import {
 import { formatBps } from "@/modules/finance/calculators";
 import { accountTotals, loadScope, readPeriod } from "@/modules/finance/report-data";
 import { quickPeriods } from "@/modules/finance/reports";
-import { Amount, ReportFilters, ReportTabs, ledgerHref } from "../report-parts";
+import { Amount, ReportDownloads, ReportFilters, ReportTabs, ledgerHref } from "../report-parts";
 
 export default function BudgetVsActualPage({ searchParams }: PageProps<"/reports/budget">) {
   return (
@@ -47,9 +49,10 @@ async function BudgetView({ searchParams }: { searchParams: PageProps<"/reports/
   const shop: string | null | undefined = shopValue === "" ? undefined : shopValue === "none" ? null : shopValue;
   const shopLabel = shopValue === "" ? "All shops" : shopValue === "none" ? "Whole company (no shop)" : shops.find((s) => s.id === shopValue)!.name;
 
-  const [amounts, actual] = await Promise.all([
+  const [amounts, actual, completeness] = await Promise.all([
     budgetAmountsFor({ entityIds: scope.entityIds, from, to, shop }),
     accountTotals({ scope, from, to, columns: "none", incomeAndExpenseOnly: true, locationId: shop }),
+    loadCompleteness(scope, from, to),
   ]);
   const report = budgetVsActual(budgetForPeriod(amounts, from, to), actual);
   const misses = biggestMisses(report);
@@ -145,6 +148,8 @@ async function BudgetView({ searchParams }: { searchParams: PageProps<"/reports/
         quick={quick}
         shop={single ? { value: shopValue, options: shops } : undefined}
       />
+      <CompletenessBadge result={completeness} />
+      <ReportDownloads report="budget" query={`${query}${shopValue ? `&shop=${shopValue}` : ""}`} />
 
       {!report.hasBudget ? (
         <p className="rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-200">

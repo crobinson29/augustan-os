@@ -200,3 +200,14 @@ export function shopColumns(
   if ([...used].some((c) => c === null)) columns.push({ id: null, label: "No shop" });
   return columns;
 }
+
+/** "Download CSV" and "Download PDF" for a report tab, with the page's own filters. */
+export function ReportDownloads({ report, query }: { report: "pl" | "bs" | "cf" | "budget"; query: string }) {
+  const href = (format: "csv" | "pdf") => `/reports/export?${new URLSearchParams({ report, format })}&${query}`;
+  return (
+    <p className="flex gap-3 text-xs">
+      <a href={href("csv")} className="text-accent hover:underline">Download CSV</a>
+      <a href={href("pdf")} className="text-accent hover:underline">Download PDF</a>
+    </p>
+  );
+}

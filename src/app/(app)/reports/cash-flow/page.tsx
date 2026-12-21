@@ -1,11 +1,13 @@
 import { Suspense } from "react";
+import { CompletenessBadge } from "@/components/completeness-badge";
+import { loadCompleteness } from "@/modules/finance/completeness-data";
 import { PageHeader } from "@/components/page-header";
 import { db } from "@/lib/db";
 import { requireMember } from "@/lib/session";
 import { parseEntryDate } from "@/modules/finance/journal";
 import { accountTotals, cashEntries, loadScope, readPeriod } from "@/modules/finance/report-data";
 import { cashFlow, isCashAccount, quickPeriods } from "@/modules/finance/reports";
-import { Amount, ReportFilters, ReportTabs, ShopViewToggle, ledgerHref, shopColumns } from "../report-parts";
+import { Amount, ReportDownloads, ReportFilters, ReportTabs, ShopViewToggle, ledgerHref, shopColumns } from "../report-parts";
 
 export default function CashFlowPage({ searchParams }: PageProps<"/reports/cash-flow">) {
   return (
@@ -29,10 +31,11 @@ async function CashFlowView({ searchParams }: { searchParams: PageProps<"/report
   const { from, to } = readPeriod(one(params.from), one(params.to), quick[1]);
   const dayBefore = new Date(parseEntryDate(from)!.getTime() - 86_400_000).toISOString().slice(0, 10);
 
-  const [rows, opening, closing] = await Promise.all([
+  const [rows, opening, closing, completeness] = await Promise.all([
     cashEntries(scope, from, to).then(cashFlow),
     accountTotals({ scope, from: null, to: dayBefore, columns: "none" }),
     accountTotals({ scope, from: null, to, columns: "none" }),
+    loadCompleteness(scope, from, to),
   ]);
   const cashBalances = (totals: typeof opening) => {
     const byCode = new Map<string, { name: string; amount: bigint }>();
@@ -66,6 +69,8 @@ async function CashFlowView({ searchParams }: { searchParams: PageProps<"/report
     <div className="mt-6 flex flex-col gap-4">
       <ReportTabs active="cf" query={query} />
       <ReportFilters action="/reports/cash-flow" scope={scope} mode="range" from={from} to={to} quick={quick} />
+      <CompletenessBadge result={completeness} />
+      <ReportDownloads report="cf" query={query} />
       {scope.locations?.length ? <ShopViewToggle action="/reports/cash-flow" query={query} byShop={byShop} /> : null}
       {byShop && anyCash ? (
         <section className="overflow-x-auto rounded-lg border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-950">

@@ -1,12 +1,14 @@
 import Link from "next/link";
 import { Suspense } from "react";
+import { CompletenessBadge } from "@/components/completeness-badge";
+import { loadCompleteness } from "@/modules/finance/completeness-data";
 import { db } from "@/lib/db";
 import { PageHeader } from "@/components/page-header";
 import { requireMember } from "@/lib/session";
 import { parseEntryDate, toDateInput } from "@/modules/finance/journal";
 import { accountTotals, loadScope, readPeriod } from "@/modules/finance/report-data";
 import { balanceSheet, quickPeriods, type ReportSection, type Subtotal } from "@/modules/finance/reports";
-import { Amount, ReportFilters, ReportTabs, ShopViewToggle, ledgerHref, shopColumns } from "../report-parts";
+import { Amount, ReportDownloads, ReportFilters, ReportTabs, ShopViewToggle, ledgerHref, shopColumns } from "../report-parts";
 
 export default function BalanceSheetPage({ searchParams }: PageProps<"/reports/balance-sheet">) {
   return (
@@ -53,6 +55,8 @@ async function BalanceSheetView({ searchParams }: { searchParams: PageProps<"/re
       : null;
   const profitFrom = lastClose ? toDateInput(new Date(lastClose.getTime() + 86_400_000)) : "2000-01-01";
   const bs = balanceSheet(totals, { byColumn: byShop });
+  // Checked for the month the date falls in.
+  const completeness = await loadCompleteness(scope, `${to.slice(0, 7)}-01`, to);
   const cur = scope.currency;
   const query = new URLSearchParams({ entity: scope.key, from: one(params.from) || lastMonth.from, to }).toString();
   const viewQuery = new URLSearchParams({ entity: scope.key, to }).toString();
@@ -92,6 +96,8 @@ async function BalanceSheetView({ searchParams }: { searchParams: PageProps<"/re
     <div className="mt-6 flex flex-col gap-4">
       <ReportTabs active="bs" query={query} />
       <ReportFilters action="/reports/balance-sheet" scope={scope} mode="date" to={to} quick={quick} />
+      <CompletenessBadge result={completeness} />
+      <ReportDownloads report="bs" query={viewQuery} />
       {toggle}
       {byShop ? (
         <ByShopSheet

@@ -29,6 +29,8 @@ import {
   type Variance,
 } from "@/modules/finance/budgets";
 import { toDateInput } from "@/modules/finance/journal";
+import { CompletenessBadge } from "@/components/completeness-badge";
+import { loadCompleteness } from "@/modules/finance/completeness-data";
 import { accountTotals, booksStartDate, cashOnDate, loadScope, monthlyAccountTotals, readPeriod } from "@/modules/finance/report-data";
 import { profitAndLoss, quickPeriods } from "@/modules/finance/reports";
 import { runTool } from "@/modules/finance/tools";
@@ -73,7 +75,7 @@ async function DashboardView({ searchParams }: { searchParams: PageProps<"/">["s
   const cashDayLastYear = yearEarlier(today)!;
   const hasCashLastYear = booksStart !== null && cashDayLastYear >= booksStart;
 
-  const [cash, cashLastYear, monthly, totals, beforeTotals, lastYearTotals] = await Promise.all([
+  const [cash, cashLastYear, monthly, totals, beforeTotals, lastYearTotals, completeness] = await Promise.all([
     cashOnDate(scope, today),
     hasCashLastYear ? cashOnDate(scope, cashDayLastYear) : null,
     // 24 months: the 12 up to the period's end, and the same 12 a year earlier.
@@ -81,6 +83,7 @@ async function DashboardView({ searchParams }: { searchParams: PageProps<"/">["s
     accountTotals({ scope, from, to, columns: byCompany ? "entity" : "location", incomeAndExpenseOnly: true }),
     before ? accountTotals({ scope, from: before.from, to: before.to, columns: "none", incomeAndExpenseOnly: true }) : null,
     lastYear ? accountTotals({ scope, from: lastYear.from, to: lastYear.to, columns: "none", incomeAndExpenseOnly: true }) : null,
+    loadCompleteness(scope, from, to),
   ]);
   const pl = profitAndLoss(totals);
   const costs = costBreakdown(totals);
@@ -401,6 +404,7 @@ async function DashboardView({ searchParams }: { searchParams: PageProps<"/">["s
           {scope.label} · {periodLabel}
         </p>
       </div>
+      <CompletenessBadge result={completeness} />
 
       <section aria-label="Key numbers" className="grid items-start gap-3 sm:grid-cols-2 xl:grid-cols-4">
         {moneyTiles.map((t) => (

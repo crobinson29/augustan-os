@@ -116,7 +116,7 @@ Shared test code lives in `tests/support/`.)
 
 ## Status: what's built and what's missing
 
-_Checked 2026-12-21: 726 tests passing._
+_Checked 2026-12-21: 739 tests passing._
 
 ### 1. Dashboard: mostly built
 
@@ -701,6 +701,22 @@ Eight more read-only tools in [tools-business.ts](src/modules/finance/tools-busi
   forecast going below zero (`cashFindings`), and documents expired or expiring within 30 days (`documentFindings`).
   New `FindingSource` kinds `bills`, `cash`, `documents`.
 - The AI system prompt and the period help mention the new tools; none of them writes anything.
+
+## Data completeness badge (2026-12-21)
+
+A yellow **Incomplete** badge (`CompletenessBadge`, src/components/completeness-badge.tsx) on the dashboard and the four
+report tabs (P&L, balance sheet (checked for the month of its date), cash flow, budget vs actual) lists what looks missing
+for the period. Rules in [completeness.ts](src/modules/finance/completeness.ts) (tests in `tests/completeness.test.ts`),
+data in completeness-data.ts. It never changes a figure.
+- Per shop: POS sales for every day, from the shop's first sale ever up to yesterday (monthly/weekly summary imports count
+  for the days their refs cover, via `refDays`): "POS sales missing Nov 3 to 5 for Riverside". Per finished month: any
+  payroll line (6000–6099) and any other cost line at each shop ("No payroll for Nov", "… at Riverside" when only some).
+- Per company, per finished month: any entry with source `BANK_IMPORT` ("No bank imports for Nov"; the demo has none).
+- Net margin above 60% (`HIGH_MARGIN_BPS`), for the total and each shop/company: "Check: costs may be missing (net margin …)".
+- **Report downloads**: "Download CSV" / "Download PDF" under each report tab's filters → `/reports/export?report=pl|bs|cf|budget&format=…`
+  (members, audited "export"). Tables built in report-export-data.ts from the same report functions as the pages; CSV and
+  PDF written by report-export.ts, the badge lines at the top (`completenessLines`). The by-shop views of the balance sheet
+  and cash flow download as the standard one-column view.
 
 ## No brand or company names on screen (2026-12-21, user rule)
 
