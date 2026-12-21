@@ -116,7 +116,7 @@ Shared test code lives in `tests/support/`.)
 
 ## Status: what's built and what's missing
 
-_Checked 2026-12-21: 679 tests passing._
+_Checked 2026-12-21: 695 tests passing._
 
 ### 1. Dashboard: mostly built
 
@@ -636,6 +636,27 @@ Bills (`/bills`) gained, with pure rules in [bills.ts](src/modules/operations/bi
   2026-12-21 (the last not published), manager Tue–Sat, shift leads two evenings, crew three 4-hour shifts; target 30%.
 - Not done: timecards / clock-in (actual vs scheduled), staff logins to see their schedule, shift swaps and availability, texting or
   emailing the schedule (needs an outside service).
+
+## Module 7: forecasting (2026-12-21)
+
+**Forecast** (`/forecast`, sidebar under Finance after Reports). Pure rules in [forecast.ts](src/modules/finance/forecast.ts)
+(tests in `tests/forecast.test.ts`), database side in forecast-data.ts. Amounts in P&L direction, like budgets.
+- **12-month P&L forecast** from this month on (`forecastMonths`), from the 24 finished months before today, per account
+  (`forecastAccounts`): revenue accounts by season (`seasonalForecast`; more than a year ahead, two years back × the trend twice);
+  discounts, cost of sales, labor (6000–6099), card and franchise fees at their share of net sales over the last 12 months; other
+  costs and other income at their 12-month monthly average. Accounts with nothing in 12 months are left out. Whole company or one
+  shop. Summary per month (`forecastSummary`) with last year (linked to the P&L) and the budget where there is one; every account
+  with its method under "Every account and how it was forecast".
+- **What if** (GET params `sales`, `food`, `labor`, `other`, % changes read by `readChange`) applied on top.
+- **13-week cash forecast** (whole company only, `cashForecast`): cash today (accounts 1000–1099) + each day's share of the
+  month's forecast net sales less cash costs (`cashMonths`: non-cash costs by account name, `isNonCash` = depreciation or
+  amortization, left out; other income added) − open bills by due date + open invoices by due date (overdue in week 1). Lowest week
+  and first week below zero (`cashLow`) on a tile. Loans, owner draws and tax payments are not included.
+- **Use as the budget** (admins/owners, confirm box): `saveForecastAsBudget` writes a year's 12 forecast months (whole dollars)
+  through `saveBudget` (audited) for the whole company or one shop, replacing every income and cost account. Only next year, or this
+  year in January (`budgetYears`), so finished months keep their budget. Refused when the year's budget is kept the other way
+  (by shop vs whole company) so nothing counts twice.
+- Not done: forecasts by day, labor forecasts from the schedule, loan schedules in the cash forecast, saved scenarios.
 
 ## No brand or company names on screen (2026-12-21, user rule)
 
