@@ -720,7 +720,12 @@ Bills (`/bills`) gained, with pure rules in [bills.ts](src/modules/operations/bi
 - **Saved scenarios** (table `forecast_scenarios`, per organization, unique name; migration `forecast_scenarios`): with a What if showing, members
   "Save these changes as" a name (same name replaces); each saved one links back to the page with its changes (`changeText`), says what it
   changes (`describeScenario`) and can be deleted. Audited (ForecastScenario).
-- Not done: forecasts by day, labor forecasts from the schedule.
+- **Next 14 days** (section on /forecast, one company; whole company or one shop): expected net sales per shop per day from
+  [daily-forecast.ts](src/modules/finance/daily-forecast.ts) (tests in `tests/daily-forecast.test.ts`; data in daily-forecast-data.ts):
+  same weekday 364 days back × the shop's trend (`trendBp`: last 28 finished days vs a year earlier, ±50%, 0 without enough of both),
+  else the budget for the day, else the same weekday's average over the last 4 weeks (`daySales`). Scheduled hours per day
+  (`scheduledLaborRange` in schedule-data.ts), and for admins/owners wages and labor % against `Entity.targetLaborBp`; notes for days with
+  sales expected and nobody scheduled, or labor over target (`dayNotes`).
 
 ## Module 8: documents and vendor management (2026-12-21)
 
