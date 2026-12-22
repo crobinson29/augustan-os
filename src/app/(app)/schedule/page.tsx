@@ -12,8 +12,12 @@ import { cellText, hoursText, laborPercent } from "@/modules/scheduling/schedule
 import { loadWeek } from "@/modules/scheduling/schedule-data";
 import { canSeePayroll } from "../payroll/shared";
 import { card, Notices, one, primary } from "../inventory/shared";
-import { copyWeekAction, publishWeekAction, saveWeekAction, targetLaborAction } from "./actions";
+import { emailConfigured } from "@/lib/email";
+import { copyWeekAction, emailScheduleAction, publishWeekAction, saveWeekAction, targetLaborAction } from "./actions";
 import { ScheduleTabs } from "./schedule-tabs";
+
+/** Emailing staff their shifts waits about half a second between emails (Resend free plan). */
+export const maxDuration = 60;
 
 const secondary = "rounded-md border border-zinc-300 px-3 py-2 text-sm hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800";
 const weekdayNames = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
@@ -275,6 +279,12 @@ async function Schedule({ searchParams }: { searchParams: PageProps<"/schedule">
           <a href={`/schedule/export?${new URLSearchParams({ entity: entity.id, shop: shop.id, week: first })}`} className={secondary}>
             Download for staff
           </a>
+          {week.week?.publishedAt && emailConfigured() ? (
+            <form action={emailScheduleAction}>
+              {hidden}
+              <button className={secondary}>Email staff their shifts</button>
+            </form>
+          ) : null}
           {others.length ? (
             <form method="get" action="/schedule" className="flex items-end gap-2">
               <input type="hidden" name="entity" value={entity.id} />

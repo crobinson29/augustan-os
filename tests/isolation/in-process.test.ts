@@ -247,6 +247,7 @@ describe("server actions handed Bravo's IDs", () => {
       ["rename Bravo's shop", orgSettings.saveShop, { entityId: a.entityId, id: b.locationId, name: "Taken over" }],
       ["archive Bravo's shop", orgSettings.setShopArchived, { id: b.locationId, archive: "1" }],
       ["link POS IDs in Bravo's company", pos.saveToastShops, { entityId: b.entityId }],
+      ["email Bravo's schedule", schedule.emailScheduleAction, { entity: b.entityId, shop: b.locationId, week: "2026-11-09" }],
       ["schedule target in Bravo's company", schedule.targetLaborAction, { entity: b.entityId, shop: b.locationId, week: "2026-11-09", target: "50" }],
       ["save timecards in Bravo's shop", timecards.saveTimecardsAction, { entity: b.entityId, shop: b.locationId, week: "2026-11-09" }],
       ["timecards from Bravo's schedule", timecards.copyScheduleAction, { entity: b.entityId, shop: b.locationId, week: "2026-11-09" }],

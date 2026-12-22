@@ -675,8 +675,12 @@ Bills (`/bills`) gained, with pure rules in [bills.ts](src/modules/operations/bi
   `clockAction` is the one server action without requireMember (listed in access-checks.test.ts). Saving a week on Timecards
   replaces its shifts, clocked ones included. `logging.serverFunctions: false` in next.config.ts: `next dev` would print typed PINs
   and SSNs. The demo has no clocks or PINs.
-- Not done: photos at clock-in, location checks (the tablet stays at the shop), staff logins to see their schedule, shift swaps and availability, texting or
-  emailing the schedule (needs an outside service).
+- **Email staff their shifts** (members, published weeks, email on): each person with shifts at the shop that week gets their own week
+  (every shop, off days, hours, no pay; `staffShiftsEmail`) at the email on their employee page (`emailWeekToStaff` in schedule-email-data.ts;
+  outbox kind `schedule:<shop>:<week>:<employee>:<published ms>`, so pressing again only retries failures and publishing again sends the new
+  version); people without an email are named. Audited with counts only.
+- Not done: photos at clock-in, location checks (the tablet stays at the shop), staff logins to see their schedule, shift swaps and availability, texting
+  the schedule (needs a paid service).
 
 ## Module 7: forecasting (2026-12-21)
 
