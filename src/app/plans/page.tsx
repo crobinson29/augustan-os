@@ -14,7 +14,7 @@ export const metadata: Metadata = { title: "Choose a plan · Augustan OS" };
 
 /**
  * Choose plan: each division with its monthly price. Subscribe (owners) opens Stripe Checkout;
- * paying brings the person back to Select a division with the division open.
+ * paying brings the person back to the Augustan OS home with the division open.
  */
 export default function PlansPage({ searchParams }: PageProps<"/plans">) {
   return (
@@ -30,7 +30,7 @@ export default function PlansPage({ searchParams }: PageProps<"/plans">) {
           <Plans searchParams={searchParams} />
         </Suspense>
         <p className="mt-4.5 flex gap-4">
-          <Link href="/divisions" className="min-h-8 text-[13.5px] text-muted underline underline-offset-3 hover:text-ink">Select a division</Link>
+          <Link href="/os" className="min-h-8 text-[13.5px] text-muted underline underline-offset-3 hover:text-ink">Augustan OS home</Link>
           <SignOutButton className="min-h-8 text-[13.5px] text-muted underline underline-offset-3 hover:text-ink disabled:opacity-50" />
         </p>
       </div>

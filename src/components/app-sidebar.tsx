@@ -64,10 +64,10 @@ export function AppSidebar({ footer }: { footer?: React.ReactNode }) {
         </Link>
       </div>
       <Link
-        href="/divisions"
+        href="/os"
         className="mx-3 mt-1.5 mb-2.5 flex min-h-10 items-center gap-2 rounded-lg border border-[#243049] bg-[#111a2e] px-2.5 py-2 text-[13.5px] font-medium text-[#e6ebf4] hover:border-[#3b5bdb]"
       >
-        <span aria-hidden="true">‹</span> Divisions
+        <span aria-hidden="true">‹</span> Augustan OS
         <span className="ml-auto font-normal text-[#8592a8]">Finance</span>
       </Link>
       {/* Reading the current address can wait for the request (e.g. /accounts/<id>),

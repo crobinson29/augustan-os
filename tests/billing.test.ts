@@ -22,7 +22,7 @@ describe("divisionForPath", () => {
     }
   });
   it("leaves plan, billing, password and sign-in pages open", () => {
-    for (const p of ["/divisions", "/plans", "/settings/billing", "/billing/return", "/account", "/onboarding", "/sign-in", "/clock/abc", "/api/stripe/webhook", "/record-not-found"]) {
+    for (const p of ["/os", "/divisions", "/plans", "/settings/billing", "/billing/return", "/account", "/onboarding", "/sign-in", "/clock/abc", "/api/stripe/webhook", "/record-not-found"]) {
       expect(divisionForPath(p)).toBeNull();
     }
   });

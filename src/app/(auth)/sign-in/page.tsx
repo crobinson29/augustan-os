@@ -27,7 +27,7 @@ export default function SignInPage() {
       setPending(false);
       return;
     }
-    router.push("/divisions");
+    router.push("/os");
     router.refresh();
   }
 

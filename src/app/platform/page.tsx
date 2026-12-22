@@ -25,7 +25,7 @@ export default function PlatformPage({ searchParams }: PageProps<"/platform">) {
         <Logo size={28} />
         <Wordmark className="text-[16px]" />
         <span className="ml-2 rounded-full bg-zinc-900 px-2.5 py-0.5 text-xs text-white dark:bg-zinc-100 dark:text-zinc-900">Platform admin</span>
-        <Link href="/divisions" className="ml-auto text-sm text-muted underline underline-offset-2 hover:text-ink">Select a division</Link>
+        <Link href="/os" className="ml-auto text-sm text-muted underline underline-offset-2 hover:text-ink">Augustan OS home</Link>
       </div>
       <Suspense fallback={<p className="mt-6 text-sm text-zinc-500">Loading…</p>}>
         <Platform searchParams={searchParams} />
