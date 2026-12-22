@@ -14,7 +14,7 @@ import { auditJson, recordAudit } from "../src/lib/audit";
 import { createDefaultChart } from "../src/modules/finance/default-chart";
 import { postEntry, saveOpeningBalances } from "../src/modules/finance/post-entry";
 import { recordInvoice, recordPayment, saveDraft } from "../src/modules/operations/invoice-posting";
-import { buildDemoBudget, buildDemoYear, DEMO_BUDGET_YEAR, DEMO_FIRST_DAY, DEMO_OPENING_DATE, demoLoan } from "./demo-data";
+import { buildDemoBudget, buildDemoYear, DEMO_BUDGET_YEAR, DEMO_FIRST_DAY, DEMO_OPENING_DATE, DEMO_SALES_TAX_MILLI, demoLoan, demoSalesTaxMemo } from "./demo-data";
 import { buildDemoStaff, DEMO_EMPLOYER_ADDRESS, DEMO_WORK_STATE, demoPayRuns, demoTimesheet } from "./demo-staff";
 import { defaultPayrollSettings } from "../src/modules/payroll/employees";
 import { createPayRun, recalculatePayRun, runSettings } from "../src/modules/payroll/pay-run-data";
@@ -92,6 +92,7 @@ async function main() {
   await ensureDemoInventory();
   await ensureDemoSchedule();
   await ensureDemoLoan();
+  await ensureDemoSalesTax();
 }
 
 /** The SBA loan as a loan record, with its 24 payments already in the books matched to it (nothing new is posted). */
@@ -133,6 +134,53 @@ async function ensureDemoLoan() {
     });
   });
   console.log(`Added the demo loan with ${entries.length} payments matched.`);
+}
+
+/**
+ * Sales tax for the demo: filed monthly, due the 20th, 7% at every shop from the first demo day,
+ * and each month's payment already in the demo books matched to its return (November 2026 is
+ * left to file). The books don't change.
+ */
+async function ensureDemoSalesTax() {
+  const entity = await db.entity.findFirst({
+    where: { organization: { slug: DEMO_SLUG } },
+    include: { accounts: { select: { id: true, code: true } }, locations: { select: { id: true } }, salesTaxSettings: { select: { id: true } } },
+  });
+  if (!entity || entity.salesTaxSettings) return;
+  const taxAccount = entity.accounts.find((a) => a.code === "2200")?.id;
+  if (!taxAccount) return;
+  const day = (d: string) => new Date(`${d}T00:00:00Z`);
+  const months: { start: string; end: string; label: string }[] = [];
+  for (let m = 0; m < 23; m++) {
+    const start = new Date(Date.UTC(2024, 11 + m, 1));
+    const end = new Date(Date.UTC(2024, 12 + m, 0));
+    months.push({ start: start.toISOString().slice(0, 10), end: end.toISOString().slice(0, 10), label: start.toLocaleDateString("en-US", { month: "long", year: "numeric", timeZone: "UTC" }) });
+  }
+  const payments = await db.journalEntry.findMany({
+    where: { entityId: entity.id, memo: { in: months.map((m) => demoSalesTaxMemo(m.label)) }, reversedBy: null },
+    select: { id: true, date: true, memo: true, lines: { where: { accountId: taxAccount }, select: { debit: true, credit: true } } },
+  });
+  const byMemo = new Map(payments.map((p) => [p.memo, p]));
+  await db.$transaction(async (tx) => {
+    const settings = await tx.salesTaxSettings.create({ data: { entityId: entity.id, frequency: "MONTHLY", dueDay: 20, startDate: day(DEMO_FIRST_DAY), taxAccountId: taxAccount } });
+    await tx.shopTaxRate.createMany({ data: entity.locations.map((l) => ({ locationId: l.id, fromDate: day(DEMO_FIRST_DAY), rateMilli: DEMO_SALES_TAX_MILLI })) });
+    const filings = months.flatMap((m) => {
+      const p = byMemo.get(demoSalesTaxMemo(m.label));
+      if (!p) return [];
+      const paid = p.lines.reduce((s, l) => s + l.debit - l.credit, 0n);
+      return [{ entityId: entity.id, periodStart: day(m.start), periodEnd: day(m.end), collected: paid, paid, paidOn: p.date, matchedEntryId: p.id }];
+    });
+    await tx.salesTaxFiling.createMany({ data: filings });
+    await recordAudit(tx, {
+      organizationId: entity.organizationId,
+      actorId: null,
+      action: "create",
+      objectType: "SalesTaxSettings",
+      objectId: settings.id,
+      after: { frequency: "MONTHLY", dueDay: 20, rateMilli: DEMO_SALES_TAX_MILLI, filings: filings.length, source: "demo seed" },
+    });
+    console.log(`Added demo sales tax settings and ${filings.length} filed returns.`);
+  });
 }
 
 /** Five weeks of demo shifts per shop (late November to late December 2026) and a 30% labor target. Not in the books. */
@@ -251,6 +299,8 @@ async function deleteDemoOrganization() {
     db.inventoryItem.deleteMany({ where: { entity: { organizationId: org.id } } }),
     // Loan payments point at entries.
     db.loan.deleteMany({ where: { entity: { organizationId: org.id } } }),
+    db.salesTaxFiling.deleteMany({ where: { entity: { organizationId: org.id } } }),
+    db.salesTaxSettings.deleteMany({ where: { entity: { organizationId: org.id } } }),
     db.journalEntry.deleteMany({ where: { entity: { organizationId: org.id } } }),
     db.organization.delete({ where: { id: org.id } }),
   ]);

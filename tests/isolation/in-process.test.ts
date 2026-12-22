@@ -75,6 +75,9 @@ async function bravoRows(): Promise<string> {
       db.timeClockPin.findMany({ where: entity, orderBy: { id: "asc" } }),
       db.timePunch.findMany({ where: entity, orderBy: { id: "asc" } }),
       db.loan.findMany({ where: entity, orderBy: { id: "asc" }, include: { payments: true } }),
+      db.salesTaxSettings.findMany({ where: entity }),
+      db.shopTaxRate.findMany({ where: { locationId: b.locationId }, orderBy: { id: "asc" } }),
+      db.salesTaxFiling.findMany({ where: entity, orderBy: { id: "asc" } }),
       db.chatMessage.findMany({ where: org, orderBy: { id: "asc" } }),
       db.shopClosedDay.findMany({ where: { locationId: b.locationId }, orderBy: { id: "asc" } }),
       db.sensitiveId.findMany({ where: org, orderBy: { id: "asc" } }),
@@ -183,6 +186,7 @@ describe("server actions handed Bravo's IDs", () => {
     const timecards = await r("@/app/(app)/schedule/timecards/actions");
     const clock = await r("@/app/(app)/schedule/time-clock/actions");
     const loans = await r("@/app/(app)/loans/actions");
+    const salesTax = await r("@/app/(app)/sales-tax/actions");
 
     const B = b.ids;
     const attempts: [string, (...args: never[]) => unknown, Record<string, string | string[]>][] = [
@@ -233,6 +237,12 @@ describe("server actions handed Bravo's IDs", () => {
       ["match Bravo's loan to Bravo's entry", loans.matchPaymentAction, { loan: b.ids.loanId, number: "1", entry: b.ids.saleEntryId }],
       ["undo on Bravo's loan", loans.undoPaymentAction, { loan: b.ids.loanId }],
       ["archive Bravo's loan", loans.archiveLoanAction, { loan: b.ids.loanId, archive: "yes" }],
+      ["sales tax settings of Bravo's company", salesTax.saveSettingsAction, { entity: b.entityId, frequency: "ANNUAL", dueDay: "5", startDate: "2026-01-01", taxAccountId: b.ids.accountId }],
+      ["sales tax rate at Bravo's shop", salesTax.addRateAction, { entity: a.entityId, location: b.locationId, fromDate: "2026-12-01", rate: "9" }],
+      ["remove Bravo's sales tax rate", salesTax.removeRateAction, { entity: a.entityId, rate: b.ids.taxRateId }],
+      ["file Bravo's sales tax", salesTax.recordFilingAction, { entity: b.entityId, period: "2026-11-01", paid: "0", paidOn: "2026-12-10", bank: b.ids.accountId }],
+      ["match Bravo's sales tax to Bravo's entry", salesTax.matchFilingAction, { entity: b.entityId, period: "2026-11-01", entry: b.ids.saleEntryId }],
+      ["undo Bravo's sales tax filing", salesTax.undoFilingAction, { entity: b.entityId }],
     ];
 
     const results: Record<string, unknown> = {};

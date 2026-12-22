@@ -19,12 +19,18 @@
  *   3. Food costs jumped in August 2026 (a dairy price spike).
  */
 import { feeOn } from "../src/modules/finance/franchise-fees";
-import { moneyInLines, moneyOutLines, transferLines, type LineDraft } from "../src/modules/finance/journal";
+import { moneyOutLines, transferLines, type LineDraft } from "../src/modules/finance/journal";
+import { taxAt } from "../src/modules/finance/sales-tax";
 
 /** The demo's opening balances are on this day; activity starts the next day. */
 export const DEMO_OPENING_DATE = new Date(Date.UTC(2024, 10, 30));
 export const DEMO_FIRST_DAY = "2024-12-01";
 export const DEMO_LAST_DAY = "2026-11-30";
+
+/** Sales tax at every demo shop (thousandths of a percent): 7%, collected on each day's sales and paid on the 20th of the next month. */
+export const DEMO_SALES_TAX_MILLI = 7000;
+/** Memo of the demo's monthly sales tax payments, e.g. "Sales tax payment (July 2026)". */
+export const demoSalesTaxMemo = (monthLabel: string) => `Sales tax payment (${monthLabel})`;
 
 export const demoFindings = {
   missedRoyalty: { shopCode: "S2", month: "2026-07" },
@@ -89,6 +95,19 @@ export function buildDemoYear(account: (code: string) => string, shops: readonly
   };
 
   const drafts: DemoDraft[] = [];
+  // Sales tax collected per month ("YYYY-MM") per shop, paid on the 20th of the next month.
+  const taxCollected = new Map<string, Map<string, bigint>>();
+  const addTax = (date: Date, shopId: string, tax: bigint) => {
+    const byShop = taxCollected.get(monthOf(date)) ?? new Map<string, bigint>();
+    byShop.set(shopId, (byShop.get(shopId) ?? 0n) + tax);
+    taxCollected.set(monthOf(date), byShop);
+  };
+  /** A day's sales with the tax customers paid on top: money in is sales + tax, the tax owed to the state. */
+  const saleLines = (locationId: string, amount: bigint, depositAccountId: string, tax: bigint): LineDraft[] => [
+    { accountId: depositAccountId, locationId, debit: amount + tax, credit: 0n },
+    { accountId: a.sales, locationId, debit: 0n, credit: amount },
+    { accountId: a.salesTax, locationId, debit: 0n, credit: tax },
+  ];
   const out = (date: Date, memo: string, locationId: string | null, amount: bigint, paidFrom: string, category: string) =>
     drafts.push({ date, memo, kind: "MONEY_OUT", lines: moneyOutLines({ locationId, amount, paidFromAccountId: paidFrom, categoryAccountId: category }) });
 
@@ -144,13 +163,24 @@ export function buildDemoYear(account: (code: string) => string, shops: readonly
           const weights = days.map((d) => WEEKDAY_WEIGHT[day(d).getUTCDay()]);
           const cardByDay = splitByWeights(card, weights);
           const cashByDay = splitByWeights(cash, weights);
+          // Sales tax on top of each day's sales (no random numbers, so nothing else moves).
+          let cashTax = 0n;
           days.forEach((d, i) => {
             const date = day(d);
-            if (cardByDay[i] > 0n) drafts.push({ date, memo: `Card sales, ${shortDate(date)}`, kind: "MONEY_IN", lines: moneyInLines({ locationId: at, amount: cardByDay[i], depositAccountId: a.bank, categoryAccountId: a.sales }) });
-            if (cashByDay[i] > 0n) drafts.push({ date, memo: `Cash sales, ${shortDate(date)}`, kind: "MONEY_IN", lines: moneyInLines({ locationId: at, amount: cashByDay[i], depositAccountId: a.cash, categoryAccountId: a.sales }) });
+            const cardTax = taxAt(cardByDay[i], DEMO_SALES_TAX_MILLI);
+            const dayCashTax = taxAt(cashByDay[i], DEMO_SALES_TAX_MILLI);
+            cashTax += dayCashTax;
+            if (cardByDay[i] > 0n) {
+              drafts.push({ date, memo: `Card sales, ${shortDate(date)}`, kind: "MONEY_IN", lines: saleLines(at, cardByDay[i], a.bank, cardTax) });
+              addTax(date, at, cardTax);
+            }
+            if (cashByDay[i] > 0n) {
+              drafts.push({ date, memo: `Cash sales, ${shortDate(date)}`, kind: "MONEY_IN", lines: saleLines(at, cashByDay[i], a.cash, dayCashTax) });
+              addTax(date, at, dayCashTax);
+            }
           });
           drafts.push(
-            { date: day(Math.min(end + 1, lastDay)), memo: "Cash deposit to bank", kind: "TRANSFER", lines: transferLines({ locationId: at, amount: cash, fromAccountId: a.cash, toAccountId: a.bank }) },
+            { date: day(Math.min(end + 1, lastDay)), memo: "Cash deposit to bank", kind: "TRANSFER", lines: transferLines({ locationId: at, amount: cash + cashTax, fromAccountId: a.cash, toAccountId: a.bank }) },
           );
           // Food is bought during each stretch: about 22% of its sales.
           const foodBps = Math.round(2200 * wobble(0.04) * (spike ? demoFindings.foodCostSpike.factor : 1));
@@ -264,6 +294,17 @@ export function buildDemoYear(account: (code: string) => string, shops: readonly
 
   // Sales tax owed at the start, paid in the first December.
   out(utc(2024, 11, 20), "Sales tax payment (November 2024)", null, dollars(3100), a.bank, a.salesTax);
+
+  // Each month's sales tax, paid on the 20th of the next month: each shop's tax comes off its own
+  // balance. November 2026's is due after the demo ends, so it is still owed.
+  for (const [month, byShop] of taxCollected) {
+    const [y, m] = month.split("-").map(Number);
+    const paidOn = utc(y, m, 20);
+    if (paidOn.toISOString().slice(0, 10) > DEMO_LAST_DAY) continue;
+    const shopLines = [...byShop].filter(([, tax]) => tax > 0n).map(([locationId, tax]): LineDraft => ({ accountId: a.salesTax, locationId, debit: tax, credit: 0n }));
+    const total = shopLines.reduce((s, l) => s + l.debit, 0n);
+    drafts.push({ date: paidOn, memo: demoSalesTaxMemo(monthName(utc(y, m - 1, 1))), kind: "MONEY_OUT", lines: [...shopLines, { accountId: a.bank, locationId: null, debit: 0n, credit: total }] });
+  }
 
   // Oldest first; entries on the same day keep the order they were made in.
   return drafts

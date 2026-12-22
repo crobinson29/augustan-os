@@ -119,7 +119,7 @@ Shared test code lives in `tests/support/`.)
 
 ## Status: what's built and what's missing
 
-_Checked 2026-12-21: 859 tests passing, plus 109 organization-isolation tests (`npm run test:isolation`)._
+_Checked 2026-12-21: 878 tests passing, plus 113 organization-isolation tests (`npm run test:isolation`)._
 
 ### 1. Dashboard: mostly built
 
@@ -753,6 +753,33 @@ Eight more read-only tools in [tools-business.ts](src/modules/finance/tools-busi
 - Demo (`demoLoan` in demo-data.ts): SBA loan, $141,600 at 7.5%, $1,800 principal a month from 2024-12-20; its 24 payments are
   matched to the demo's existing entries, so the books are unchanged. Deleting a company must delete its loans first (the demo reset does).
 - Not done: lines of credit (draws and repayments), variable rates, extra payments that change the schedule.
+
+## Sales tax (2026-12-21)
+
+**Sales tax** (`/sales-tax`, sidebar under Finance after Loans; settings at `/sales-tax/settings`). Pure rules in
+[sales-tax.ts](src/modules/finance/sales-tax.ts) (tests in `tests/sales-tax.test.ts`), database side in sales-tax-data.ts.
+- Tables `sales_tax_settings` (one per company: frequency MONTHLY / QUARTERLY / ANNUAL, due day of the next month, start date
+  snapped to a period start, the tax account, default 2200), `shop_tax_rates` (combined rate per shop from a date; rows added when
+  it changes) and `sales_tax_filings` (one per period: collected and paid, own entry or matched entry, or neither for a zero
+  return). Migration `sales_tax`. Rates are thousandths of a percent like loans (9.875% = 9875), entered by admins/owners.
+- **Collected** = the tax account's credits less debits per shop per day on entries with a sales line (year-end closes left
+  out). **By the rate** = net sales × the shop's rate on each day (`shopPeriod`, split where a rate changes). Off by more than 2%
+  (at least $5, `tolerance`) is flagged ("Check the POS tax settings, tax-free sales or the rate"). Rates never change the books.
+- Periods newest first (last 24), status filed / not over yet / due / late (`periodStatus`; weekends and holidays not moved).
+  Tiles: owed per the books (tax account today), collected not filed (should match), next return.
+- **File** the next return (members; returns in order): amount paid, date (after the period, not in the future), bank account;
+  entry kind **SALES_TAX_PAYMENT**, ref `sales-tax:<entity>:<period start>`: each shop's collected tax debited at that shop, the
+  bank credited, and any difference (on-time discount kept, penalty) to an income/expense account chosen (`filingLines`). Or
+  **This is the payment** for an entry already in the books that debits the tax account after the period, up to 30 days past due
+  (`filingMatches`). Undo the newest (admins) reverses our entry or unlinks. SALES_TAX_PAYMENT entries are locked in Transactions.
+- CSV per period for the return (`/sales-tax/export?entity=&period=`, audited "export").
+- Ask Augustan `sales_tax` tool ("sales tax", "tax return", "ST-1"); Needs attention reports late returns (bad) and shops off
+  their rate in finished, unfiled periods (warn) (`salesTaxFindings`, source kind `sales-tax`).
+- Demo: 7% on every demo sale (`DEMO_SALES_TAX_MILLI`; card and cash sales now carry a 2200 line, so bank and cash balances are
+  higher than before; net sales unchanged), paid on the 20th of the next month per shop; seed files Dec 2024 to Oct 2026 as
+  matched returns, November 2026 is left to file. Deleting a company must delete its filings and settings first (the demo reset does).
+- Not done: state return forms or e-filing, tax-exempt sales by item (needs item-level POS data), use tax, more than one tax
+  account (e.g. separate city tax), weekend/holiday due dates.
 
 ## Data completeness badge (2026-12-21)
 
