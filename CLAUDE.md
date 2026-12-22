@@ -1146,3 +1146,17 @@ commit (`maintenanceState` = "finish", [maintenance.ts](src/lib/maintenance.ts),
 nightly POS job skips while updating. Rehearse locally with
 `VERCEL_ENV=production VERCEL_GIT_COMMIT_SHA=x node -r dotenv/config scripts/vercel-build.mjs`, then turn
 the flag off by hand (no commit matches locally).
+
+## Settings: editing the organization (2026-12-22)
+
+Settings → Organization edits what onboarding created. Rules in [org-settings.ts](src/modules/org/org-settings.ts) (tests in
+`tests/org-settings.test.ts`), actions in settings/organization-actions.ts, forms in organization-forms.tsx, all audited.
+- **Rename** the organization (owners). **Companies** (admins): rename / legal name; **+ Add a company** with a chart template and
+  its first shop (`createDefaultChart`, the organization's currency, up to 20). Archiving a company isn't offered (many screens list
+  every company).
+- **Shops** (admins): add, rename, code (`readShopCode`: capitals, unique per company, `codeTaken`), **Archive** (`archiveShopProblem`:
+  not the last shop, nobody working there, no time clock on) and **Bring back**. Archived shops already drop out of pickers,
+  completeness, flash and month-end checks; reports keep their history.
+- **Members** (admins; owners only for owners; never yourself; never the last owner, `memberChangeProblem`): change role or
+  **Remove**. Removing deletes the membership and their email subscriptions here, and signs them out everywhere when they belong
+  to no other organization. Their past work stays.
