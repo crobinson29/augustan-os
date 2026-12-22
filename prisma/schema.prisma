@@ -266,6 +266,7 @@ model Entity {
   payroll            PayrollSettings?
   payRuns            PayRun[]
   depositFiles       DirectDepositFile[]
+  prenoteFiles       PrenoteFile[]
   inventoryMovements InventoryMovement[]
   creditLines        CreditLine[]
 
@@ -2364,6 +2365,8 @@ model EmployeeBankAccount {
   /// Slot 2 only: FIXED (cents) or PERCENT (basis points).
   splitKind      String?         @map("split_kind")
   splitValue     BigInt?         @map("split_value")
+  /// When a prenote (a $0 test entry) went to the bank for this account; cleared when the number changes.
+  prenoteSentAt  DateTime?       @map("prenote_sent_at")
   createdAt      DateTime        @default(now()) @map("created_at")
   updatedAt      DateTime        @updatedAt @map("updated_at")
 
@@ -2484,4 +2487,24 @@ model ForecastScenario {
 
   @@unique([organizationId, name])
   @@map("forecast_scenarios")
+}
+
+/// A prenote file: $0 entries the bank passes to each employee's bank to check the account before real deposits.
+model PrenoteFile {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  entityId       String   @map("entity_id") @db.Uuid
+  createdDate    DateTime @map("created_date") @db.Date
+  fileIdModifier String   @map("file_id_modifier") @db.Char(1)
+  effectiveDate  DateTime @map("effective_date") @db.Date
+  entryCount     Int      @map("entry_count")
+  /// The file text, sealed like real deposit files (it holds account numbers).
+  sealed         String
+  filename       String
+  createdById    String?  @map("created_by_id") @db.Uuid
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  entity Entity @relation(fields: [entityId], references: [id], onDelete: Cascade)
+
+  @@index([entityId, createdDate])
+  @@map("prenote_files")
 }

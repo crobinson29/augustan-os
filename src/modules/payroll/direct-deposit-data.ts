@@ -13,6 +13,7 @@ import {
   readAchCompany,
   readBankAccount,
   readSplit,
+  prenoteStatus,
   whyNoLiveFile,
   type AchCompany,
   type AccountType,
@@ -112,7 +113,7 @@ export async function saveBankAccounts(p: { organizationId: string; actorId: str
         accountType: plan.type,
         splitKind: plan.split?.kind ?? null,
         splitValue: plan.split ? (plan.split.kind === "FIXED" ? plan.split.cents : BigInt(plan.split.bp)) : null,
-        ...(plan.sealed ? { sealed: plan.sealed, accountLast4: plan.last4! } : {}),
+        ...(plan.sealed ? { sealed: plan.sealed, accountLast4: plan.last4!, prenoteSentAt: null } : {}),
       };
       if (plan.sealed) {
         await tx.employeeBankAccount.upsert({
@@ -348,7 +349,9 @@ export async function createLiveDepositFile(p: { organizationId: string; actorId
     if (!fresh.directDepositLockedAt && reason) throw new DirectDepositError("Make the first file before re-issuing.");
     if (plan.deposits.length === 0) throw new DirectDepositError("No deposits to make: nobody chosen has a bank account on file and take-home pay.");
 
-    const sameDay = await tx.directDepositFile.count({ where: { entityId: run.entityId, live: true, createdDate: dayValue(today) } });
+    const sameDay =
+      (await tx.directDepositFile.count({ where: { entityId: run.entityId, live: true, createdDate: dayValue(today) } })) +
+      (await tx.prenoteFile.count({ where: { entityId: run.entityId, createdDate: dayValue(today) } }));
     const modifier = fileIdModifier(sameDay);
     const now = new Date();
     const file = buildAchFile({
@@ -402,5 +405,91 @@ export async function liveDepositFileText(p: { organizationId: string; actorId: 
   const text = openSensitive(row.sealed, fileContext(p.organizationId, row.id), keys());
   if (!text) throw new DirectDepositError("This file can't be opened: the encryption key has changed. Make a re-issue instead.");
   await recordAudit(db, { organizationId: p.organizationId, actorId: p.actorId, action: "export", objectType: "DirectDepositFile", objectId: row.id });
+  return { text, filename: row.filename };
+}
+
+// ─── Prenotes ────────────────────────────────────────────────────────────────
+
+/** The company's working staff's bank accounts with where each prenote stands, and the prenote files made. Last 4 only. */
+export async function prenoteOverview(organizationId: string, entityId: string) {
+  const today = todayText();
+  const rows = await db.employeeBankAccount.findMany({
+    where: { organizationId, employee: { entityId, terminatedOn: null } },
+    include: { employee: { select: { firstName: true, lastName: true } } },
+    orderBy: [{ employee: { lastName: "asc" } }, { slot: "asc" }],
+  });
+  const files = await db.prenoteFile.findMany({ where: { entityId, entity: { organizationId } }, orderBy: { createdAt: "desc" }, take: 10, select: { id: true, createdDate: true, entryCount: true, effectiveDate: true, filename: true } });
+  return {
+    accounts: rows.map((r) => ({
+      id: r.id,
+      name: `${r.employee.firstName} ${r.employee.lastName}`,
+      slot: r.slot,
+      last4: r.accountLast4,
+      status: prenoteStatus(r.prenoteSentAt ? dayText(r.prenoteSentAt) : null, today),
+    })),
+    files: files.map((f) => ({ ...f, createdDate: dayText(f.createdDate), effectiveDate: dayText(f.effectiveDate) })),
+  };
+}
+
+/**
+ * A REAL prenote file for every working employee's account that has none yet ($0 entries, codes
+ * 23 / 33). Owners only, with the switch on and the ACH details saved, like real deposit files.
+ * Saved sealed for downloading; the accounts are marked as prenoted today.
+ */
+export async function createPrenoteFile(p: { organizationId: string; actorId: string; isOwner: boolean; entityId: string }) {
+  if (!p.isOwner) throw new DirectDepositError("Only an owner can make a bank file.");
+  return db.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`ach:${p.entityId}`}))`;
+    const entity = await tx.entity.findFirst({ where: { id: p.entityId, organizationId: p.organizationId }, select: { id: true } });
+    if (!entity) throw new DirectDepositError("Company not found.");
+    const settings = await tx.payrollSettings.findUnique({ where: { entityId: entity.id } });
+    if (settings?.directDepositLive !== true) throw new DirectDepositError("Turn direct deposit on first (it's in trial mode).");
+    const company = achCompanyOf(settings);
+    if (!company) throw new DirectDepositError("Enter your bank's ACH details first.");
+    const rows = await tx.employeeBankAccount.findMany({
+      where: { organizationId: p.organizationId, prenoteSentAt: null, employee: { entityId: entity.id, terminatedOn: null } },
+      include: { employee: { select: { firstName: true, lastName: true } } },
+      orderBy: [{ employeeId: "asc" }, { slot: "asc" }],
+    });
+    const entries = rows.flatMap((r) => {
+      const plain = openSensitive(r.sealed, bankContext(p.organizationId, r.employeeId, r.slot), keys());
+      if (!plain) return [];
+      const [routing, account] = plain.split(":");
+      return [{ row: r, entry: { name: `${r.employee.firstName} ${r.employee.lastName}`, id: r.employeeId.replace(/-/g, "").slice(0, 15), account: { routing, account, type: r.accountType }, cents: 0n } }];
+    });
+    if (entries.length === 0) throw new DirectDepositError("Every working employee's account already has a prenote.");
+    const today = todayText();
+    const sameDay =
+      (await tx.directDepositFile.count({ where: { entityId: entity.id, live: true, createdDate: dayValue(today) } })) +
+      (await tx.prenoteFile.count({ where: { entityId: entity.id, createdDate: dayValue(today) } }));
+    const modifier = fileIdModifier(sameDay);
+    const effectiveDate = effectiveDateFor(today);
+    const file = buildAchFile({ live: true, prenote: true, company, createdDate: today, createdTime: hhmm(new Date()), fileIdModifier: modifier, effectiveDate, payDate: effectiveDate, entries: entries.map((e) => e.entry) });
+    const row = await tx.prenoteFile.create({
+      data: { entityId: entity.id, createdDate: dayValue(today), fileIdModifier: modifier, effectiveDate: dayValue(effectiveDate), entryCount: file.entryCount, sealed: "", filename: file.filename, createdById: p.actorId },
+    });
+    await tx.prenoteFile.update({ where: { id: row.id }, data: { sealed: sealSensitive(file.text, prenoteContext(p.organizationId, row.id), keys()) } });
+    await tx.employeeBankAccount.updateMany({ where: { id: { in: entries.map((e) => e.row.id) } }, data: { prenoteSentAt: new Date() } });
+    await recordAudit(tx, {
+      organizationId: p.organizationId,
+      actorId: p.actorId,
+      action: "create",
+      objectType: "PrenoteFile",
+      objectId: row.id,
+      after: auditJson({ entries: file.entryCount, effectiveDate, modifier, accounts: entries.map((e) => `${e.row.employeeId}:${e.row.slot}:${e.row.accountLast4}`) }),
+    });
+    return row.id;
+  });
+}
+
+const prenoteContext = (organizationId: string, fileId: string) => sealContext(organizationId, "prenote-file", fileId);
+
+/** A saved prenote file's text, for an owner to download. Audited as an export. */
+export async function prenoteFileText(p: { organizationId: string; actorId: string; fileId: string }) {
+  const row = await db.prenoteFile.findFirst({ where: { id: p.fileId, entity: { organizationId: p.organizationId } } });
+  if (!row?.sealed) return null;
+  const text = openSensitive(row.sealed, prenoteContext(p.organizationId, row.id), keys());
+  if (!text) throw new DirectDepositError("This file can't be opened: the encryption key has changed.");
+  await recordAudit(db, { organizationId: p.organizationId, actorId: p.actorId, action: "export", objectType: "PrenoteFile", objectId: row.id });
   return { text, filename: row.filename };
 }
