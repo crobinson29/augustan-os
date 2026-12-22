@@ -7,6 +7,7 @@ import { emailKindLabel, readFrom } from "@/lib/email-format";
 import { hasRole } from "@/lib/roles";
 import { requireMember } from "@/lib/session";
 import { SettingsTabs } from "../settings-tabs";
+import { EmailPrefsForm } from "./prefs-form";
 import { TestEmailButton } from "./test-email-button";
 
 export default function EmailSettingsPage() {
@@ -23,7 +24,8 @@ export default function EmailSettingsPage() {
 
 async function EmailSettings() {
   await connection();
-  const { organization, role } = await requireMember();
+  const { organization, role, user } = await requireMember();
+  const mine = await db.emailSubscription.findMany({ where: { userId: user.id, organizationId: organization.id }, select: { kind: true } });
   const isAdmin = hasRole(role, "ADMIN");
   const on = emailConfigured();
   // Only this organization's emails, and only for admins and owners.
@@ -44,7 +46,7 @@ async function EmailSettings() {
           <p className="text-sm">
             <span className="font-medium text-green-700 dark:text-green-400">On.</span> Emails come from{" "}
             <span className="font-mono">{readFrom(process.env.EMAIL_FROM)}</span>. They&apos;re used for invites, forgot password
-            links, pay stubs and price notices.
+            links, pay stubs, price notices and the emails people choose below.
           </p>
         ) : (
           <p className="text-sm text-zinc-600 dark:text-zinc-400">
@@ -57,6 +59,12 @@ async function EmailSettings() {
             <TestEmailButton />
           </div>
         ) : null}
+      </section>
+
+      <section className="rounded-lg border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-950">
+        <h2 className="mb-1 text-sm font-semibold">Your emails</h2>
+        <p className="mb-3 text-sm text-zinc-500">Sent to {user.email}, about this organization. Each person chooses their own.</p>
+        <EmailPrefsForm flash={mine.some((m) => m.kind === "DAILY_FLASH")} documents={mine.some((m) => m.kind === "DOCUMENTS")} emailOn={on} />
       </section>
 
       {isAdmin ? (

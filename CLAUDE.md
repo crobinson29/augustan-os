@@ -544,9 +544,8 @@ discounts, tips (credits to 2310), cash over/short (6950, positive = short), wee
 year (month = same calendar dates) and budget; notes (`flashNotes`: shops not in yet, ±10% days, cash ±$20);
 a 14-day chart vs last year. Pure logic in [flash.ts](src/modules/finance/flash.ts) (tests in `tests/flash.test.ts`),
 data in flash-data.ts (only entries with a sales line count; year-end closes left out). Figures link to the P&L
-or the account ledger. New table `sales_day_stats` (orders per shop per day; the POS link saves Toast's order
-count, source "pos-link"; demo "demo"). Not done: emailing the flash each morning (needs an email service),
-labor per day (comes with Module 6 scheduling).
+or the account ledger. **Morning email**: see Email below. New table `sales_day_stats` (orders per shop per day; the POS link saves Toast's order
+count, source "pos-link"; demo "demo"). Not done: labor per day (comes with Module 6 scheduling).
 
 ## Module 3: AP automation (2026-12-21)
 
@@ -711,7 +710,8 @@ Bills (`/bills`) gained, with pure rules in [bills.ts](src/modules/operations/bi
   payments (accounts 2100–2199, `isCardAccount`) are left out (1099-K). Needs a 1099-NEC when marked 1099 and reportable ≥
   `necThreshold(year)`: $600 for 2025, **$2,000 from 2026** (OBBBA; inflation-adjusted from 2027: add the figure to
   `NEC_THRESHOLDS` when the IRS publishes it). CSV at `/customers/1099/export?year=` (audited "export").
-- Not done: OCR of bills, e-filing 1099s (tax IDs are stored now; e-filing needs IRS IRIS enrollment), email reminders for expiring documents.
+- Expiring documents are emailed on Mondays to those who ticked it (see Email below).
+- Not done: OCR of bills, e-filing 1099s (tax IDs are stored now; e-filing needs IRS IRIS enrollment).
 
 ## Module 9: Ask Augustan across the business (2026-12-21)
 
@@ -908,6 +908,14 @@ Email is **on in production** (keys added 2026-12-22).
 - The outbox never keeps a sign-in link (`savedText`, `withoutLink`).
 - **Settings → Email** (`/settings/email`): on/off and the From address; admins get **Send a test email to me** (5 a day per
   organization) and the last 25 emails with sent / error (`emailKindLabel`).
+- **Your emails** (same tab, every member for themselves; table `email_subscriptions`, enum `EmailDigest`, migration
+  `email_subscriptions`): **Daily flash each morning** and **Documents to renew, on Mondays**. Sent by the nightly job
+  `/api/cron/morning-emails` (vercel.json, 12:00 UTC, an hour after the POS fetch; CRON_SECRET like the other) through
+  `sendMorningEmails` ([digest-data.ts](src/modules/notifications/digest-data.ts)): yesterday's `loadFlash` per company, only when a
+  company has sales (`flashHasSales`); documents expired or within 30 days (`documentsToRenew`, `RENEW_WITHIN_DAYS`), only when
+  there are some. Only to current members, only their organization's figures, finance division open; once per person per day (outbox
+  kind `daily-flash:<day>:<user>` / `doc-reminders:<day>:<user>`). Texts in [digests.ts](src/modules/notifications/digests.ts)
+  (tests in `tests/digests.test.ts`), each with a link to turn them off.
 
 ## Augustan OS home (2026-12-22, user request)
 

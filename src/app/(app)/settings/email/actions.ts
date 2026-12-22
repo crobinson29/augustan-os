@@ -4,7 +4,7 @@ import { refresh } from "next/cache";
 import { db } from "@/lib/db";
 import { emailConfigured, sendEmail } from "@/lib/email";
 import { testEmail } from "@/lib/email-format";
-import { requireRole } from "@/lib/session";
+import { requireMember, requireRole } from "@/lib/session";
 
 export type TestEmailState = { error?: string; sentTo?: string };
 
@@ -21,4 +21,21 @@ export async function sendTestEmail(): Promise<TestEmailState> {
   const r = await sendEmail({ organizationId: ctx.organization.id, kind: "test", to: [ctx.user.email], ...testEmail({ organizationName: ctx.organization.name }) });
   refresh();
   return r.sent ? { sentTo: ctx.user.email } : { error: r.error ?? "The email couldn't be sent." };
+}
+
+export type PrefsState = { error?: string; saved?: boolean; values?: { flash: boolean; documents: boolean } };
+
+/** Settings → Email → Your emails: each person chooses their own, in this organization only. */
+export async function saveEmailPrefs(_prev: PrefsState, form: FormData): Promise<PrefsState> {
+  const ctx = await requireMember();
+  const want = { DAILY_FLASH: form.get("flash") === "on", DOCUMENTS: form.get("documents") === "on" } as const;
+  const where = { userId: ctx.user.id, organizationId: ctx.organization.id };
+  await db.$transaction(async (tx) => {
+    for (const kind of ["DAILY_FLASH", "DOCUMENTS"] as const) {
+      if (want[kind]) await tx.emailSubscription.upsert({ where: { userId_organizationId_kind: { ...where, kind } }, create: { ...where, kind }, update: {} });
+      else await tx.emailSubscription.deleteMany({ where: { ...where, kind } });
+    }
+  });
+  refresh();
+  return { saved: true, values: { flash: want.DAILY_FLASH, documents: want.DOCUMENTS } };
 }
