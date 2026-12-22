@@ -883,8 +883,19 @@ ACH/NACHA files for approved pay runs, behind a safety switch. Pure rules in [na
   saved sealed in `direct_deposit_files` (with `direct_deposit_entries`, last 4 only) for owners to download again (`?file=<id>`), file ID
   modifier A–Z/0–9 per day, and the run gets `directDepositLockedAt`: it can no longer be voided. A second real file is a **re-issue**:
   needs a reason and the chosen paychecks.
-- **Email pay stubs** shows only while live; refused until an email service is set up (`emailConfigured`).
+- **Email pay stubs** shows only while live: `emailPayStubs` (stub-email-data.ts) sends each person in the run their own stub PDF to the
+  email on their employee page (outbox kind `pay-stub:<line id>`; already-sent paychecks skipped, so it retries only failures; ~2 a
+  second for Resend free; the page has maxDuration 60), audited with counts only.
 - Not done: sending files to the bank automatically (needs the bank's SFTP/API), prenotes, returns (R01…) handling, debits.
+
+## Email (Resend, 2026-12-22, user choice)
+
+[email.ts](src/lib/email.ts) sends through Resend's HTTP API (no package) when `RESEND_API_KEY` and `EMAIL_FROM` are set (free plan:
+3,000 a month, 100 a day; needs a verified domain to reach anyone but the account owner; set-up in docs/DEPLOY.md step 7). Pure parts in
+[email-format.ts](src/lib/email-format.ts) (tests in `tests/email-format.test.ts`): `readFrom`, `readEmailAddress`, `resendRequest` (refuses
+bad addresses and newlines in the subject), `payStubEmail` (no amounts in the text), `resendBase` (local fake via `RESEND_API_BASE` only
+outside production). Every email is saved in `outbound_emails` first (attachments not kept), then marked sent or given the error. Price
+notices (Platform admin) now go out once email is on. AI mode stays off on the live site (user choice 2026-12-22).
 
 ## Augustan OS home (2026-12-22, user request)
 

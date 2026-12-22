@@ -9,6 +9,9 @@ import { dayText } from "@/modules/payroll/payroll-data";
 import { EmailStubs, MakeLiveFile, TrialBanner } from "../../../direct-deposit-forms";
 import { canSeePayroll, longDate, PayrollNotAllowed, usd } from "../../../shared";
 
+// Emailing stubs to a whole crew can take a while (Resend free: 2 a second).
+export const maxDuration = 60;
+
 export default function DirectDepositPage({ params, searchParams }: PageProps<"/payroll/runs/[id]/direct-deposit">) {
   return (
     <>

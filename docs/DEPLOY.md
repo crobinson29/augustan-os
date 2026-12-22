@@ -147,6 +147,20 @@ rule gives (2.5 × cost per paying subscriber, rounded up to a dollar, at least 
 until you click **Apply new price**. Existing subscribers are emailed first and move at their first
 renewal at least 30 days later: until an email service is set up, they stay on their old price.
 
+## 7. Email (Resend, free)
+
+Needed for emailing pay stubs (while direct deposit is live) and the 30-day price notices. Resend's free plan
+sends 3,000 emails a month (100 a day) and costs $0.
+
+1. Sign up at resend.com (any email).
+2. **Domains → Add domain**: a domain you own (e.g. the company's website address). Resend shows a few DNS
+   records: add them where the domain is managed (GoDaddy, Namecheap, Squarespace…), then click Verify. Until a
+   domain is verified, Resend only delivers to your own email address.
+3. **API Keys → Create API key** (permission "Sending access"). Copy it: it's shown once. Don't paste it in chat.
+4. In Vercel → the project → Settings → Environment Variables, add `RESEND_API_KEY` (the key) and `EMAIL_FROM`
+   (e.g. `Augustan <no-reply@yourdomain.com>`, on the verified domain), then redeploy.
+5. Check: Platform admin shows "Email: connected". Each employee needs an email on their page to get stubs.
+
 ## Day to day
 
 - **Updating the site:** commit, then `git push`. Vercel rebuilds and updates the database by itself.
