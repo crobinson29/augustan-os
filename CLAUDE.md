@@ -795,7 +795,8 @@ Eight more read-only tools in [tools-business.ts](src/modules/finance/tools-busi
 - **Collected** = the tax account's credits less debits per shop per day on entries with a sales line (year-end closes left
   out). **By the rate** = net sales × the shop's rate on each day (`shopPeriod`, split where a rate changes). Off by more than 2%
   (at least $5, `tolerance`) is flagged ("Check the POS tax settings, tax-free sales or the rate"). Rates never change the books.
-- Periods newest first (last 24), status filed / not over yet / due / late (`periodStatus`; weekends and holidays not moved).
+- Periods newest first (last 24), status filed / not over yet / due / late (`periodStatus`; a due date on a weekend or federal holiday moves to the next weekday, `onOrAfterWorkday` /
+  `federalHolidays` in tax-dates.ts; state-only holidays are not known).
   Tiles: owed per the books (tax account today), collected not filed (should match), next return.
 - **File** the next return (members; returns in order): amount paid, date (after the period, not in the future), bank account;
   entry kind **SALES_TAX_PAYMENT**, ref `sales-tax:<entity>:<period start>`: each shop's collected tax debited at that shop, the
@@ -809,7 +810,7 @@ Eight more read-only tools in [tools-business.ts](src/modules/finance/tools-busi
   higher than before; net sales unchanged), paid on the 20th of the next month per shop; seed files Dec 2024 to Oct 2026 as
   matched returns, November 2026 is left to file. Deleting a company must delete its filings and settings first (the demo reset does).
 - Not done: state return forms or e-filing, tax-exempt sales by item (needs item-level POS data), use tax, more than one tax
-  account (e.g. separate city tax), weekend/holiday due dates.
+  account (e.g. separate city tax), state-only holidays.
 
 ## Fixed assets (2026-12-21)
 

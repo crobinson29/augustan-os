@@ -5,6 +5,7 @@
  * tax rates often have three decimals. Amounts are cents. Data side in ./sales-tax-data.ts.
  */
 import { MoneyError, parseMoney } from "@/lib/money";
+import { onOrAfterWorkday } from "@/modules/payroll/tax-dates";
 
 export type Frequency = "MONTHLY" | "QUARTERLY" | "ANNUAL";
 export const frequencies: { value: Frequency; label: string }[] = [
@@ -44,11 +45,14 @@ export function periodsBetween(frequency: Frequency, from: string, to: string, l
   return out;
 }
 
-/** The return is due on `dueDay` of the month after the period ends (the month's last day when shorter). */
+/**
+ * The return is due on `dueDay` of the month after the period ends (the month's last day when
+ * shorter); a due date on a weekend or federal holiday moves to the next weekday, as states do.
+ */
 export function dueDate(periodEnd: string, dueDay: number): string {
   const { y, m } = parts(periodEnd);
   const last = new Date(Date.UTC(y, m + 2, 0)).getUTCDate();
-  return ymd(y, m + 1, Math.min(dueDay, last));
+  return onOrAfterWorkday(ymd(y, m + 1, Math.min(dueDay, last)));
 }
 
 export type RateChange = { fromDate: string; rateMilli: number };
