@@ -698,7 +698,15 @@ Bills (`/bills`) gained, with pure rules in [bills.ts](src/modules/operations/bi
   no rows = any time, one 0–0 row = off) and time off runs (`readTimeOff`). The schedule grid lists warnings (never blocks) for shifts on time off,
   on a day off, or outside the times (`availabilityProblems` in [availability.ts](src/modules/scheduling/availability.ts), tests in
   `tests/availability.test.ts`; data in availability-data.ts, used by `loadWeek` for SCHEDULED weeks). Audited (EmployeeAvailability with counts, EmployeeTimeOff).
-- Not done: photos at clock-in, location checks (the tablet stays at the shop), staff logins to see their schedule, shift swaps (need staff logins), texting
+- **Shift swaps on the tablet** (user choice 2026-12-22: staff use the shop tablet with their PIN, no staff accounts; table `shift_swaps`,
+  migration `shift_swaps`): after the PIN, **My shifts & swaps** shows the person's scheduled shifts for 14 days in published weeks (all shops),
+  their open swaps (Withdraw) and shifts coworkers offer at this clock's shop (Take). Offer (`offerProblem`: not started, ≤ 14 days, week
+  published) and take (`takeProblem`: not own, employed that day, no overlap, also past midnight via `overlaps`) in [swaps.ts](src/modules/scheduling/swaps.ts)
+  (tests in `tests/swaps.test.ts`); data in swap-data.ts, every tablet call through `tabletPerson` (clock code + PIN, same lock) inside the existing
+  `clockAction` (no new public action). The swap keeps a copy of the shift. Schedule page → **Shift swaps**: members Approve (the matching shift
+  moves to the taker, the week counts as changed since published; cancelled if the shift is gone, refused if the taker now overlaps) or Decline.
+  Audited (ShiftSwap; tablet changes with no actor).
+- Not done: photos at clock-in, location checks (the tablet stays at the shop), staff seeing schedules from home (would need staff accounts), texting
   the schedule (needs a paid service).
 
 ## Module 7: forecasting (2026-12-21)

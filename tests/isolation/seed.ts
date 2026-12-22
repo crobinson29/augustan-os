@@ -39,6 +39,7 @@ export type SeededOrg = {
     purchaseOrderId: string;
     employeeId: string;
     timeOffId: string;
+    swapId: string;
     payRunId: string;
     reconciliationId: string;
     documentId: string;
@@ -57,7 +58,7 @@ export type SeededOrg = {
 
 const day = (s: string) => new Date(`${s}T00:00:00Z`);
 
-/** A 1×1 PNG, so the document has a real file. */
+/** A 1Ã—1 PNG, so the document has a real file. */
 const PNG = Buffer.from(
   "89504e470d0a1a0a0000000d4948445200000001000000010806000000" +
     "1f15c4890000000d49444154789c6300010000000500010d0a2db40000000049454e44ae426082",
@@ -157,6 +158,7 @@ async function seedOrg(label: "Alpha" | "Bravo", saleCents: bigint, ssn: string,
         data: { entityId: entity.id, locationId: location.id, name: `${label} tablet`, timeZone: "America/Chicago", tokenDigest: tokenDigest(clockToken) },
       });
       const timeOff = await tx.employeeTimeOff.create({ data: { employeeId: employee.id, fromDate: day("2027-01-04"), toDate: day("2027-01-05"), note: `${label} trip` } });
+      const swap = await tx.shiftSwap.create({ data: { entityId: entity.id, locationId: location.id, date: day("2027-01-06"), startMinute: 600, endMinute: 900, fromEmployeeId: employee.id, toEmployeeId: employee.id, status: "TAKEN" } });
       await tx.employeeAvailability.create({ data: { employeeId: employee.id, weekday: 1, startMinute: 540, endMinute: 1020 } });
       await tx.timeClockPin.create({ data: { entityId: entity.id, employeeId: employee.id, digest: pinDigest(pin, appKey("time-clock-pin"), entity.id) } });
       const payRun = await tx.payRun.create({
@@ -257,6 +259,7 @@ async function seedOrg(label: "Alpha" | "Bravo", saleCents: bigint, ssn: string,
           purchaseOrderId: order.id,
           employeeId: employee.id,
           timeOffId: timeOff.id,
+          swapId: swap.id,
           payRunId: payRun.id,
           reconciliationId: reconciliation.id,
           documentId: document.id,

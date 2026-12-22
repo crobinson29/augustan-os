@@ -7,6 +7,7 @@ import { isDay, weekStart } from "@/modules/finance/flash";
 import { readTargetLabor } from "@/modules/scheduling/schedule";
 import { copyLastWeek, publishWeek, saveWeek, setTargetLabor } from "@/modules/scheduling/schedule-data";
 import { emailWeekToStaff } from "@/modules/scheduling/schedule-email-data";
+import { decideSwap } from "@/modules/scheduling/swap-data";
 
 // Members and above make the schedule; it shows hours, not anyone's pay.
 // The labor target is a company setting, so only admins change it.
@@ -79,4 +80,14 @@ export async function targetLaborAction(form: FormData) {
   if ("error" in read) back(shop.entityId, shop.id, week, "error", read.error);
   await setTargetLabor(ctx, shop.entityId, read.bp);
   back(shop.entityId, shop.id, week, "done", read.bp === null ? "Labor target removed." : "Labor target saved.");
+}
+
+/** Approves or declines a shift swap staff arranged on the time clock tablet (members and above). */
+export async function decideSwapAction(form: FormData) {
+  const ctx = await requireRole("MEMBER");
+  const { shop, week } = await target(ctx.organization.id, form);
+  if (!shop || !week) redirect("/schedule");
+  const r = await decideSwap(ctx, text(form, "swap"), text(form, "decision") === "approve");
+  if ("error" in r) back(shop.entityId, shop.id, week, "error", r.error);
+  back(shop.entityId, shop.id, week, "done", r.message);
 }
