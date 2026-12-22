@@ -30,7 +30,7 @@ async function ImportView({ searchParams }: { searchParams: PageProps<"/transact
   const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?? "";
   const asked = one(params.type);
   // The Toast link moved to Settings → POS Connection; old links go there.
-  if (asked === "toast-api") redirect(`/settings/pos${params.entity ? `?entity=${encodeURIComponent(one(params.entity))}` : ""}`);
+  if (asked === "toast-api") redirect(`/settings/connections${params.entity ? `?entity=${encodeURIComponent(one(params.entity))}` : ""}`);
   // Old tab names ("toast", "toast-month") move to the new addresses.
   if (asked === "toast" || asked === "toast-month") {
     const q = new URLSearchParams({ ...(params.entity ? { entity: one(params.entity) } : {}), type: asked === "toast" ? "pos" : "pos-summary" });
