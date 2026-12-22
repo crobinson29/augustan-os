@@ -42,7 +42,7 @@ After changing the database layout, restart `npm run dev` so the app picks up th
 | `src/lib` | Shared logic (money math, database connection) |
 | `src/modules/finance` | V1 accounting, ledgers, reports, models |
 | `src/modules/operations` | V1 business management |
-| `prisma` | Database layout (coming soon) |
+| `prisma` | Database layout (`schema.prisma`), migrations and the sample data |
 | `tests` | Automatic checks |
 | `docs` | Notes, decisions, roadmap |
 

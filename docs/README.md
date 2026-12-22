@@ -3,6 +3,8 @@
 Notes and decisions about Augustan OS: architecture, the technology stack and why we chose it, and the roadmap.
 
 - [V1 plan](V1-plan.md): goals, audience, positioning and milestones for Augustan V1
+- [Deploy guide](DEPLOY.md): putting the app online (Vercel Hobby and Neon free), Stripe and platform admin set-up
+- [Sample files](samples/): example bank, POS and bill files for trying the imports
 
 ## Roadmap
 
@@ -14,5 +16,6 @@ Notes and decisions about Augustan OS: architecture, the technology stack and wh
 
 ## Stack
 
-Next.js (App Router) + TypeScript, Tailwind CSS, PostgreSQL via Prisma (planned),
-Auth.js for sign-in (planned), Recharts for charts (planned).
+Next.js (App Router) + TypeScript, Tailwind CSS, PostgreSQL through Prisma, Better Auth for sign-in
+(email and password), our own SVG charts (no chart library), Vitest for tests. Hosted on Vercel with a
+Neon database. See the stack table in [CLAUDE.md](../CLAUDE.md).
