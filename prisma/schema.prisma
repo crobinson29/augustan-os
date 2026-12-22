@@ -1763,6 +1763,7 @@ model Loan {
   paidFromAccount LedgerAccount      @relation("LoanPaidFromAccount", fields: [paidFromAccountId], references: [id])
   payments        LoanPayment[]
   extraPayments   LoanExtraPayment[]
+  rateChanges     LoanRateChange[]
 
   @@index([entityId])
   @@map("loans")
@@ -1807,6 +1808,22 @@ model LoanExtraPayment {
 
   @@index([loanId, date])
   @@map("loan_extra_payments")
+}
+
+/// A variable-rate loan's new rate from a date (thousandths of a percent); payments dated on or after it use it.
+model LoanRateChange {
+  id          String   @id @default(uuid(7)) @db.Uuid
+  loanId      String   @map("loan_id") @db.Uuid
+  fromDate    DateTime @map("from_date") @db.Date
+  rateMilli   Int      @map("rate_milli")
+  note        String?
+  createdById String?  @map("created_by_id") @db.Uuid
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  loan Loan @relation(fields: [loanId], references: [id], onDelete: Cascade)
+
+  @@unique([loanId, fromDate])
+  @@map("loan_rate_changes")
 }
 
 /// A line of credit: borrow (draw) and repay any time up to the limit. Loans → Lines of credit.

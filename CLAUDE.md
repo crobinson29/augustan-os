@@ -799,7 +799,12 @@ Eight more read-only tools in [tools-business.ts](src/modules/finance/tools-busi
   Members record **draws** (Dr bank, Cr line), **repayments** (Dr line, Cr bank) and **interest** (Dr interest, Cr bank, or Cr line when
   added to the balance), entry kind LOAN_PAYMENT; `activityProblem` refuses going over the limit or repaying more than owed. Undo
   the newest (admins) reverses. The page compares with the books' balance of the account. The `loans` tool lists lines too.
-- Not done: variable rates.
+- **Variable rates** (section "Rate changes" on the loan page; table `loan_rate_changes`, one per loan and date, migration `loan_rate_changes`):
+  members add a new rate from a date (`rateChangeProblem`: 0–40%, after the newest recorded payment's date, one per date); payments due on or
+  after it use it (`rateOn`). `loanSchedule(terms, extras, rateChanges)`: a LEVEL loan set by its number of payments is re-worked at each change
+  (`levelPayment` of the balance over the payments left, so it still ends on time); one set by its payment keeps it (refused if it no longer
+  covers the interest); FIXED_PRINCIPAL changes only interest. Nothing is posted. Remove (admins) only while no recorded payment used it
+  (`removeRateProblem`). Audited (LoanRateChange). The header shows the rate now and the starting rate.
 
 ## Sales tax (2026-12-21)
 

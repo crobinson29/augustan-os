@@ -13,7 +13,10 @@ import {
   paymentMatches,
   principalDue,
   readLoan,
+  rateChangeProblem,
+  rateOn,
   readRate,
+  removeRateProblem,
   rowStatus,
   scheduleTotals,
   type ScheduleRow,
@@ -217,5 +220,50 @@ describe("extra payments", () => {
     expect(undoExtraProblem("2026-03-01", rows, new Set([1]))).toBeNull();
     expect(undoExtraProblem("2026-03-01", rows, new Set([1, 2]))).toMatch(/#2/);
     expect(balanceAfter(100n, rows, new Set([1]), 30n)).toBe(60n);
+  });
+});
+
+describe("variable rates", () => {
+  const level = { kind: "LEVEL" as const, principal: dollars(12000), rateMilli: 6000, firstPaymentDate: "2026-01-15", termMonths: 12, payment: null };
+  it("picks the newest change on or before a date", () => {
+    const ch = [{ fromDate: "2026-07-01", rateMilli: 8000 }, { fromDate: "2026-04-01", rateMilli: 7000 }];
+    expect(rateOn("2026-03-31", 6000, ch)).toBe(6000);
+    expect(rateOn("2026-04-01", 6000, ch)).toBe(7000);
+    expect(rateOn("2026-12-01", 6000, ch)).toBe(8000);
+  });
+  it("leaves payments before the change alone and re-works a level payment so it still ends on time", () => {
+    const before = rowsOf(loanSchedule(level));
+    const after = rowsOf(loanSchedule(level, [], [{ fromDate: "2026-07-01", rateMilli: 9000 }]));
+    expect(after.slice(0, 6)).toEqual(before.slice(0, 6));
+    expect(after).toHaveLength(12);
+    expect(after[11].balance).toBe(0n);
+    expect(after[6].interest).toBe(monthInterest(before[5].balance, 9000));
+    expect(after[6].payment).toBe(levelPayment(before[5].balance, 9000, 6));
+    expect(after[6].payment > before[6].payment).toBe(true);
+  });
+  it("keeps a set payment and takes longer when the rate goes up", () => {
+    const set = { ...level, termMonths: null, payment: dollars(1100) };
+    const base = rowsOf(loanSchedule(set));
+    const up = rowsOf(loanSchedule(set, [], [{ fromDate: "2026-03-01", rateMilli: 12000 }]));
+    expect(up[3].payment).toBe(dollars(1100));
+    expect(up.length >= base.length).toBe(true);
+  });
+  it("changes only the interest of a fixed-principal loan", () => {
+    const fp = { kind: "FIXED_PRINCIPAL" as const, principal: dollars(12000), rateMilli: 6000, firstPaymentDate: "2026-01-15", termMonths: null, payment: dollars(1000) };
+    const r = rowsOf(loanSchedule(fp, [], [{ fromDate: "2026-02-01", rateMilli: 0 }]));
+    expect(r[1].interest).toBe(0n);
+    expect(r[1].principal).toBe(dollars(1000));
+  });
+  it("refuses a change that would alter recorded payments, odd rates and doubles", () => {
+    const base = { fromDate: "2026-05-01", rateMilli: 7000, lastPaidDate: "2026-04-15", existing: [] };
+    expect(rateChangeProblem(base)).toBeNull();
+    expect(rateChangeProblem({ ...base, fromDate: "2026-04-15" })).toMatch(/already in the books/);
+    expect(rateChangeProblem({ ...base, rateMilli: 40001 })).toMatch(/0% to 40%/);
+    expect(rateChangeProblem({ ...base, existing: [{ fromDate: "2026-05-01", rateMilli: 1 }] })).toMatch(/already/);
+  });
+  it("refuses removing a change a recorded payment used", () => {
+    const rows = rowsOf(loanSchedule(level));
+    expect(removeRateProblem("2026-03-01", rows, new Set([1, 2]))).toBeNull();
+    expect(removeRateProblem("2026-02-01", rows, new Set([1, 2]))).toMatch(/#2/);
   });
 });

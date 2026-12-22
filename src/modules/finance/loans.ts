@@ -68,13 +68,26 @@ export function addMonthsKeepingDay(date: string, months: number, day = Number(d
 /** An extra principal payment ("YYYY-MM-DD", cents): it lowers the balance before the next scheduled payment. */
 export type ExtraPayment = { date: string; amount: bigint };
 
+/** A variable-rate loan's new rate from a date (thousandths of a percent): payments dated on or after it use it. */
+export type RateChange = { fromDate: string; rateMilli: number };
+
+/** The rate a payment dated `date` uses: the newest change on or before it, else the loan's starting rate. */
+export function rateOn(date: string, startRate: number, changes: readonly RateChange[]): number {
+  let rate = startRate;
+  for (const c of [...changes].sort((a, b) => (a.fromDate < b.fromDate ? -1 : 1))) if (c.fromDate <= date) rate = c.rateMilli;
+  return rate;
+}
+
 /**
  * Every payment from the first to the last. Errors when the terms never pay the loan off.
  * Extra payments come off the balance before the first scheduled payment dated after them, so
  * later payments carry less interest: a LEVEL loan keeps its payment and ends sooner, a
  * FIXED_PRINCIPAL loan keeps its principal and ends sooner.
+ * Rate changes (variable rates) apply to payments dated on or after them. A LEVEL loan set by its
+ * number of payments is re-worked at each change (the balance over the payments left, so it still
+ * ends on time); one set by its payment keeps the payment and ends sooner or later.
  */
-export function loanSchedule(t: LoanTerms, extras: readonly ExtraPayment[] = []): { rows: ScheduleRow[] } | { error: string } {
+export function loanSchedule(t: LoanTerms, extras: readonly ExtraPayment[] = [], rateChanges: readonly RateChange[] = []): { rows: ScheduleRow[] } | { error: string } {
   if (t.principal <= 0n) return { error: "The amount borrowed must be above zero." };
   let fixed: bigint;
   if (t.kind === "LEVEL") {
@@ -89,12 +102,18 @@ export function loanSchedule(t: LoanTerms, extras: readonly ExtraPayment[] = [])
   let balance = t.principal;
   const sorted = [...extras].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
   let e = 0;
+  let rate = t.rateMilli;
   for (let n = 1; balance > 0n; n++) {
     if (n > MAX_PAYMENTS) return { error: "These terms take more than 50 years to pay off. Check the payment." };
     const date = addMonthsKeepingDay(t.firstPaymentDate, n - 1, day);
     while (e < sorted.length && sorted[e].date < date) balance -= sorted[e++].amount;
     if (balance <= 0n) break;
-    const interest = monthInterest(balance, t.rateMilli);
+    const nowRate = rateOn(date, t.rateMilli, rateChanges);
+    if (nowRate !== rate) {
+      rate = nowRate;
+      if (t.kind === "LEVEL" && t.payment === null && t.termMonths !== null && n <= t.termMonths) fixed = levelPayment(balance, rate, t.termMonths - n + 1);
+    }
+    const interest = monthInterest(balance, rate);
     let principal = t.kind === "LEVEL" ? fixed - interest : fixed;
     if (principal <= 0n) return { error: "The payment doesn't cover the interest, so the loan never gets paid off." };
     // The last payment: whatever is left (and for a LEVEL loan, at the end of the term).
@@ -287,4 +306,19 @@ export function readLoan(form: LoanForm, currency: string): { error: string } | 
   const schedule = loanSchedule(terms);
   if ("error" in schedule) return schedule;
   return { name, terms, rows: schedule.rows };
+}
+
+/** Why a rate change can't be added: 0% to 40%, and only for payments not yet in the books (dated after the newest recorded one). */
+export function rateChangeProblem(p: { fromDate: string; rateMilli: number; lastPaidDate: string | null; existing: readonly RateChange[] }): string | null {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(p.fromDate)) return "Give the date the new rate starts.";
+  if (!Number.isInteger(p.rateMilli) || p.rateMilli < 0 || p.rateMilli > 40000) return "Give a rate from 0% to 40%.";
+  if (p.lastPaidDate && p.fromDate <= p.lastPaidDate) return `Payment due ${p.lastPaidDate} is already in the books; a new rate can start after it.`;
+  if (p.existing.some((c) => c.fromDate === p.fromDate)) return "There is already a rate change on that date.";
+  return null;
+}
+
+/** Why a rate change can't be removed: a payment on or after its date is already in the books. */
+export function removeRateProblem(fromDate: string, rows: readonly ScheduleRow[], paid: ReadonlySet<number>): string | null {
+  const later = rows.find((r) => paid.has(r.number) && r.date >= fromDate);
+  return later ? `Payment #${later.number} already used this rate. Undo the later payments first.` : null;
 }

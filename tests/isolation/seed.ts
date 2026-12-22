@@ -43,6 +43,7 @@ export type SeededOrg = {
     documentId: string;
     chatId: string;
     loanId: string;
+    rateChangeId: string;
     creditLineId: string;
     scenarioId: string;
     checkPaymentId: string;
@@ -195,6 +196,7 @@ async function seedOrg(label: "Alpha" | "Bravo", saleCents: bigint, ssn: string,
           paidFromAccountId: acct("1000"),
         },
       });
+      const rateChange = await tx.loanRateChange.create({ data: { loanId: loan.id, fromDate: day("2027-06-01"), rateMilli: 7250 } });
       const creditLine = await tx.creditLine.create({
         data: { entityId: entity.id, name: `${label} line of credit`, creditLimit: saleCents * 5n, startBalance: 0n, startDate: day("2026-11-01"), accountId: acct("2700"), interestAccountId: acct("7000"), bankAccountId: acct("1000") },
       });
@@ -256,6 +258,7 @@ async function seedOrg(label: "Alpha" | "Bravo", saleCents: bigint, ssn: string,
           documentId: document.id,
           chatId: chat.id,
           loanId: loan.id,
+          rateChangeId: rateChange.id,
           creditLineId: creditLine.id,
           scenarioId: scenario.id,
           checkPaymentId: checkPayment.id,
