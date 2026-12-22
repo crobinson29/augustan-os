@@ -207,6 +207,8 @@ export async function voidPayRun(_prev: RunFormState, form: FormData): Promise<R
   if (!run) return { error: "Pay run not found." };
   const reason = text(form, "reason").trim();
   if (!reason) return { error: "Say why it's being voided." };
+  // Money has been sent once a real direct deposit file exists: voiding would leave the books wrong.
+  if (run.directDepositLockedAt) return { error: "A real direct deposit file was made for this run, so it can't be voided. Fix mistakes in the next pay run." };
   try {
     const result = await db.$transaction((tx) => voidPayRunInBooks(tx, { organizationId: ctx.organization.id, runId: run.id, actorId: ctx.user.id, reason }));
     if ("error" in result) return { error: result.error };

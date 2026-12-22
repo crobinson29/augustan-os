@@ -863,6 +863,29 @@ bookkeeping/tabs.tsx) and **Rules** (`/bookkeeping/rules`). Pure rules in [expen
   `franchise_fees` tool's answer and the page (which says how to turn them on), and refuses recording missing fees. Nothing
   is deleted; the calculations are unchanged.
 
+## Direct deposit (2026-12-22)
+
+ACH/NACHA files for approved pay runs, behind a safety switch. Pure rules in [nacha.ts](src/modules/payroll/nacha.ts) (tests in
+`tests/nacha.test.ts`), database side in direct-deposit-data.ts, actions in payroll/direct-deposit-actions.ts. Migration `direct_deposit`.
+- **Switch** `PayrollSettings.directDepositLive` (default off for every organization, the pilot included): Payroll → Settings →
+  Direct deposit; owners only, typing ENABLE (`confirmsEnable`), needs the ACH details first; audited (DirectDepositSwitch). While off a
+  yellow **"Trial mode, no money will move"** banner shows and only TEST files can be made.
+- **ACH details** (owners): company name (16), company ID (10), originating routing (ABA-checked), immediate destination and bank name,
+  immediate origin, origin name (`readAchCompany`).
+- **Employee bank accounts** (`employee_bank_accounts`, owners only, on the employee page): slot 1 gets the rest, optional slot 2 a fixed
+  amount or percent (`readSplit`, `splitNet`); routing (ABA checksum, `abaValid`) and account sealed together like SSNs (context
+  `employee-bank`); screens and audits show the last 4 only; blank boxes keep the saved account.
+- **Pay run → Direct deposit** (`/payroll/runs/[id]/direct-deposit`, approved runs): summary before download (deposits, splits, paper checks
+  for people without an account, total, effective date 2 banking days out skipping weekends and Fed holidays, `effectiveDateFor`).
+  **TEST file** (GET `…/direct-deposit/file`, admins/owners): account numbers zeros, reference TESTFILE, filename TEST-DO-NOT-UPLOAD-…,
+  not saved, audited "export". **Real file** only through `createDepositFileAction` (owner, switch on, ACH ready; `whyNoLiveFile`, checked
+  again inside the transaction under an advisory lock): PPD batch, service class 220, codes 22/32, entry hash and control totals, blocks of 10;
+  saved sealed in `direct_deposit_files` (with `direct_deposit_entries`, last 4 only) for owners to download again (`?file=<id>`), file ID
+  modifier A–Z/0–9 per day, and the run gets `directDepositLockedAt`: it can no longer be voided. A second real file is a **re-issue**:
+  needs a reason and the chosen paychecks.
+- **Email pay stubs** shows only while live; refused until an email service is set up (`emailConfigured`).
+- Not done: sending files to the bank automatically (needs the bank's SFTP/API), prenotes, returns (R01…) handling, debits.
+
 ## Augustan OS home (2026-12-22, user request)
 
 `/os` (route group `src/app/(os)`, its own layout and navy sidebar: Home, the **Divisions** drop-down from `divisionCards`

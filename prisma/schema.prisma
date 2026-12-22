@@ -131,6 +131,7 @@ model Organization {
   documents       Document[]
   toastConnection ToastConnection?
   sensitiveIds    SensitiveId[]
+  bankAccounts    EmployeeBankAccount[]
   subscriptions   DivisionSubscription[]
 
   @@map("organizations")
@@ -259,6 +260,7 @@ model Entity {
   employees          Employee[]
   payroll            PayrollSettings?
   payRuns            PayRun[]
+  depositFiles       DirectDepositFile[]
 
   @@unique([organizationId, name])
   @@map("entities")
@@ -922,6 +924,24 @@ model PayrollSettings {
   stateUnemploymentId       String?         @map("state_unemployment_id")
   /// The employer's address, printed on pay stubs and W-2s (several lines).
   employerAddress           String?         @map("employer_address")
+  /// Direct deposit safety switch. Off: only TEST files with zeroed account numbers can be made.
+  /// Only an owner turns it on, by typing ENABLE (audited).
+  directDepositLive         Boolean         @default(false) @map("direct_deposit_live")
+  directDepositLiveAt       DateTime?       @map("direct_deposit_live_at")
+  directDepositLiveById     String?         @map("direct_deposit_live_by_id") @db.Uuid
+  // ACH origination details from the company's bank (for the NACHA file). Empty = not set.
+  /// Company name as the bank knows it (16 characters at most).
+  achCompanyName            String?         @map("ach_company_name")
+  /// The 10-character company ID the bank gives (often "1" + the EIN).
+  achCompanyId              String?         @map("ach_company_id")
+  /// The routing number of the bank sending the money (ODFI).
+  achOriginRouting          String?         @map("ach_origin_routing")
+  /// Immediate destination (usually the bank's routing number) and the bank's name.
+  achImmediateDestination   String?         @map("ach_immediate_destination")
+  achDestinationName        String?         @map("ach_destination_name")
+  /// Immediate origin (from the bank, often the company ID) and the name on the file.
+  achImmediateOrigin        String?         @map("ach_immediate_origin")
+  achOriginName             String?         @map("ach_origin_name")
   createdAt                 DateTime        @default(now()) @map("created_at")
   updatedAt                 DateTime        @updatedAt @map("updated_at")
 
@@ -976,14 +996,15 @@ model Employee {
   createdAt         DateTime     @default(now()) @map("created_at")
   updatedAt         DateTime     @updatedAt @map("updated_at")
 
-  entity      Entity              @relation(fields: [entityId], references: [id], onDelete: Cascade)
-  location    Location            @relation(fields: [locationId], references: [id], onDelete: NoAction)
-  payChanges  EmployeePayChange[]
-  sensitiveId SensitiveId?
-  payLines    PayRunLine[]
-  shifts      Shift[]
-  clockPin    TimeClockPin?
-  timePunches TimePunch[]
+  entity       Entity                @relation(fields: [entityId], references: [id], onDelete: Cascade)
+  location     Location              @relation(fields: [locationId], references: [id], onDelete: NoAction)
+  payChanges   EmployeePayChange[]
+  sensitiveId  SensitiveId?
+  payLines     PayRunLine[]
+  shifts       Shift[]
+  clockPin     TimeClockPin?
+  timePunches  TimePunch[]
+  bankAccounts EmployeeBankAccount[]
 
   @@index([entityId, terminatedOn])
   @@map("employees")
@@ -1024,35 +1045,38 @@ enum PayRunStatus {
 
 /// One pay period's payroll for one company: a paycheck (line) per person who worked.
 model PayRun {
-  id             String        @id @default(uuid(7)) @db.Uuid
-  entityId       String        @map("entity_id") @db.Uuid
-  periodStart    DateTime      @map("period_start") @db.Date
-  periodEnd      DateTime      @map("period_end") @db.Date
-  payDate        DateTime      @map("pay_date") @db.Date
-  status         PayRunStatus  @default(DRAFT)
+  id                    String        @id @default(uuid(7)) @db.Uuid
+  entityId              String        @map("entity_id") @db.Uuid
+  periodStart           DateTime      @map("period_start") @db.Date
+  periodEnd             DateTime      @map("period_end") @db.Date
+  payDate               DateTime      @map("pay_date") @db.Date
+  status                PayRunStatus  @default(DRAFT)
   // The settings and rates used, kept so an approved run can always be explained.
-  payFrequency   PayFrequency  @map("pay_frequency")
-  workState      String        @map("work_state")
-  cardTipPayout  CardTipPayout @map("card_tip_payout")
+  payFrequency          PayFrequency  @map("pay_frequency")
+  workState             String        @map("work_state")
+  cardTipPayout         CardTipPayout @map("card_tip_payout")
   /// The year of tax-rates.ts used (the pay date's year).
-  ratesYear      Int           @map("rates_year")
-  note           String        @default("")
-  createdById    String?       @map("created_by_id") @db.Uuid
-  approvedById   String?       @map("approved_by_id") @db.Uuid
-  approvedAt     DateTime?     @map("approved_at")
-  voidedById     String?       @map("voided_by_id") @db.Uuid
-  voidedAt       DateTime?     @map("voided_at")
-  voidReason     String?       @map("void_reason")
+  ratesYear             Int           @map("rates_year")
+  note                  String        @default("")
+  createdById           String?       @map("created_by_id") @db.Uuid
+  approvedById          String?       @map("approved_by_id") @db.Uuid
+  approvedAt            DateTime?     @map("approved_at")
+  voidedById            String?       @map("voided_by_id") @db.Uuid
+  voidedAt              DateTime?     @map("voided_at")
+  voidReason            String?       @map("void_reason")
   /// The entry recording the run in the books (on approval), and its reversal (on void).
-  journalEntryId String?       @unique @map("journal_entry_id") @db.Uuid
-  voidEntryId    String?       @unique @map("void_entry_id") @db.Uuid
-  createdAt      DateTime      @default(now()) @map("created_at")
-  updatedAt      DateTime      @updatedAt @map("updated_at")
+  journalEntryId        String?       @unique @map("journal_entry_id") @db.Uuid
+  voidEntryId           String?       @unique @map("void_entry_id") @db.Uuid
+  /// Set when a real (live) direct deposit file is made: the run can no longer be voided.
+  directDepositLockedAt DateTime?     @map("direct_deposit_locked_at")
+  createdAt             DateTime      @default(now()) @map("created_at")
+  updatedAt             DateTime      @updatedAt @map("updated_at")
 
-  entity       Entity        @relation(fields: [entityId], references: [id], onDelete: Cascade)
+  entity       Entity              @relation(fields: [entityId], references: [id], onDelete: Cascade)
   lines        PayRunLine[]
-  journalEntry JournalEntry? @relation("PayRunEntry", fields: [journalEntryId], references: [id], onDelete: NoAction)
-  voidEntry    JournalEntry? @relation("PayRunVoidEntry", fields: [voidEntryId], references: [id], onDelete: NoAction)
+  depositFiles DirectDepositFile[]
+  journalEntry JournalEntry?       @relation("PayRunEntry", fields: [journalEntryId], references: [id], onDelete: NoAction)
+  voidEntry    JournalEntry?       @relation("PayRunVoidEntry", fields: [voidEntryId], references: [id], onDelete: NoAction)
 
   @@index([entityId, periodStart])
   @@map("pay_runs")
@@ -1971,24 +1995,24 @@ enum DivisionStatus {
 /// A part of Augustan sold on its own (Finance first). Rows are data: a division is added,
 /// priced or opened without changing code. Price in cents a month.
 model Division {
-  id          String         @id @default(uuid(7)) @db.Uuid
+  id              String         @id @default(uuid(7)) @db.Uuid
   /// Short name used in code and addresses, e.g. "finance".
-  slug        String         @unique
-  name        String
-  description String
-  status      DivisionStatus @default(COMING_SOON)
+  slug            String         @unique
+  name            String
+  description     String
+  status          DivisionStatus @default(COMING_SOON)
   /// Where the division opens, e.g. "/" for Finance.
-  homePath    String         @default("/") @map("home_path")
-  sortOrder   Int            @default(0) @map("sort_order")
+  homePath        String         @default("/") @map("home_path")
+  sortOrder       Int            @default(0) @map("sort_order")
   /// Monthly price for new subscriptions, in cents.
-  priceCents  BigInt?        @map("price_cents")
+  priceCents      BigInt?        @map("price_cents")
   /// The Stripe price (and product) for priceCents, and whether they were made with a live
   /// key: test and live Stripe keep separate prices, so a change of key makes new ones.
-  stripePriceId   String?    @map("stripe_price_id")
-  stripeProductId String?    @map("stripe_product_id")
-  stripeLive      Boolean    @default(false) @map("stripe_live")
-  createdAt   DateTime       @default(now()) @map("created_at")
-  updatedAt   DateTime       @updatedAt @map("updated_at")
+  stripePriceId   String?        @map("stripe_price_id")
+  stripeProductId String?        @map("stripe_product_id")
+  stripeLive      Boolean        @default(false) @map("stripe_live")
+  createdAt       DateTime       @default(now()) @map("created_at")
+  updatedAt       DateTime       @updatedAt @map("updated_at")
 
   subscriptions DivisionSubscription[]
   costLines     DivisionCostLine[]
@@ -2068,18 +2092,18 @@ model DivisionCostLine {
 
 /// The price history: one row each time the platform admin applies a new price (rows only added).
 model DivisionPrice {
-  id                String   @id @default(uuid(7)) @db.Uuid
-  divisionId        String   @map("division_id") @db.Uuid
-  oldCents          BigInt?  @map("old_cents")
-  newCents          BigInt   @map("new_cents")
+  id            String   @id @default(uuid(7)) @db.Uuid
+  divisionId    String   @map("division_id") @db.Uuid
+  oldCents      BigInt?  @map("old_cents")
+  newCents      BigInt   @map("new_cents")
   /// What the calculation used: total monthly cost and paying active subscribers at the time.
-  costCents         BigInt   @map("cost_cents")
-  subscribers       Int
+  costCents     BigInt   @map("cost_cents")
+  subscribers   Int
   /// Empty while billing is off (the price is made in Stripe at the first Checkout).
-  stripePriceId     String?  @map("stripe_price_id")
-  stripeLive        Boolean  @default(false) @map("stripe_live")
-  appliedById       String   @map("applied_by_id") @db.Uuid
-  appliedAt         DateTime @default(now()) @map("applied_at")
+  stripePriceId String?  @map("stripe_price_id")
+  stripeLive    Boolean  @default(false) @map("stripe_live")
+  appliedById   String   @map("applied_by_id") @db.Uuid
+  appliedAt     DateTime @default(now()) @map("applied_at")
 
   division Division    @relation(fields: [divisionId], references: [id])
   moves    PriceMove[]
@@ -2133,4 +2157,86 @@ model OutboundEmail {
 
   @@index([sentAt])
   @@map("outbound_emails")
+}
+
+enum BankAccountType {
+  CHECKING
+  SAVINGS
+}
+
+/// An employee's bank account for direct deposit: slot 1 gets what's left, slot 2 (optional)
+/// a fixed amount or a percent. Routing and account numbers are sealed together (AES-256-GCM,
+/// like sensitive_ids); screens show only the last 4. Owners only.
+model EmployeeBankAccount {
+  id             String          @id @default(uuid(7)) @db.Uuid
+  organizationId String          @map("organization_id") @db.Uuid
+  employeeId     String          @map("employee_id") @db.Uuid
+  slot           Int
+  accountType    BankAccountType @map("account_type")
+  /// "routing:account" sealed with sealSensitive.
+  sealed         String
+  accountLast4   String          @map("account_last4")
+  /// Slot 2 only: FIXED (cents) or PERCENT (basis points).
+  splitKind      String?         @map("split_kind")
+  splitValue     BigInt?         @map("split_value")
+  createdAt      DateTime        @default(now()) @map("created_at")
+  updatedAt      DateTime        @updatedAt @map("updated_at")
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  employee     Employee     @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@unique([employeeId, slot])
+  @@index([organizationId])
+  @@map("employee_bank_accounts")
+}
+
+/// A NACHA direct deposit file made for an approved pay run. Live files keep their text sealed
+/// (it holds account numbers) so the owner can download it again; test files are not kept.
+model DirectDepositFile {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  entityId       String   @map("entity_id") @db.Uuid
+  payRunId       String   @map("pay_run_id") @db.Uuid
+  live           Boolean
+  createdDate    DateTime @map("created_date") @db.Date
+  fileIdModifier String   @map("file_id_modifier") @db.Char(1)
+  effectiveDate  DateTime @map("effective_date") @db.Date
+  entryCount     Int      @map("entry_count")
+  totalCents     BigInt   @map("total_cents")
+  entryHash      String   @map("entry_hash")
+  /// SHA-256 of the file text, to tell files apart.
+  sha256         String
+  sealed         String?
+  filename       String
+  /// A re-issue (e.g. a deposit the bank returned) points at the file it replaces in part.
+  reissueOfId    String?  @map("reissue_of_id") @db.Uuid
+  reissueReason  String?  @map("reissue_reason")
+  createdById    String?  @map("created_by_id") @db.Uuid
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  entity    Entity               @relation(fields: [entityId], references: [id], onDelete: Cascade)
+  payRun    PayRun               @relation(fields: [payRunId], references: [id], onDelete: Cascade)
+  reissueOf DirectDepositFile?   @relation("DepositReissue", fields: [reissueOfId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  reissues  DirectDepositFile[]  @relation("DepositReissue")
+  entries   DirectDepositEntry[]
+
+  @@index([payRunId])
+  @@index([entityId, createdDate])
+  @@map("direct_deposit_files")
+}
+
+/// One deposit in a file: which paycheck, which account slot (last 4 only) and how much.
+model DirectDepositEntry {
+  id           String @id @default(uuid(7)) @db.Uuid
+  fileId       String @map("file_id") @db.Uuid
+  payRunLineId String @map("pay_run_line_id") @db.Uuid
+  employeeId   String @map("employee_id") @db.Uuid
+  slot         Int
+  accountLast4 String @map("account_last4")
+  cents        BigInt
+
+  file DirectDepositFile @relation(fields: [fileId], references: [id], onDelete: Cascade)
+
+  @@index([fileId])
+  @@index([payRunLineId])
+  @@map("direct_deposit_entries")
 }
