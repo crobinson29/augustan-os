@@ -16,6 +16,7 @@ const sections: { title: string; items: NavItem[] }[] = [
       { href: "/command", label: "Ask Augustan" },
       { href: "/accounts", label: "Chart of accounts" },
       { href: "/transactions", label: "Transactions" },
+      { href: "/bookkeeping/review", label: "Review queue" },
       { href: "/bank", label: "Bank" },
       { href: "/loans", label: "Loans" },
       { href: "/sales-tax", label: "Sales tax" },

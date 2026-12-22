@@ -43,16 +43,17 @@ const toolTitles: Record<ToolName, string> = {
   loans: "Loans",
   sales_tax: "Sales tax",
   fixed_assets: "Fixed assets",
+  expense_review: "Expenses to review",
 };
 
 /** Tools that always look at today's state for the whole business: no period or shop. */
 const asOfTodayTools: ToolName[] = ["cash_runway", "sales_forecast", "bills_due", "cash_forecast", "menu_costs", "purchase_orders", "expiring_documents", "loans", "sales_tax", "fixed_assets"];
 /** Tools that look at every shop together and read their own period ("next week", a day, a year). */
-const ownPeriodTools: ToolName[] = ["daily_sales", "scheduled_labor", "vendor_1099"];
+const ownPeriodTools: ToolName[] = ["daily_sales", "scheduled_labor", "vendor_1099", "expense_review"];
 const weekWords = /\b(?:this|next|last|previous|current) week\b/;
 
 /** Tools that look at one shop or all shops together, so they can't compare named shops. */
-const oneShopTools: ToolName[] = ["what_if", "break_even", "cash_runway", "sales_forecast", "franchise_fees", "daily_sales", "bills_due", "cash_forecast", "scheduled_labor", "menu_costs", "purchase_orders", "expiring_documents", "vendor_1099", "loans", "sales_tax", "fixed_assets"];
+const oneShopTools: ToolName[] = ["what_if", "break_even", "cash_runway", "sales_forecast", "franchise_fees", "daily_sales", "bills_due", "cash_forecast", "scheduled_labor", "menu_costs", "purchase_orders", "expiring_documents", "vendor_1099", "loans", "sales_tax", "fixed_assets", "expense_review"];
 const compareWords = /\bcompar(?:e|ed|ing|ison)\b|\bside by side\b|\bshop by shop\b|\beach shop\b|\bevery shop\b/;
 
 /** Example questions, one or two per tool, shown when a question isn't understood. */
@@ -84,6 +85,7 @@ export const exampleQuestions = [
 // "what if food costs rise 8%" is a what-if, not a cost ratio question.
 const toolRules: [ToolName, RegExp][] = [
   // Module 9 tools with words of their own, before the general ones.
+  ["expense_review", /\b(?:log|categori[sz]e|code|book|enter|record)\b.*\b(?:expenses?|charges?|transactions?|spending)\b|\breview queue\b|\buncategori[sz]ed\b|\bunposted\b/],
   ["fixed_assets", /\bfixed assets?\b|\bdepreciat(?:e|ed|ion|ing)\b|\bequipment\b.*\b(?:worth|value)\b|\bassets? register\b/],
   ["sales_tax", /\bsales tax(?:es)?\b|\btax returns?\b|\bst-?1\b/],
   ["loans", /\bloans?\b|\bdebts?\b|\bsba\b|\bmortgages?\b|\bline of credit\b|\b(?:how much|what) do we owe (?:the )?bank\b/],
@@ -286,7 +288,7 @@ export function describeToolCall(tool: ToolName, input: ToolInput, shops: readon
     const text = input.period?.trim() ?? "";
     if (tool === "scheduled_labor") return `${parts[0]} · ${text || "this week"}`;
     const read = text ? parsePeriod(text, today) : null;
-    const fallback = tool === "daily_sales" ? "latest day" : "this year";
+    const fallback = tool === "daily_sales" ? "latest day" : tool === "expense_review" ? "everything waiting" : "this year";
     const day = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric", timeZone: "UTC" });
     return `${parts[0]} · ${read && !isInputError(read) ? (tool === "vendor_1099" ? read.to.slice(0, 4) : read.from === read.to ? day(read.from) : read.label) : text ? `"${text}"` : fallback}`;
   }

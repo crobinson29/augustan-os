@@ -45,6 +45,8 @@ export type SeededOrg = {
     loanId: string;
     taxRateId: string;
     assetId: string;
+    importedLineId: string;
+    ruleId: string;
   };
 };
 
@@ -194,6 +196,11 @@ async function seedOrg(label: "Alpha" | "Bravo", saleCents: bigint, ssn: string,
           expenseAccountId: acct("6900"),
         },
       });
+      // A card line waiting in the review queue and a saved rule, both named after the organization.
+      const importedLine = await tx.importedLine.create({
+        data: { entityId: entity.id, accountId: acct("2100"), date: day("2026-11-20"), description: `${label} private card charge`, amount: -saleCents, ref: "iso:1", fileName: `${label}-statement.csv` },
+      });
+      const rule = await tx.categoryRule.create({ data: { entityId: entity.id, contains: `${label.toLowerCase()} vendor`, direction: "OUT", accountId: acct("6800"), vendor: `${label} Vendor` } });
       const chat = await tx.chatMessage.create({
         data: { userId: user.id, organizationId: org.id, question: `${label} private question`, answer: `${label} private answer` },
       });
@@ -230,6 +237,8 @@ async function seedOrg(label: "Alpha" | "Bravo", saleCents: bigint, ssn: string,
           loanId: loan.id,
           taxRateId: taxRate.id,
           assetId: fixedAsset.id,
+          importedLineId: importedLine.id,
+          ruleId: rule.id,
         },
       };
     },

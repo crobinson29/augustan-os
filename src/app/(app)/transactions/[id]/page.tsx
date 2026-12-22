@@ -90,6 +90,7 @@ async function EntryDetail({
       paymentUndo: { select: { invoice: { select: { id: true, kind: true, number: true } } } },
       payRun: { select: { id: true, periodStart: true, periodEnd: true } },
       payRunVoid: { select: { id: true, periodStart: true, periodEnd: true } },
+      importedLine: { select: { id: true, date: true, description: true, fileName: true, account: { select: { code: true, name: true } } } },
     },
   });
   if (!entry) notFound();
@@ -217,6 +218,19 @@ async function EntryDetail({
                   Pay run {toDateInput((entry.payRun ?? entry.payRunVoid)!.periodStart)} to {toDateInput((entry.payRun ?? entry.payRunVoid)!.periodEnd)}
                 </Link>{" "}
                 <span className="text-zinc-500">{entry.payRun ? "(void the pay run to undo it)" : "(voided)"}</span>
+              </dd>
+            </>
+          ) : null}
+          {entry.importedLine ? (
+            <>
+              <dt className="text-zinc-500">From</dt>
+              <dd>
+                <Link href={`/bookkeeping/review?${new URLSearchParams({ entity: entry.entity.id, status: "POSTED" })}`} className="underline">
+                  Review queue
+                </Link>
+                : {entry.importedLine.account.code} statement line {toDateInput(entry.importedLine.date)} “{entry.importedLine.description}”
+                {entry.importedLine.fileName ? <span className="text-zinc-500"> ({entry.importedLine.fileName})</span> : null}
+                <span className="text-zinc-500"> · Undo it from the review queue</span>
               </dd>
             </>
           ) : null}
