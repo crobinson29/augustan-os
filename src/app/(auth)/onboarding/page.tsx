@@ -23,6 +23,6 @@ export default function OnboardingPage() {
 async function OnboardingGate() {
   const user = await requireUser();
   const hasOrganization = await db.membership.findFirst({ where: { userId: user.id } });
-  if (hasOrganization) redirect("/divisions");
+  if (hasOrganization) redirect("/os");
   return <OnboardingForm />;
 }

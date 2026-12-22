@@ -8,7 +8,6 @@ import { minorDigits } from "@/lib/money";
 import { isChartTemplateId } from "@/modules/finance/chart-templates";
 import { createDefaultChart } from "@/modules/finance/default-chart";
 import { requireUser } from "@/lib/session";
-import { billingOn } from "@/modules/billing/stripe-client";
 
 export type OnboardingState = { error?: string };
 
@@ -21,7 +20,7 @@ export async function createOrganization(
 ): Promise<OnboardingState> {
   // Never trust the browser: check who is asking, on the server, every time.
   const user = await requireUser();
-  if (await db.membership.findFirst({ where: { userId: user.id } })) redirect("/divisions");
+  if (await db.membership.findFirst({ where: { userId: user.id } })) redirect("/os");
 
   const organizationName = String(form.get("organizationName") ?? "").trim();
   const companyName = String(form.get("companyName") ?? "").trim() || organizationName;
@@ -89,8 +88,8 @@ export async function createOrganization(
     });
   });
 
-  // With billing on, a new organization chooses its plan first (src/app/plans).
-  redirect(billingOn() ? "/plans" : "/accounts");
+  // The Augustan OS home; its Divisions drop-down offers Subscribe while billing is on.
+  redirect("/os");
 }
 
 /** "Sunny Scoops Group" → "sunny-scoops-group-x7k2qa" (unique, URL-friendly). */

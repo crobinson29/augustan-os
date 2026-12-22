@@ -71,8 +71,8 @@ from the books.
   grey border and 10px corners, Inter font. Blue (`#1e6bff`) only as an accent: buttons,
   links, the active sidebar item, the main chart series. No glow, gradients or heavy
   shadows. Red, amber and green only for bad, warning and good. Light and dark mode.
-- **Flow:** Sign in → Select a division (only Finance for now) → the Finance pages. The
-  sidebar has a "‹ Divisions" button that goes back to the division page.
+- **Flow (changed 2026-12-22, user request):** Sign in / create account → the **Augustan OS home** (`/os`) → a division from
+  its sidebar's **Divisions** drop-down (only Finance for now). The Finance sidebar's "‹ Augustan OS" button goes back.
 - **Keep our current sidebar** (its sections and links); restyle it, don't redesign it.
 - Restyle one page at a time with Tailwind classes in our existing components; no new
   packages or paid tools. Run `npm test` after each page.
@@ -862,6 +862,17 @@ bookkeeping/tabs.tsx) and **Rules** (`/bookkeeping/rules`). Pure rules in [expen
   (`setFranchiseFeesAction`, audited). Off hides the dashboard tile, the franchise fee findings in Needs attention, the
   `franchise_fees` tool's answer and the page (which says how to turn them on), and refuses recording missing fees. Nothing
   is deleted; the calculations are unchanged.
+
+## Augustan OS home (2026-12-22, user request)
+
+`/os` (route group `src/app/(os)`, its own layout and navy sidebar: Home, the **Divisions** drop-down from `divisionCards`
+(open → the division's home, else Subscribe / Locked / Coming soon), Billing, Settings, Platform admin for admins) is the first
+page after signing in (sign-in page and action), creating an organization (onboarding) and Stripe Checkout (`/billing/return`).
+`/divisions` redirects there (next.config.ts) and the old page is gone; locked divisions send people to `/os?locked=<slug>`.
+The page: "Workflows and AI agents that run everyday tasks across the business", an Ask Augustan box, **Agents & workflows**
+cards with live counts from [home-data.ts](src/modules/os/home-data.ts) (expense agent queue, POS sync, approvals, recurring
+bills, month-end close, Ask Augustan; shown only while Finance is open, since they link into it) and the division cards.
+Migration `os_home` removed the "Augustan OS Operations" coming-soon division (the home is what it described).
 
 ## Sidebar consolidated (2026-12-22, user request)
 

@@ -18,7 +18,7 @@ import { billingOn } from "@/modules/billing/stripe-client";
  * 3. An address that opens one record by its ID (src/lib/record-routes.ts) answers 404 when
  *    the record is not in the signed-in user's organization.
  * 4. While billing is on (a Stripe key is set), a page of a division the organization hasn't
- *    subscribed to (or whose subscription lapsed) goes back to Select a division. Pilot
+ *    subscribed to (or whose subscription lapsed) goes back to the Augustan OS home. Pilot
  *    organizations are never locked (src/modules/billing/billing.ts).
  *
  * Step 2 only checks that the cookie exists, not that it is valid. The real check
@@ -81,7 +81,7 @@ export async function proxy(request: NextRequest) {
   if (division && billingOn()) {
     const user = (await signedIn())?.user;
     if (user && !(await canOpenDivision(cookie, user.id, division))) {
-      return NextResponse.redirect(new URL(`/divisions?locked=${division}`, request.url));
+      return NextResponse.redirect(new URL(`/os?locked=${division}`, request.url));
     }
   }
   return NextResponse.next();

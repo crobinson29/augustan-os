@@ -18,6 +18,7 @@ const nextConfig: NextConfig = {
     return [
       { source: "/reports/expenses", destination: "/accounts/expenses", permanent: false },
       // The POS connection is part of Settings → Connections now; old links (and ?entity=) still work.
+      { source: "/divisions", destination: "/os", permanent: false },
       { source: "/settings/pos", destination: "/settings/connections", permanent: false },
     ];
   },

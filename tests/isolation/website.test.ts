@@ -150,7 +150,7 @@ const listPages = (o: SeededOrg) => {
     `/settings/connections?${e}`,
     "/settings/billing",
     "/plans",
-    "/divisions",
+    "/os",
     `/transactions/approvals`,
   ];
 };
