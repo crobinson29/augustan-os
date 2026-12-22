@@ -26,14 +26,15 @@ model User {
   createdAt     DateTime @default(now()) @map("created_at")
   updatedAt     DateTime @updatedAt @map("updated_at")
 
-  memberships       Membership[]
-  auditLogs         AuditLog[]
-  sessions          Session[]
-  accounts          Account[]
-  entries           JournalEntry[]
-  chatMessages      ChatMessage[]
-  chatConversations ChatConversation[]
-  contacts          Contact[]
+  memberships        Membership[]
+  auditLogs          AuditLog[]
+  sessions           Session[]
+  accounts           Account[]
+  entries            JournalEntry[]
+  chatMessages       ChatMessage[]
+  chatConversations  ChatConversation[]
+  emailSubscriptions EmailSubscription[]
+  contacts           Contact[]
 
   @@map("users")
 }
@@ -124,17 +125,18 @@ model Organization {
   createdAt            DateTime @default(now()) @map("created_at")
   updatedAt            DateTime @updatedAt @map("updated_at")
 
-  memberships       Membership[]
-  entities          Entity[]
-  auditLogs         AuditLog[]
-  chatMessages      ChatMessage[]
-  chatConversations ChatConversation[]
-  contacts          Contact[]
-  documents         Document[]
-  toastConnection   ToastConnection?
-  sensitiveIds      SensitiveId[]
-  bankAccounts      EmployeeBankAccount[]
-  subscriptions     DivisionSubscription[]
+  memberships        Membership[]
+  entities           Entity[]
+  auditLogs          AuditLog[]
+  chatMessages       ChatMessage[]
+  chatConversations  ChatConversation[]
+  emailSubscriptions EmailSubscription[]
+  contacts           Contact[]
+  documents          Document[]
+  toastConnection    ToastConnection?
+  sensitiveIds       SensitiveId[]
+  bankAccounts       EmployeeBankAccount[]
+  subscriptions      DivisionSubscription[]
 
   @@map("organizations")
 }
@@ -2270,4 +2272,27 @@ model ChatConversation {
 
   @@index([userId, organizationId, endedAt])
   @@map("chat_conversations")
+}
+
+/// Emails a person chose on Settings → Email (each person for themselves, per organization).
+enum EmailDigest {
+  /// The Daily flash for yesterday, each morning.
+  DAILY_FLASH
+  /// Documents expired or expiring within 30 days, on Mondays.
+  DOCUMENTS
+}
+
+model EmailSubscription {
+  id             String      @id @default(uuid(7)) @db.Uuid
+  userId         String      @map("user_id") @db.Uuid
+  organizationId String      @map("organization_id") @db.Uuid
+  kind           EmailDigest
+  createdAt      DateTime    @default(now()) @map("created_at")
+
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, organizationId, kind])
+  @@index([kind])
+  @@map("email_subscriptions")
 }

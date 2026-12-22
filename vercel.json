@@ -3,5 +3,8 @@
   "framework": "nextjs",
   "buildCommand": "npm run build:vercel",
   "regions": ["iad1"],
-  "crons": [{ "path": "/api/cron/pos-sales", "schedule": "0 11 * * *" }]
+  "crons": [
+    { "path": "/api/cron/pos-sales", "schedule": "0 11 * * *" },
+    { "path": "/api/cron/morning-emails", "schedule": "0 12 * * *" }
+  ]
 }
