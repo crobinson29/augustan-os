@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { financeBasics, isFinanceTopic, matchBasic, readDocDetails, readDollars } from "@/modules/os/finance-basics";
+import { conversationTitle, financeBasics, isFinanceTopic, matchBasic, readDocDetails, readDollars } from "@/modules/os/finance-basics";
 
 describe("finance basics", () => {
   it("finds the explanation for a term", () => {
@@ -44,5 +44,16 @@ describe("reading a document photo", () => {
     expect(readDocDetails(JSON.stringify({ kind: "RECEIPT", vendor: "", date: "2026-02-30", total: "-5", reference: "" }))).toEqual({ kind: "RECEIPT", vendor: "", date: null, total: null, reference: "" });
     expect(readDocDetails(JSON.stringify({ kind: "PAY_ME", vendor: "x" }))).toBeNull();
     expect(readDocDetails("not json")).toBeNull();
+  });
+});
+
+describe("previous conversation titles", () => {
+  it("uses the first question, shortened at a word", () => {
+    expect(conversationTitle("  What needs   attention? ")).toBe("What needs attention?");
+    expect(conversationTitle("")).toBe("Conversation");
+    const long = conversationTitle("How did labor at Lakeside compare with the other shops over the last three months, and why?");
+    expect(long.length).toBeLessThanOrEqual(61);
+    expect(long.endsWith("…")).toBe(true);
+    expect(long).toBe("How did labor at Lakeside compare with the other shops over…");
   });
 });

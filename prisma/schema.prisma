@@ -26,13 +26,14 @@ model User {
   createdAt     DateTime @default(now()) @map("created_at")
   updatedAt     DateTime @updatedAt @map("updated_at")
 
-  memberships  Membership[]
-  auditLogs    AuditLog[]
-  sessions     Session[]
-  accounts     Account[]
-  entries      JournalEntry[]
-  chatMessages ChatMessage[]
-  contacts     Contact[]
+  memberships       Membership[]
+  auditLogs         AuditLog[]
+  sessions          Session[]
+  accounts          Account[]
+  entries           JournalEntry[]
+  chatMessages      ChatMessage[]
+  chatConversations ChatConversation[]
+  contacts          Contact[]
 
   @@map("users")
 }
@@ -123,16 +124,17 @@ model Organization {
   createdAt            DateTime @default(now()) @map("created_at")
   updatedAt            DateTime @updatedAt @map("updated_at")
 
-  memberships     Membership[]
-  entities        Entity[]
-  auditLogs       AuditLog[]
-  chatMessages    ChatMessage[]
-  contacts        Contact[]
-  documents       Document[]
-  toastConnection ToastConnection?
-  sensitiveIds    SensitiveId[]
-  bankAccounts    EmployeeBankAccount[]
-  subscriptions   DivisionSubscription[]
+  memberships       Membership[]
+  entities          Entity[]
+  auditLogs         AuditLog[]
+  chatMessages      ChatMessage[]
+  chatConversations ChatConversation[]
+  contacts          Contact[]
+  documents         Document[]
+  toastConnection   ToastConnection?
+  sensitiveIds      SensitiveId[]
+  bankAccounts      EmployeeBankAccount[]
+  subscriptions     DivisionSubscription[]
 
   @@map("organizations")
 }
@@ -808,7 +810,12 @@ model ChatMessage {
   documentId     String?  @map("document_id") @db.Uuid
   /// What was read from it ({kind, vendor, date, total, reference}) and, once sent, the draft bill (billId).
   docDetails     Json?    @map("doc_details")
+  /// Empty while the message is in the person's current chat; set when it's moved to a previous
+  /// conversation (on signing out, or on the next sign-in after a session ended another way).
+  conversationId String?  @map("conversation_id") @db.Uuid
   createdAt      DateTime @default(now()) @map("created_at")
+
+  conversation ChatConversation? @relation(fields: [conversationId], references: [id], onDelete: Cascade)
 
   document     Document?    @relation(fields: [documentId], references: [id], onDelete: SetNull)
   user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -2245,4 +2252,22 @@ model DirectDepositEntry {
   @@index([fileId])
   @@index([payRunLineId])
   @@map("direct_deposit_entries")
+}
+
+/// A finished chat in the Augustan OS home: the questions asked before a sign-out. Only its owner sees it.
+model ChatConversation {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  userId         String   @map("user_id") @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  /// The first question, shortened.
+  title          String
+  startedAt      DateTime @map("started_at")
+  endedAt        DateTime @map("ended_at")
+
+  user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  organization Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  messages     ChatMessage[]
+
+  @@index([userId, organizationId, endedAt])
+  @@map("chat_conversations")
 }

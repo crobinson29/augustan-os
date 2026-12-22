@@ -112,19 +112,6 @@ export function ChatBar({ canUpload, placeholder }: { canUpload: boolean; placeh
   );
 }
 
-/** One example question that sends straight away. */
-export function Example({ q }: { q: string }) {
-  return (
-    <form action={ask}>
-      <input type="hidden" name="from" value="os" />
-      <input type="hidden" name="q" value={q} />
-      <button type="submit" className="rounded-full border border-line bg-panel px-3.5 py-1.5 text-sm text-ink hover:bg-page">
-        {q}
-      </button>
-    </form>
-  );
-}
-
 type AccountOption = { id: string; label: string; group: string };
 
 /** The card under an uploaded document: check or type its details, then send it to Finance as a draft bill. */

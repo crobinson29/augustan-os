@@ -9,10 +9,11 @@ import { requireMember } from "@/lib/session";
 import { lockedReason } from "@/modules/billing/billing";
 import { divisionCards } from "@/modules/billing/billing-data";
 import { isToolName, runTool, type ToolInput, type ToolResult } from "@/modules/finance/tools";
-import { BASICS_NOTE, exampleQuestions } from "@/modules/os/finance-basics";
+import { BASICS_NOTE } from "@/modules/os/finance-basics";
 import type { StoredDetails } from "@/modules/os/chat-documents";
 import { clearHistory } from "../../(app)/command/actions";
-import { ChatBar, Example, ScrollToEnd, SendCard } from "./chat-parts";
+import { deleteConversation } from "./actions";
+import { ChatBar, ScrollToEnd, SendCard } from "./chat-parts";
 
 export const metadata: Metadata = { title: "Augustan OS" };
 
@@ -42,14 +43,21 @@ async function OsChat({ searchParams }: { searchParams: PageProps<"/os">["search
   const { cards } = await divisionCards(organization.id);
   const financeOpen = cards.find((c) => c.slug === "finance")?.access.state === "open";
   const locked = cards.find((c) => c.slug === one(params.locked));
-  const canUpload = hasRole(role, "MEMBER") && financeOpen;
+  // ?c=<id> shows one of the person's previous conversations, read-only.
+  const cId = one(params.c);
+  const viewing = cId && /^[0-9a-f-]{36}$/i.test(cId)
+    ? await db.chatConversation.findFirst({ where: { id: cId, userId: user.id, organizationId: organization.id } })
+    : null;
+  const canUpload = hasRole(role, "MEMBER") && financeOpen && !viewing;
 
-  const messages = (
-    await db.chatMessage.findMany({ where: { userId: user.id, organizationId: organization.id }, orderBy: { createdAt: "desc" }, take: HISTORY })
-  ).reverse();
+  const messages = viewing
+    ? await db.chatMessage.findMany({ where: { conversationId: viewing.id, userId: user.id }, orderBy: { createdAt: "asc" }, take: 200 })
+    : (
+        await db.chatMessage.findMany({ where: { userId: user.id, organizationId: organization.id, conversationId: null }, orderBy: { createdAt: "desc" }, take: HISTORY })
+      ).reverse();
   const latest = messages.at(-1);
   // The newest answer is worked out again, live, with its detail and sources (as on Ask Augustan).
-  const latestCalls: { tool: string; input: ToolInput }[] = !financeOpen
+  const latestCalls: { tool: string; input: ToolInput }[] = !financeOpen || viewing
     ? []
     : latest?.mode === "ai" && !latest.documentId
       ? callsOf(latest.toolCalls).filter((c) => c.ok).slice(0, 3)
@@ -73,7 +81,13 @@ async function OsChat({ searchParams }: { searchParams: PageProps<"/os">["search
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="min-h-0 flex-1 overflow-y-auto">
+      {messages.length === 0 && !viewing ? (
+        // A blank white screen until the first question is asked.
+        <div className="mx-auto mt-6 mb-4 flex w-[calc(100%-2rem)] max-w-3xl min-h-0 flex-1 items-center justify-center rounded-[10px] border border-line bg-panel sm:w-[calc(100%-3rem)]">
+          <h1 className="text-2xl font-semibold text-ink">Ask Augustan AI</h1>
+        </div>
+      ) : null}
+      <div className={messages.length === 0 && !viewing ? "shrink-0" : "min-h-0 flex-1 overflow-y-auto"}>
         <div className="mx-auto flex w-full max-w-3xl flex-col gap-5 px-4 py-6 sm:px-6">
           {one(params.subscribed) ? <p role="status" className="rounded-lg bg-good-soft px-3 py-2 text-sm text-good">Thank you: {one(params.subscribed)} is open.</p> : null}
           {one(params.pending) ? <p role="status" className="rounded-lg bg-warn-soft px-3 py-2 text-sm text-warn">Stripe hasn&apos;t confirmed the payment yet. This usually takes a few seconds: reload the page.</p> : null}
@@ -86,19 +100,24 @@ async function OsChat({ searchParams }: { searchParams: PageProps<"/os">["search
             </p>
           ) : null}
 
-          {messages.length === 0 ? (
-            <div className="flex flex-col items-center gap-5 pt-[18vh] text-center">
-              <h1 className="text-2xl font-semibold text-ink">What can I help with?</h1>
-              <p className="max-w-md text-sm text-muted">
-                Ask about {organization.name}&apos;s sales, costs, cash and bills, or any finance question. Use + to upload a photo of a receipt or bill.
-              </p>
-              <div className="flex flex-wrap justify-center gap-2">
-                {exampleQuestions.map((q) => (
-                  <Example key={q} q={q} />
-                ))}
-              </div>
+          {viewing ? (
+            <div className="flex flex-wrap items-center gap-3 rounded-lg border border-line bg-panel px-4 py-2.5 text-sm">
+              <span className="font-medium text-ink">Previous conversation</span>
+              <span className="text-muted">
+                {viewing.endedAt.toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric", timeZone: "UTC" })}
+              </span>
+              <Link href="/os" className="ml-auto text-accent hover:underline">
+                Back to the current chat
+              </Link>
+              <form action={deleteConversation}>
+                <input type="hidden" name="id" value={viewing.id} />
+                <button type="submit" className="text-bad hover:underline">
+                  Delete
+                </button>
+              </form>
             </div>
-          ) : (
+          ) : null}
+          {messages.length === 0 ? null : (
             <section aria-label="Conversation" className="flex flex-col gap-5">
               {messages.map((m) => {
                 const isLatest = m.id === latest?.id;
@@ -154,10 +173,13 @@ async function OsChat({ searchParams }: { searchParams: PageProps<"/os">["search
       </div>
 
       <div className="mx-auto w-full max-w-3xl px-4 pb-4 sm:px-6">
-        <ChatBar canUpload={canUpload} placeholder={messages.length ? "Ask a follow-up, e.g. “and in August?”" : "Ask about your business or any finance question"} />
+        <ChatBar
+          canUpload={canUpload}
+          placeholder={viewing ? "Ask a question (it starts in your current chat)" : messages.length ? "Ask a follow-up, e.g. “and in August?”" : "Ask about your business or any finance question"}
+        />
         <div className="mt-2 flex items-center justify-between gap-3 text-xs text-muted">
           <p>Augustan answers finance questions and questions about your business, from your own books.</p>
-          {messages.length > 0 ? (
+          {messages.length > 0 && !viewing ? (
             <form action={clearHistory}>
               <input type="hidden" name="from" value="os" />
               <button type="submit" className="underline underline-offset-2 hover:text-ink">
