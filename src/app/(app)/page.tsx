@@ -3,6 +3,7 @@ import { Suspense } from "react";
 import { BarList, GroupedBarChart, YearCompareChart, type YearCompareDatum } from "@/components/charts";
 import { inputClass } from "@/components/form";
 import { PageHeader } from "@/components/page-header";
+import { GroupTabs } from "@/components/group-tabs";
 import { formatMoney, money } from "@/lib/money";
 import { db } from "@/lib/db";
 import { requireMember } from "@/lib/session";
@@ -43,6 +44,7 @@ export default function DashboardPage({ searchParams }: PageProps<"/">) {
   return (
     <>
       <PageHeader title="Dashboard" description="Cash, sales, costs and profit at a glance. Click any number for the detail." />
+      <GroupTabs group="overview" active="dashboard" />
       <Suspense fallback={<p className="mt-6 text-sm text-muted">Loading…</p>}>
         <DashboardView searchParams={searchParams} />
       </Suspense>

@@ -2,6 +2,7 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { inputClass } from "@/components/form";
 import { PageHeader } from "@/components/page-header";
+import { InventoryTabs } from "../inventory/shared";
 import { db } from "@/lib/db";
 import { formatMoney, money } from "@/lib/money";
 import { hasRole } from "@/lib/roles";
@@ -23,6 +24,9 @@ export default function Page({ searchParams }: PageProps<"/purchasing">) {
   return (
     <>
       <PageHeader title="Purchasing" description="Orders to vendors: what to order, what's on its way, and what arrived." />
+      <div className="mt-4">
+        <InventoryTabs active="purchasing" />
+      </div>
       <Suspense fallback={<p className="mt-6 text-sm text-zinc-500">Loading…</p>}>
         <Orders searchParams={searchParams} />
       </Suspense>

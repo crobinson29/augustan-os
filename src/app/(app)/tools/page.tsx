@@ -2,6 +2,7 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { inputClass } from "@/components/form";
 import { PageHeader } from "@/components/page-header";
+import { ReportTabs } from "../reports/report-parts";
 import { ToolResultCard } from "@/components/tool-result";
 import { isToolName, runTool, toolList, type ToolInput, type ToolParamName } from "@/modules/finance/tools";
 
@@ -12,6 +13,9 @@ export default function ToolsPage({ searchParams }: PageProps<"/tools">) {
         title="Calculators"
         description="Ask a financial question in a few words. Every answer shows how it was worked out and links to the numbers behind it."
       />
+      <div className="mt-4">
+        <ReportTabs active="tools" query="" />
+      </div>
       <Suspense fallback={<p className="mt-6 text-sm text-zinc-500">Loading…</p>}>
         <ToolsView searchParams={searchParams} />
       </Suspense>

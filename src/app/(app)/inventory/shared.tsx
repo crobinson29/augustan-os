@@ -9,6 +9,7 @@ const tabs = [
   { key: "items", label: "Items", href: "/inventory" },
   { key: "counts", label: "Counts", href: "/inventory/counts" },
   { key: "recipes", label: "Recipes", href: "/inventory/recipes" },
+  { key: "purchasing", label: "Purchasing", href: "/purchasing" },
 ] as const;
 
 /** Items / Counts / Recipes. */

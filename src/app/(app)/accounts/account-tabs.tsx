@@ -5,6 +5,7 @@ import Link from "next/link";
 const tabs = [
   { key: "accounts", label: "Accounts", href: "/accounts" },
   { key: "expenses", label: "Expenses", href: "/accounts/expenses" },
+  { key: "assets", label: "Fixed assets", href: "/assets" },
 ] as const;
 
 export function AccountTabs({ active, entity }: { active: (typeof tabs)[number]["key"]; entity?: string }) {

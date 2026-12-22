@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Suspense } from "react";
 import { PageHeader } from "@/components/page-header";
+import { GroupTabs } from "@/components/group-tabs";
 import { db } from "@/lib/db";
 import { formatMoney, money } from "@/lib/money";
 import { hasRole } from "@/lib/roles";
@@ -15,6 +16,7 @@ export default function Page({ searchParams }: PageProps<"/loans">) {
   return (
     <>
       <PageHeader title="Loans" description="What the business owes on each loan, its payment schedule, and recording each payment in the books." />
+      <GroupTabs group="banking" active="loans" />
       <Suspense fallback={<p className="mt-6 text-sm text-zinc-500">Loading…</p>}>
         <Loans searchParams={searchParams} />
       </Suspense>
