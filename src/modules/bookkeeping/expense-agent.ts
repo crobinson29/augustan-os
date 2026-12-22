@@ -383,3 +383,55 @@ export function readAiReply(text: string, lines: readonly QueueLine[], accounts:
   }
   return out;
 }
+
+// ─── Splitting one line across accounts or shops ────────────────────────────
+
+/** Most parts one statement line can be split into. */
+export const MAX_SPLIT = 6;
+export type SplitPart = { accountId: string; locationId: string | null; amount: bigint };
+
+/**
+ * Reads a split (split_<line>_amount_<i>, _account_<i>, _shop_<i>): at least two parts, each above
+ * zero with an income or cost account (not a bank or card: that's a transfer), adding up to the line.
+ */
+export function readSplit(
+  get: (name: string) => string | null,
+  line: Pick<QueueLine, "id" | "amount">,
+  accounts: readonly QueueAccount[],
+  shops: readonly QueueShop[],
+  parseCents: (text: string) => bigint | null,
+): SplitPart[] | { error: string } {
+  const parts: SplitPart[] = [];
+  for (let i = 0; i < MAX_SPLIT; i++) {
+    const amountText = (get(`split_${line.id}_amount_${i}`) ?? "").trim();
+    const accountId = (get(`split_${line.id}_account_${i}`) ?? "").trim();
+    const locationId = (get(`split_${line.id}_shop_${i}`) ?? "").trim() || null;
+    if (!amountText && !accountId) continue;
+    const amount = parseCents(amountText);
+    if (amount === null || amount <= 0n) return { error: `Split part ${i + 1}: type an amount above zero, like 12.50.` };
+    const account = accounts.find((a) => a.id === accountId);
+    if (!account) return { error: `Split part ${i + 1}: choose an account.` };
+    if (isMoneyAccount(account.code)) return { error: `Split part ${i + 1}: a bank or card account makes it a transfer; don't split transfers.` };
+    if (locationId && !shops.some((s) => s.id === locationId)) return { error: `Split part ${i + 1}: that shop isn't in this company.` };
+    parts.push({ accountId, locationId, amount });
+  }
+  if (parts.length < 2) return { error: "A split needs at least two parts." };
+  const total = line.amount < 0n ? -line.amount : line.amount;
+  const sum = parts.reduce((s, p) => s + p.amount, 0n);
+  if (sum !== total) {
+    const diff = total - sum;
+    const show = (c: bigint) => `${c < 0n ? "-" : ""}${(c < 0n ? -c : c) / 100n}.${String((c < 0n ? -c : c) % 100n).padStart(2, "0")}`;
+    return { error: `The parts add up to ${show(sum)} but the line is ${show(total)} (${diff > 0n ? `${show(diff)} short` : `${show(-diff)} over`}).` };
+  }
+  return parts;
+}
+
+/** One entry for a split line: each part against its account and shop, the statement account taking its share at the same shop. */
+export function splitEntryFor(line: Pick<QueueLine, "accountId" | "amount">, parts: readonly SplitPart[]): { kind: "MONEY_IN" | "MONEY_OUT"; lines: LineDraft[] } {
+  const lines = parts.flatMap((p) =>
+    line.amount > 0n
+      ? moneyInLines({ amount: p.amount, locationId: p.locationId, depositAccountId: line.accountId, categoryAccountId: p.accountId })
+      : moneyOutLines({ amount: p.amount, locationId: p.locationId, paidFromAccountId: line.accountId, categoryAccountId: p.accountId }),
+  );
+  return { kind: line.amount > 0n ? "MONEY_IN" : "MONEY_OUT", lines };
+}

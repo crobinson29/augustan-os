@@ -890,7 +890,10 @@ bookkeeping/tabs.tsx) and **Rules** (`/bookkeeping/rules`). Pure rules in [expen
   bank) and two rules; 8 ready for Approve all. Deleting a company must delete its queue lines and rules first (the demo reset does).
 - The isolation tests found that rule deletes and line changes trusted the company in the form: every change now also checks
   `entity.organizationId`.
-- Not done: bank feeds (needs a paid service), receipt matching, splitting one line across accounts or shops.
+- **Split** ("Split across accounts or shops" under a line's account): up to 6 parts (`MAX_SPLIT`) of amount, account and shop with a running
+  "still to share out"; `readSplit` needs 2+ parts above zero adding up to the line, no bank or card accounts; approving makes one entry
+  (`splitEntryFor`: each part against its account and shop, the statement account taking its share at the same shop). No rule is offered for a split.
+- Not done: bank feeds (needs a paid service), receipt matching.
 
 ## Bookkeeping section, Connections and the franchise switch (2026-12-21)
 

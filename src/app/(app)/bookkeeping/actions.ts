@@ -2,7 +2,8 @@
 
 import { redirect } from "next/navigation";
 import { requireRole } from "@/lib/session";
-import { approvableInBulk, readDecision, readRule, type RuleInput } from "@/modules/bookkeeping/expense-agent";
+import { approvableInBulk, readDecision, readRule, readSplit, type RuleInput } from "@/modules/bookkeeping/expense-agent";
+import { parseMoney } from "@/lib/money";
 import { suggestWithAi } from "@/modules/bookkeeping/expense-ai";
 import { approveLines, deleteRule, ignoreLines, loadQueue, queueChoices, queueFile, restoreLine, saveRule, undoLine, type Approval } from "@/modules/bookkeeping/review-data";
 import { PostingError } from "@/modules/finance/post-entry";
@@ -68,7 +69,26 @@ export async function reviewAction(form: FormData) {
   const approvals: Approval[] = [];
   const rules: RuleInput[] = [];
   const problems: string[] = [];
+  const cents = (t: string) => {
+    try {
+      return parseMoney(t, queue.entity.currency).amount;
+    } catch {
+      return null;
+    }
+  };
   for (const l of chosen) {
+    if (get(`split_${l.id}`) === "on") {
+      const parts = readSplit(get, l, queue.accounts, queue.shops, cents);
+      if ("error" in parts) {
+        problems.push(`${l.date} ${l.description}: ${parts.error}`);
+        continue;
+      }
+      // The split's first part stands in for the single account the row would otherwise need.
+      const d = readDecision((n) => (n === `account_${l.id}` ? parts[0].accountId : n === `shop_${l.id}` ? (parts[0].locationId ?? "") : get(n)), l, queue.accounts, queue.shops);
+      if ("error" in d) problems.push(`${l.date} ${l.description}: ${d.error}`);
+      else approvals.push({ ...d, parts });
+      continue;
+    }
     const d = readDecision(get, l, queue.accounts, queue.shops);
     if ("error" in d) {
       problems.push(`${l.date} ${l.description}: ${d.error}`);
