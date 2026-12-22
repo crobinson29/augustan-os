@@ -34,6 +34,7 @@ import { latestSalesDay, loadFlash } from "./flash-data";
 import { cashLow, NO_CHANGES } from "./forecast";
 import { loadCashForecast } from "./forecast-data";
 import { loanList } from "./loan-data";
+import { creditLineList } from "./credit-line-data";
 import { effectiveRate, formatTaxRate } from "./sales-tax";
 import { loadSalesTax } from "./sales-tax-data";
 import { monthLabel, usualMonthly } from "./assets";
@@ -358,6 +359,12 @@ export const loansTool: Tool = {
     const fmt = money$(scope);
     const entityId = scope.entityIds[0];
     const list = (await loanList(organizationId, entityId, todayText(today))).filter((l) => !l.loan.archivedAt);
+    const lines = (await creditLineList(organizationId, entityId)).filter((l) => !l.line.archivedAt);
+    const lineFigures = lines.map((l) => ({ label: `${l.line.name} (line of credit)`, value: fmt(l.owed), detail: `Limit ${fmt(l.line.creditLimit)}`, tone: undefined as "bad" | undefined, href: `/loans/credit/${l.line.id}` }));
+    const lineText = lines.length ? ` Lines of credit: ${fmt(lines.reduce((t, l) => t + l.owed, 0n))} owed of ${fmt(lines.reduce((t, l) => t + l.line.creditLimit, 0n))} in limits.` : "";
+    if (list.length === 0 && lines.length > 0) {
+      return { title: "Loans", answer: `No term loans are set up.${lineText}`, figures: lineFigures, method: "What's owed on a line = the balance when tracking started plus draws and interest added, less repayments.", sources: [{ label: "Loans", href: `/loans?entity=${entityId}` }] };
+    }
     if (list.length === 0) {
       return { title: "Loans", answer: "No loans are set up for this company. Add one on the Loans page.", figures: [], method: "", sources: [{ label: "Loans", href: `/loans?entity=${entityId}` }] };
     }
@@ -367,7 +374,8 @@ export const loansTool: Tool = {
     const answer =
       `${list.length === 1 ? "One loan" : `${list.length} loans`}, ${fmt(owed)} still owed by the schedule.` +
       (soonest ? ` Next payment: ${fmt(soonest.next!.payment)} on ${soonest.next!.date} (${soonest.loan.name}).` : "") +
-      (late.length > 0 ? ` ${late.map((l) => `${l.loan.name} has ${l.late} past due and not recorded`).join("; ")}.` : "");
+      (late.length > 0 ? ` ${late.map((l) => `${l.loan.name} has ${l.late} past due and not recorded`).join("; ")}.` : "") +
+      lineText;
     return {
       title: "Loans",
       answer,
@@ -377,7 +385,7 @@ export const loansTool: Tool = {
         detail: l.next ? `Next ${fmt(l.next.payment)} on ${l.next.date}${l.late > 0 ? `, ${l.late} past due` : ""}` : "Paid off",
         tone: l.late > 0 ? ("bad" as const) : undefined,
         href: `/loans/${l.loan.id}`,
-      })),
+      })).concat(lineFigures),
       method: "Each loan's schedule from its amount, rate and term; still owed = the amount less the principal of every payment recorded or matched on the loan's page.",
       sources: [{ label: "Loans", href: `/loans?entity=${entityId}` }],
       notes: ["Past due means the schedule's date has passed and no payment is recorded or matched on the loan's page: it may be paid but not matched yet."],

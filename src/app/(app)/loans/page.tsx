@@ -7,6 +7,8 @@ import { formatMoney, money } from "@/lib/money";
 import { hasRole } from "@/lib/roles";
 import { requireMember } from "@/lib/session";
 import { loanList } from "@/modules/finance/loan-data";
+import { creditLineList } from "@/modules/finance/credit-line-data";
+import { available } from "@/modules/finance/credit-lines";
 import { formatRateMilli } from "@/modules/finance/loans";
 import { card, one } from "../inventory/shared";
 
@@ -31,7 +33,7 @@ async function Loans({ searchParams }: { searchParams: PageProps<"/loans">["sear
   const entity = entities.find((e) => e.id === one(params.entity)) ?? entities[0];
   if (!entity) return <p className="mt-6 text-sm text-zinc-600">No companies yet.</p>;
   const today = new Date().toISOString().slice(0, 10);
-  const loans = await loanList(organization.id, entity.id, today);
+  const [loans, lines] = await Promise.all([loanList(organization.id, entity.id, today), creditLineList(organization.id, entity.id)]);
   const fmt = (c: bigint) => formatMoney(money(c, entity.currency));
   const active = loans.filter((l) => !l.loan.archivedAt);
   const total = active.reduce((s, l) => s + l.owed, 0n);
@@ -95,6 +97,45 @@ async function Loans({ searchParams }: { searchParams: PageProps<"/loans">["sear
                     {paid.size} of {rows.length}
                     {late > 0 && !loan.archivedAt ? <span className="ml-2 text-bad">{late} past due not recorded</span> : null}
                   </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      <div className="mt-2 flex flex-wrap items-center justify-between gap-3">
+        <h2 className="font-semibold">Lines of credit</h2>
+        {hasRole(role, "ADMIN") && (
+          <Link href={`/loans/credit/new?entity=${entity.id}`} className="rounded-md border border-zinc-300 px-3 py-1.5 text-sm hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800">
+            Add a line of credit
+          </Link>
+        )}
+      </div>
+      {lines.length === 0 ? (
+        <p className="text-sm text-zinc-500">None yet. A line of credit lets the business borrow and repay any time up to a limit.</p>
+      ) : (
+        <div className={`${card} overflow-x-auto`}>
+          <table className="w-full text-sm">
+            <thead className="text-left text-zinc-500">
+              <tr>
+                <th className="px-4 py-2 font-medium">Line</th>
+                <th className="px-4 py-2 text-right font-medium">Owed</th>
+                <th className="px-4 py-2 text-right font-medium">Limit</th>
+                <th className="px-4 py-2 text-right font-medium">Available</th>
+              </tr>
+            </thead>
+            <tbody>
+              {lines.map(({ line, owed }) => (
+                <tr key={line.id} className="border-t border-zinc-200 dark:border-zinc-800">
+                  <td className="px-4 py-2">
+                    <Link href={`/loans/credit/${line.id}`} className="font-medium text-accent hover:underline">{line.name}</Link>
+                    {line.lender ? <span className="ml-2 text-zinc-500">{line.lender}</span> : null}
+                    {line.archivedAt ? <span className="ml-2 text-zinc-500">(archived)</span> : null}
+                  </td>
+                  <td className="px-4 py-2 text-right tabular-nums">{fmt(owed)}</td>
+                  <td className="px-4 py-2 text-right tabular-nums">{fmt(line.creditLimit)}</td>
+                  <td className="px-4 py-2 text-right tabular-nums">{fmt(available(line.creditLimit, owed))}</td>
                 </tr>
               ))}
             </tbody>
