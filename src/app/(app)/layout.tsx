@@ -5,13 +5,13 @@ import { SignOutButton } from "@/components/sign-out-button";
 import { roleLabels } from "@/lib/roles";
 import { requireMember } from "@/lib/session";
 
-/** Layout for every signed-in page: navy sidebar on the left (on top on phones), page on the right. */
+/** Layout for every signed-in page: navy sidebar on the left (a Menu button on top on phones), page on the right. */
 export default function AppLayout({ children }: { children: React.ReactNode }) {
   return (
-    <div className="flex min-h-full w-full flex-col md:flex-row">
+    <div className="flex min-h-full w-full min-w-0 flex-col md:flex-row">
       <AppSidebar
         footer={
-          <Suspense fallback={<div className="hidden h-20 md:block" />}>
+          <Suspense fallback={<div className="h-20" />}>
             <SidebarAccount />
           </Suspense>
         }
@@ -27,7 +27,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
 async function SidebarAccount() {
   const { user, organization, role } = await requireMember();
   return (
-    <div className="hidden border-t border-[#1d273b] px-5 pt-3.5 pb-4.5 text-sm md:block">
+    <div className="border-t border-[#1d273b] px-5 pt-3.5 pb-4.5 text-sm">
       <p className="truncate font-medium text-white">{user.name}</p>
       <p className="truncate text-[12.5px] text-[#8592a8]">
         {organization.name} · {roleLabels[role]}

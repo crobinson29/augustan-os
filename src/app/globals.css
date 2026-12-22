@@ -62,3 +62,33 @@
 :root {
   color-scheme: light dark;
 }
+
+/* Phones: a wide table scrolls sideways on its own instead of making the whole page wider (grid
+   cells may shrink so a table inside one can scroll), and text boxes are at least 16px so phones don't zoom in when one is tapped. */
+@media (max-width: 767px) {
+  main .grid > * {
+    min-width: 0;
+  }
+  /* Rows of tabs and filters wrap onto a second line. */
+  main nav.flex {
+    flex-wrap: wrap;
+  }
+  main table {
+    display: block;
+    max-width: 100%;
+    min-width: 0;
+    overflow-x: auto;
+    /* Keeps screen-reader-only labels inside the scrolling table. */
+    position: relative;
+  }
+  /* Each cell keeps to one line, so a table scrolls instead of breaking dates and numbers apart. */
+  main th,
+  main td {
+    white-space: nowrap;
+  }
+  input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]),
+  select,
+  textarea {
+    font-size: 16px;
+  }
+}

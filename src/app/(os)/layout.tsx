@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Suspense } from "react";
 import { Wordmark } from "@/components/brand";
+import { CollapsibleNav } from "@/components/collapsible-nav";
 import { SignOutButton } from "@/components/sign-out-button";
 import { isPlatformAdmin } from "@/lib/platform-admin";
 import { roleLabels } from "@/lib/roles";
@@ -15,18 +16,19 @@ import { previousConversations } from "@/modules/os/chat-history";
  */
 export default function OsLayout({ children }: { children: React.ReactNode }) {
   return (
-    <div className="flex min-h-full w-full flex-col md:flex-row">
-      <aside className="flex w-full shrink-0 flex-col bg-navy text-[#c9d1df] md:sticky md:top-0 md:h-screen md:w-62 md:overflow-y-auto">
-        <div className="px-5 pt-5 pb-3">
+    <div className="flex min-h-full w-full min-w-0 flex-col md:flex-row">
+      <CollapsibleNav
+        brand={
           <Link href="/os" className="block">
             <Wordmark onDark className="text-[17px]" />
             <span className="block text-[12.5px] text-[#8592a8]">Business operating system</span>
           </Link>
-        </div>
+        }
+      >
         <Suspense fallback={<div className="h-40" />}>
           <OsMenu />
         </Suspense>
-      </aside>
+      </CollapsibleNav>
       <main className="flex min-h-[80vh] min-w-0 flex-1 flex-col md:h-screen md:min-h-0">{children}</main>
     </div>
   );
@@ -99,7 +101,7 @@ async function OsMenu() {
           </Link>
         ) : null}
       </nav>
-      <div className="hidden border-t border-[#1d273b] px-5 pt-3.5 pb-4.5 text-sm md:block">
+      <div className="border-t border-[#1d273b] px-5 pt-3.5 pb-4.5 text-sm">
         <p className="truncate font-medium text-white">{user.name}</p>
         <p className="truncate text-[12.5px] text-[#8592a8]">
           {organization.name} · {roleLabels[role]}
