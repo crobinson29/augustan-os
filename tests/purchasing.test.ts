@@ -95,3 +95,27 @@ describe("partial receipts", () => {
     expect(whyNotEditOrder("PARTIAL")).toMatch(/Part of this order/);
   });
 });
+
+describe("vendor price lists", () => {
+  it("reads prices, blanks and codes", async () => {
+    const { readPriceList } = await import("@/modules/purchasing/purchasing");
+    const v: Record<string, string> = { price_a: "42.5", code_a: " SKU-1 ", price_b: "", code_b: "x", price_c: "$1,200" };
+    expect(readPriceList((n) => v[n] ?? null, ["a", "b", "c"])).toEqual([
+      { itemId: "a", unitCost: 4250n, vendorCode: "SKU-1" },
+      { itemId: "b", unitCost: null, vendorCode: null },
+      { itemId: "c", unitCost: 120000n, vendorCode: null },
+    ]);
+    expect(readPriceList((n) => ({ price_a: "4.255" })[n] ?? null, ["a"])).toEqual({ error: "Type prices like 42.50.", itemId: "a" });
+  });
+  it("uses the vendor's price and spots a cheaper vendor", async () => {
+    const { orderCost, cheaperElsewhere } = await import("@/modules/purchasing/purchasing");
+    const prices = new Map([["v1", 4000n]]);
+    expect(orderCost(4200n, "v1", prices)).toBe(4000n);
+    expect(orderCost(4200n, "v2", prices)).toBe(4200n);
+    expect(orderCost(4200n, null, prices)).toBe(4200n);
+    const list = [{ contactId: "v1", name: "One", unitCost: 4000n }, { contactId: "v2", name: "Two", unitCost: 3800n }, { contactId: "v3", name: "Three", unitCost: 3900n }];
+    expect(cheaperElsewhere("v1", list)).toEqual({ name: "Two", unitCost: 3800n });
+    expect(cheaperElsewhere("v2", list)).toBeNull();
+    expect(cheaperElsewhere("v9", list)).toBeNull();
+  });
+});

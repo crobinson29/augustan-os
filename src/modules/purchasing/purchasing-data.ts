@@ -5,7 +5,8 @@ import { db } from "@/lib/db";
 import { PostingError } from "@/modules/finance/post-entry";
 import { recordInvoice, saveDraft } from "@/modules/operations/invoice-posting";
 import { dueDateFor } from "@/modules/operations/invoices";
-import { afterReceipt, fitsBillQuantity, formatPoNumber, poTotal, receivingPlan, stillToCome, suggestedOrders, whyNotEditOrder, whyNotReceive, type ReceiveLine } from "./purchasing";
+import { afterReceipt, fitsBillQuantity, formatPoNumber, orderCost, poTotal, receivingPlan, stillToCome, suggestedOrders, whyNotEditOrder, whyNotReceive, type ReceiveLine } from "./purchasing";
+import { vendorPriceMap } from "./vendor-price-data";
 
 type Tx = Prisma.TransactionClient;
 const dayText = (d: Date) => d.toISOString().slice(0, 10);
@@ -229,6 +230,7 @@ export async function ordersFromPar(organizationId: string, actorId: string, ent
     new Map(count.lines.map((l) => [l.itemId, l.quantityMilli])),
   );
   const byCode = new Map(accounts.map((a) => [a.code, a.id]));
+  const prices = await vendorPriceMap(organizationId, items.map((i) => i.id));
   const noAccount: string[] = [];
   const made: { id: string; number: number }[] = [];
   await db.$transaction(async (tx) => {
@@ -240,7 +242,7 @@ export async function ordersFromPar(organizationId: string, actorId: string, ent
           noAccount.push(item.name);
           return [];
         }
-        return [{ itemId: item.id, description: `${item.name} (${item.countUnit})`, quantityMilli, unitCost: item.unitCost, accountId }];
+        return [{ itemId: item.id, description: `${item.name} (${item.countUnit})`, quantityMilli, unitCost: orderCost(item.unitCost, vendorId, prices.get(item.id) ?? new Map()), accountId }];
       });
       if (lines.length === 0) continue;
       const order = await createOrder(

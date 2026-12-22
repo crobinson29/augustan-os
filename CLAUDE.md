@@ -634,7 +634,10 @@ Bills (`/bills`) gained, with pure rules in [bills.ts](src/modules/operations/bi
 - **Email to <vendor>** (members, email set up): the PDF to the vendor's contact email, replies to the sender (`replyTo`,
   `purchaseOrderEmail`), outbox kind `purchase-order:<id>`; a draft becomes sent. `loadOrderPdf` in po-email-data.ts feeds the
   download and the email.
-- Not done: vendor catalogs / price lists.
+- **Price lists** (section on each vendor's page, members; table `vendor_prices`, one per vendor and item, migration `vendor_prices`): their price
+  per count unit and item number for every inventory item (`readPriceList`; blank removes), "Cheaper at <vendor>" when another vendor's list
+  beats it (`cheaperElsewhere`). New order lines and orders from par start at the vendor's price, else the item's cost (`orderCost`,
+  `vendorPriceMap` in vendor-price-data.ts). Audited (VendorPriceList).
 
 ## Module 6: scheduling and labor (2026-12-21)
 

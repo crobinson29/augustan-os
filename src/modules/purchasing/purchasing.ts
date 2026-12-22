@@ -125,3 +125,40 @@ export function afterReceipt(lines: readonly { orderedMilli: bigint; receivedSoF
 export function fitsBillQuantity(milli: bigint): boolean {
   return milli > 0n && milli < 10_000_000_000n;
 }
+
+// ─── Vendor price lists ──────────────────────────────────────────────────────
+
+export type PriceRow = { itemId: string; unitCost: bigint | null; vendorCode: string | null };
+
+/**
+ * Reads a vendor's price list form (price_<item>, code_<item>): a blank price removes that item from
+ * the list; a price is cents per count unit, at most two decimals.
+ */
+export function readPriceList(get: (name: string) => string | null, itemIds: readonly string[]): PriceRow[] | { error: string; itemId: string } {
+  const out: PriceRow[] = [];
+  for (const itemId of itemIds) {
+    const priceText = (get(`price_${itemId}`) ?? "").trim().replace(/^\$/, "").replace(/,/g, "");
+    const code = (get(`code_${itemId}`) ?? "").trim().slice(0, 40) || null;
+    if (!priceText) {
+      out.push({ itemId, unitCost: null, vendorCode: null });
+      continue;
+    }
+    const m = /^(\d{1,7})(?:\.(\d{1,2}))?$/.exec(priceText);
+    if (!m) return { error: "Type prices like 42.50.", itemId };
+    out.push({ itemId, unitCost: BigInt(m[1]) * 100n + BigInt((m[2] ?? "").padEnd(2, "0") || "0"), vendorCode: code });
+  }
+  return out;
+}
+
+/** The cost to order an item at from a vendor: their price-list price, else the item's own cost. */
+export function orderCost(itemCost: bigint, vendorId: string | null, prices: ReadonlyMap<string, bigint>): bigint {
+  return (vendorId ? prices.get(vendorId) : undefined) ?? itemCost;
+}
+
+/** The cheapest other vendor for an item, when they beat this vendor's price. */
+export function cheaperElsewhere(vendorId: string, prices: readonly { contactId: string; name: string; unitCost: bigint }[]): { name: string; unitCost: bigint } | null {
+  const mine = prices.find((p) => p.contactId === vendorId);
+  if (!mine) return null;
+  const best = prices.filter((p) => p.contactId !== vendorId).sort((a, b) => (a.unitCost < b.unitCost ? -1 : a.unitCost > b.unitCost ? 1 : 0))[0];
+  return best && best.unitCost < mine.unitCost ? { name: best.name, unitCost: best.unitCost } : null;
+}
