@@ -4,6 +4,7 @@ import { Suspense } from "react";
 import { Logo, Wordmark } from "@/components/brand";
 import { DivisionCard, smallLink, tag } from "@/components/division-card";
 import { SignOutButton } from "@/components/sign-out-button";
+import { isPlatformAdmin } from "@/lib/platform-admin";
 import { requireMember } from "@/lib/session";
 import { lockedReason } from "@/modules/billing/billing";
 import { divisionCards } from "@/modules/billing/billing-data";
@@ -83,6 +84,11 @@ async function Divisions({ searchParams }: { searchParams: PageProps<"/divisions
           return <DivisionCard key={c.id} slug={c.slug} name={c.name} description={c.description} action={<Link href={`/plans#${c.slug}`} className={smallLink}>Subscribe</Link>} />;
         })}
       </div>
+      {isPlatformAdmin(user.email) ? (
+        <p className="mt-4 text-sm">
+          <Link href="/platform" className="text-accent hover:underline">Platform admin: division pricing</Link>
+        </p>
+      ) : null}
     </>
   );
 }

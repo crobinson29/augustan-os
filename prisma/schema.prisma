@@ -1991,6 +1991,8 @@ model Division {
   updatedAt   DateTime       @updatedAt @map("updated_at")
 
   subscriptions DivisionSubscription[]
+  costLines     DivisionCostLine[]
+  prices        DivisionPrice[]
 
   @@map("divisions")
 }
@@ -2023,6 +2025,7 @@ model DivisionSubscription {
 
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   division     Division     @relation(fields: [divisionId], references: [id])
+  priceMoves   PriceMove[]
 
   @@unique([organizationId, divisionId])
   @@map("division_subscriptions")
@@ -2035,4 +2038,99 @@ model StripeEvent {
   receivedAt DateTime @default(now()) @map("received_at")
 
   @@map("stripe_events")
+}
+
+/// What a cost line is for (Platform admin → pricing).
+enum CostKind {
+  HOSTING
+  DATABASE
+  AI
+  STRIPE_FEES
+  POS_API
+  OTHER
+}
+
+/// One monthly cost of running a division, entered by the platform admin (not the books).
+model DivisionCostLine {
+  id           String   @id @default(uuid(7)) @db.Uuid
+  divisionId   String   @map("division_id") @db.Uuid
+  kind         CostKind
+  label        String
+  monthlyCents BigInt   @map("monthly_cents")
+  updatedById  String?  @map("updated_by_id") @db.Uuid
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  division Division @relation(fields: [divisionId], references: [id], onDelete: Cascade)
+
+  @@map("division_cost_lines")
+}
+
+/// The price history: one row each time the platform admin applies a new price (rows only added).
+model DivisionPrice {
+  id                String   @id @default(uuid(7)) @db.Uuid
+  divisionId        String   @map("division_id") @db.Uuid
+  oldCents          BigInt?  @map("old_cents")
+  newCents          BigInt   @map("new_cents")
+  /// What the calculation used: total monthly cost and paying active subscribers at the time.
+  costCents         BigInt   @map("cost_cents")
+  subscribers       Int
+  /// Empty while billing is off (the price is made in Stripe at the first Checkout).
+  stripePriceId     String?  @map("stripe_price_id")
+  stripeLive        Boolean  @default(false) @map("stripe_live")
+  appliedById       String   @map("applied_by_id") @db.Uuid
+  appliedAt         DateTime @default(now()) @map("applied_at")
+
+  division Division    @relation(fields: [divisionId], references: [id])
+  moves    PriceMove[]
+
+  @@map("division_prices")
+}
+
+enum PriceMoveStatus {
+  WAITING_NOTICE
+  NOTICE_SENT
+  MOVED
+  CANCELED
+  FAILED
+}
+
+/// Moving one existing subscription to a new price: first the email notice, then, at the first
+/// renewal at least 30 days after the notice was sent, the new price.
+model PriceMove {
+  id              String          @id @default(uuid(7)) @db.Uuid
+  divisionPriceId String          @map("division_price_id") @db.Uuid
+  subscriptionId  String          @map("subscription_id") @db.Uuid
+  status          PriceMoveStatus @default(WAITING_NOTICE)
+  emailId         String?         @map("email_id") @db.Uuid
+  noticeSentAt    DateTime?       @map("notice_sent_at")
+  effectiveAt     DateTime?       @map("effective_at")
+  movedAt         DateTime?       @map("moved_at")
+  error           String?
+  createdAt       DateTime        @default(now()) @map("created_at")
+  updatedAt       DateTime        @updatedAt @map("updated_at")
+
+  price        DivisionPrice        @relation(fields: [divisionPriceId], references: [id])
+  subscription DivisionSubscription @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
+
+  @@unique([divisionPriceId, subscriptionId])
+  @@map("price_moves")
+}
+
+/// Emails waiting to go out. Nothing is sent until an email service is set up; then the nightly
+/// job sends what is waiting.
+model OutboundEmail {
+  id             String    @id @default(uuid(7)) @db.Uuid
+  organizationId String?   @map("organization_id") @db.Uuid
+  kind           String
+  to             String[]
+  subject        String
+  text           String
+  attempts       Int       @default(0)
+  sentAt         DateTime? @map("sent_at")
+  error          String?
+  createdAt      DateTime  @default(now()) @map("created_at")
+
+  @@index([sentAt])
+  @@map("outbound_emails")
 }

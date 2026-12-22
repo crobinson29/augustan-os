@@ -201,3 +201,12 @@ export async function organizationHas(organizationId: string, slug: string): Pro
   const card = (await divisionCards(organizationId)).cards.find((c) => c.slug === slug);
   return !card || card.access.state === "open";
 }
+
+/** A new monthly Stripe price for a division (Platform admin → Apply new price), on its product
+ *  (made if this kind of key has none yet). */
+export async function newStripePrice(client: StripeClient, divisionId: string, cents: bigint): Promise<{ priceId: string; productId: string }> {
+  const d = await db.division.findUniqueOrThrow({ where: { id: divisionId } });
+  const productId = d.stripeProductId && d.stripeLive === client.live ? d.stripeProductId : String((await client.createProduct({ name: d.name, divisionId: d.id })).id);
+  const price = await client.createMonthlyPrice({ productId, cents, divisionId: d.id });
+  return { priceId: String(price.id), productId };
+}
