@@ -71,3 +71,27 @@ describe("receivingPlan", () => {
     expect(fitsBillQuantity(10_000_000_000n)).toBe(false);
   });
 });
+
+describe("partial receipts", () => {
+  it("still to come never goes below zero", async () => {
+    const { stillToCome } = await import("@/modules/purchasing/purchasing");
+    expect(stillToCome(10_000n, null)).toBe(10_000n);
+    expect(stillToCome(10_000n, 4_000n)).toBe(6_000n);
+    expect(stillToCome(10_000n, 12_000n)).toBe(0n);
+  });
+  it("received when every line is complete, or when nothing more is coming", async () => {
+    const { afterReceipt } = await import("@/modules/purchasing/purchasing");
+    const lines = [
+      { orderedMilli: 10_000n, receivedSoFarMilli: 4_000n, thisTimeMilli: 6_000n },
+      { orderedMilli: 5_000n, receivedSoFarMilli: null, thisTimeMilli: 2_000n },
+    ];
+    expect(afterReceipt(lines, false)).toBe("PARTIAL");
+    expect(afterReceipt(lines, true)).toBe("RECEIVED");
+    expect(afterReceipt([{ ...lines[1], thisTimeMilli: 5_000n }, lines[0]], false)).toBe("RECEIVED");
+  });
+  it("a partly received order can be received again but not edited", async () => {
+    const { whyNotEditOrder, whyNotReceive } = await import("@/modules/purchasing/purchasing");
+    expect(whyNotReceive("PARTIAL", 2)).toBeNull();
+    expect(whyNotEditOrder("PARTIAL")).toMatch(/Part of this order/);
+  });
+});

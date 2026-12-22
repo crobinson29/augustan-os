@@ -8,6 +8,7 @@ import { PostingError } from "@/modules/finance/post-entry";
 import { readCost, readQuantity } from "@/modules/inventory/inventory";
 import { formatPoNumber } from "@/modules/purchasing/purchasing";
 import { createOrder, ordersFromPar, receiveOrder, setOrderStatus, updateOrder, type OrderInput } from "@/modules/purchasing/purchasing-data";
+import { emailOrder } from "@/modules/purchasing/po-email-data";
 
 export type OrderFormState = { error?: string };
 const text = (form: FormData, k: string) => String(form.get(k) ?? "");
@@ -81,10 +82,22 @@ async function attempt(back: string, work: () => Promise<{ path: string; message
 export async function orderStatusAction(form: FormData): Promise<void> {
   const ctx = await requireRole("MEMBER");
   const id = text(form, "id");
-  const to = text(form, "to") === "CANCELLED" ? "CANCELLED" : "SENT";
+  const asked = text(form, "to");
+  const to = asked === "CANCELLED" ? "CANCELLED" : asked === "RECEIVED" ? "RECEIVED" : "SENT";
   await attempt(`/purchasing/${id}`, async () => {
     await setOrderStatus(ctx.organization.id, ctx.user.id, id, to);
-    return { path: `/purchasing/${id}`, message: to === "SENT" ? "Marked as sent." : "Cancelled." };
+    return { path: `/purchasing/${id}`, message: to === "SENT" ? "Marked as sent." : to === "RECEIVED" ? "Closed: nothing more is coming." : "Cancelled." };
+  });
+}
+
+/** Emails the order to the vendor with its PDF (members; email must be set up). */
+export async function emailOrderAction(form: FormData): Promise<void> {
+  const ctx = await requireRole("MEMBER");
+  const id = text(form, "id");
+  await attempt(`/purchasing/${id}`, async () => {
+    const r = await emailOrder({ organizationId: ctx.organization.id, actor: ctx.user, id });
+    if (r.error) throw new PostingError(r.error);
+    return { path: `/purchasing/${id}`, message: `Emailed to ${r.sentTo}. Their reply comes to you.` };
   });
 }
 
@@ -109,11 +122,12 @@ export async function receiveAction(form: FormData): Promise<void> {
       billDate,
       record: form.get("record") === "on",
       updateCosts: form.get("updateCosts") === "on",
+      finish: form.get("finish") === "on",
     });
     const costs = r.costChanges ? ` ${r.costChanges} item cost${r.costChanges === 1 ? "" : "s"} updated.` : "";
     return {
       path: `/purchasing/${id}`,
-      message: `${r.recorded ? "Received, and the bill is recorded." : r.waitingApproval ? "Received. The bill is a draft: bills need approval." : "Received. The bill is a draft to check and record."}${costs}`,
+      message: `${r.status === "PARTIAL" ? "Part of the order is in; the rest stays open. " : ""}${r.recorded ? "Received, and the bill is recorded." : r.waitingApproval ? "Received. The bill is a draft: bills need approval." : "Received. The bill is a draft to check and record."}${costs}`,
     };
   });
 }

@@ -27,7 +27,8 @@ export function resendBase(env: Env): string {
 }
 
 export type Attachment = { filename: string; content: Uint8Array };
-export type EmailMessage = { to: string[]; subject: string; text: string; attachments?: Attachment[] };
+/** replyTo: where the recipient's reply goes (e.g. the person who sent a purchase order). */
+export type EmailMessage = { to: string[]; subject: string; text: string; attachments?: Attachment[]; replyTo?: string };
 
 /** The request for one email. Refuses bad addresses or headers instead of sending them. */
 export function resendRequest(env: Env, msg: EmailMessage): { url: string; init: RequestInit } | { error: string } {
@@ -36,11 +37,14 @@ export function resendRequest(env: Env, msg: EmailMessage): { url: string; init:
   const to = msg.to.map(readEmailAddress);
   if (to.length === 0 || to.length > 50 || to.some((x) => !x)) return { error: "An address isn't valid." };
   if (!msg.subject.trim() || /[\r\n]/.test(msg.subject)) return { error: "The subject isn't valid." };
+  const replyTo = msg.replyTo === undefined ? null : readEmailAddress(msg.replyTo);
+  if (msg.replyTo !== undefined && !replyTo) return { error: "The reply-to address isn't valid." };
   const body = {
     from,
     to,
     subject: msg.subject.slice(0, 200),
     text: msg.text,
+    ...(replyTo ? { reply_to: replyTo } : {}),
     ...(msg.attachments?.length
       ? { attachments: msg.attachments.map((a) => ({ filename: a.filename.replace(/[^\w .-]+/g, "").slice(0, 100) || "file", content: Buffer.from(a.content).toString("base64") })) }
       : {}),
@@ -48,6 +52,16 @@ export function resendRequest(env: Env, msg: EmailMessage): { url: string; init:
   return {
     url: `${resendBase(env)}/emails`,
     init: { method: "POST", headers: { Authorization: `Bearer ${env.RESEND_API_KEY.trim()}`, "Content-Type": "application/json" }, body: JSON.stringify(body) },
+  };
+}
+
+/** A purchase order to a vendor; the order itself is the attached PDF. */
+export function purchaseOrderEmail(p: { number: string; company: string; vendorName: string; shop: string | null; expectedDate: string | null; sentBy: string; replyTo: string }) {
+  const when = p.expectedDate ? ` We'd like it by ${p.expectedDate}.` : "";
+  const where = p.shop ? ` for ${p.shop}` : "";
+  return {
+    subject: `Purchase order ${p.number} from ${p.company}`,
+    text: `Hello ${p.vendorName},\n\nPlease find our purchase order ${p.number}${where} attached as a PDF.${when}\n\nQuestions or changes? Reply to this email (it goes to ${p.sentBy} at ${p.replyTo}).\n\nThank you,\n${p.sentBy}\n${p.company}`,
   };
 }
 
@@ -115,6 +129,7 @@ export function emailKindLabel(kind: string): string {
       "price-notice": "Price change notice",
       "daily-flash": "Daily flash",
       "doc-reminders": "Documents to renew",
+      "purchase-order": "Purchase order",
     }[base] ?? base
   );
 }

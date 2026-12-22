@@ -149,3 +149,12 @@ describe("open purchase orders", () => {
     expect(ordersAnswer(ordersSummary([], "2026-12-21"), fmt)).toBe("No purchase orders are open.");
   });
 });
+
+describe("partly received orders", () => {
+  test("count as waiting to arrive", async () => {
+    const { ordersSummary } = await import("@/modules/finance/business-findings");
+    const s = ordersSummary([{ number: "PO-0001", vendor: "V", shop: "S", status: "PARTIAL", expected: "2026-12-01", total: 500n }], "2026-12-10");
+    expect(s.sent).toHaveLength(1);
+    expect(s.late).toHaveLength(1);
+  });
+});

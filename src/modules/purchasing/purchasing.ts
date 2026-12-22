@@ -61,10 +61,11 @@ export function suggestedOrders(items: readonly ParItem[], onHand: ReadonlyMap<s
   return { byVendor, noVendor };
 }
 
-export type OrderStatus = "DRAFT" | "SENT" | "RECEIVED" | "CANCELLED";
+export type OrderStatus = "DRAFT" | "SENT" | "PARTIAL" | "RECEIVED" | "CANCELLED";
 
 export function whyNotEditOrder(status: OrderStatus): string | null {
   if (status === "DRAFT" || status === "SENT") return null;
+  if (status === "PARTIAL") return "Part of this order arrived; change its bills instead.";
   return status === "RECEIVED" ? "This order was received; change its bill instead." : "This order was cancelled.";
 }
 
@@ -103,6 +104,21 @@ export function receivingPlan(lines: readonly ReceiveLine[], itemCosts: Readonly
   const ordered = poTotal(lines);
   const received = lines.reduce((t, l) => t + lineValue(l.receivedMilli, l.receivedCost), 0n);
   return { billLines, costChanges, differences, ordered, received, change: received - ordered };
+}
+
+/** What hasn't arrived yet on a line (never below zero: more can arrive than was ordered). */
+export function stillToCome(orderedMilli: bigint, receivedSoFarMilli: bigint | null): bigint {
+  const left = orderedMilli - (receivedSoFarMilli ?? 0n);
+  return left > 0n ? left : 0n;
+}
+
+/**
+ * The order's status after a receipt: received when every line has all it ordered, or when the
+ * person says nothing more is coming; otherwise partly received.
+ */
+export function afterReceipt(lines: readonly { orderedMilli: bigint; receivedSoFarMilli: bigint | null; thisTimeMilli: bigint }[], finish: boolean): "RECEIVED" | "PARTIAL" {
+  if (finish) return "RECEIVED";
+  return lines.every((l) => (l.receivedSoFarMilli ?? 0n) + l.thisTimeMilli >= l.orderedMilli) ? "RECEIVED" : "PARTIAL";
 }
 
 /** A bill line's quantity must fit the invoice form (whole thousandths, above zero, under 10 million). */

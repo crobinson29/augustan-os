@@ -13,12 +13,12 @@ import { card, EntitySwitch, Notices, one, pickEntity, primary } from "../invent
 import { fromParAction } from "./actions";
 
 const filters = [
-  { key: "open", label: "Open", where: ["DRAFT", "SENT"] },
+  { key: "open", label: "Open", where: ["DRAFT", "SENT", "PARTIAL"] },
   { key: "received", label: "Received", where: ["RECEIVED"] },
   { key: "cancelled", label: "Cancelled", where: ["CANCELLED"] },
-  { key: "all", label: "All", where: ["DRAFT", "SENT", "RECEIVED", "CANCELLED"] },
+  { key: "all", label: "All", where: ["DRAFT", "SENT", "PARTIAL", "RECEIVED", "CANCELLED"] },
 ] as const;
-const statusWords = { DRAFT: "Draft", SENT: "Sent", RECEIVED: "Received", CANCELLED: "Cancelled" } as const;
+const statusWords = { DRAFT: "Draft", SENT: "Sent", PARTIAL: "Partly received", RECEIVED: "Received", CANCELLED: "Cancelled" } as const;
 
 export default function Page({ searchParams }: PageProps<"/purchasing">) {
   return (
