@@ -907,6 +907,15 @@ a text bar at the bottom (Enter sends, Shift+Enter a new line) with a **+** butt
   (`sendToFinance`) saves a DRAFT bill (vendor matched by name or added, one line to the chosen expense account, which sets the company)
   with the document attached, audited. Nothing reaches the books until someone records the bill.
 - Ask Augustan's page hides upload messages. `AiAnswer` / `callsOf` moved to src/components/ai-answer.tsx.
+- **"Ask Augustan AI"**: while the current chat is empty a plain white panel with that title sits above the text bar; it goes once
+  a question is asked (the example chips are gone).
+- **Previous conversations** (second sidebar drop-down, `previousConversations`, newest 20): table `chat_conversations` and
+  `ChatMessage.conversationId` (migration `chat_conversations`). The **current chat** is the messages with no conversation; every
+  query of it (OS home, Ask Augustan page, follow-ups, AI history, Clear) filters `conversationId: null`. `archiveCurrentChats`
+  ([chat-history.ts](src/modules/os/chat-history.ts)) files them, one conversation per organization titled by the first question
+  (`conversationTitle`), from Better Auth's before-hook on **/sign-out** and after a successful **sign-in** (sessions also end
+  without the button, e.g. deploys); it never blocks signing in or out. `/os?c=<id>` shows one read-only (own conversations only),
+  with Back and **Delete** (`deleteConversation`; documents uploaded in it stay). Clear chat empties only the current chat.
 
 ## Sidebar consolidated (2026-12-22, user request)
 

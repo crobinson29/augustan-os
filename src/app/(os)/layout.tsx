@@ -6,6 +6,7 @@ import { isPlatformAdmin } from "@/lib/platform-admin";
 import { roleLabels } from "@/lib/roles";
 import { requireMember } from "@/lib/session";
 import { divisionCards } from "@/modules/billing/billing-data";
+import { previousConversations } from "@/modules/os/chat-history";
 
 /**
  * Layout of the Augustan OS home (/os), the first page after signing in: a navy sidebar with
@@ -36,7 +37,7 @@ const heading = "mx-2 mt-4 mb-1 text-xs font-semibold text-[#6b7891]";
 
 async function OsMenu() {
   const { user, organization, role } = await requireMember();
-  const { cards } = await divisionCards(organization.id);
+  const [{ cards }, previous] = await Promise.all([divisionCards(organization.id), previousConversations(user.id, organization.id)]);
   return (
     <>
       <nav aria-label="Main" className="flex flex-col px-3 pb-4 md:flex-1">
@@ -67,6 +68,26 @@ async function OsMenu() {
               </li>
             ))}
           </ul>
+        </details>
+        <details className="group/prev mt-1">
+          <summary className="flex min-h-10 cursor-pointer list-none items-center rounded-md px-2.5 py-2 text-[14.5px] hover:bg-[#141e33] hover:text-white [&::-webkit-details-marker]:hidden">
+            Previous conversations
+            <span aria-hidden="true" className="ml-auto text-[#8592a8] transition group-open/prev:rotate-90">›</span>
+          </summary>
+          {previous.length === 0 ? (
+            <p className="ml-4 px-2.5 py-2 text-[13px] text-[#6b7891]">None yet. Your chat moves here when you sign out.</p>
+          ) : (
+            <ul className="mt-0.5 ml-2 flex max-h-72 flex-col gap-0.5 overflow-y-auto border-l border-[#243049] pl-2">
+              {previous.map((c) => (
+                <li key={c.id}>
+                  <Link href={`/os?c=${c.id}`} className="block rounded-md px-2.5 py-1.5 hover:bg-[#141e33] hover:text-white" title={c.title}>
+                    <span className="block truncate text-[13.5px]">{c.title}</span>
+                    <span className="block text-[11.5px] text-[#6b7891]">{c.endedAt.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" })}</span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          )}
         </details>
         <p className={heading}>Account</p>
         <Link href="/settings" className={item}>

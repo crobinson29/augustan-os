@@ -7,6 +7,7 @@ import { db } from "@/lib/db";
 import { lockedMessage } from "@/lib/lockout";
 import { activeLock, clearSignInLock, recordFailedSignIn } from "@/lib/lockout-data";
 import { PASSWORD_MAX, PASSWORD_MIN, passwordProblem } from "@/lib/password-policy";
+import { archiveCurrentChats } from "@/modules/os/chat-history";
 
 /**
  * Sign-in configuration (Better Auth). Users sign up and sign in with email + password.
@@ -45,6 +46,12 @@ export const auth = betterAuth({
   },
   hooks: {
     before: createAuthMiddleware(async (ctx) => {
+      if (ctx.path === "/sign-out") {
+        // The chat so far moves to Previous conversations. Never blocks signing out.
+        const session = await getSessionFromCtx(ctx).catch(() => null);
+        if (session) await archiveCurrentChats(session.user.id).catch((e) => console.error("Moving the chat to previous conversations failed:", e));
+        return;
+      }
       if (ctx.path === "/sign-in/email") {
         const lock = await activeLock(textOf(ctx.body?.email));
         if (lock?.lockedUntil) throw new APIError("TOO_MANY_REQUESTS", { message: lockedMessage(lock.lockedUntil, new Date()) });
@@ -65,7 +72,12 @@ export const auth = betterAuth({
       const email = textOf(ctx.body?.email);
       if (!email) return;
       const returned = ctx.context.returned;
-      if (!isAPIError(returned)) await clearSignInLock(email);
+      if (!isAPIError(returned)) {
+        await clearSignInLock(email);
+        // A chat left from a session that ended without signing out (e.g. a deploy) moves to Previous conversations.
+        const user = await db.user.findFirst({ where: { email: { equals: email, mode: "insensitive" } }, select: { id: true } });
+        if (user) await archiveCurrentChats(user.id).catch((e) => console.error("Moving the chat to previous conversations failed:", e));
+      }
       else if (returned.statusCode === 401) await recordFailedSignIn(email);
     }),
   },

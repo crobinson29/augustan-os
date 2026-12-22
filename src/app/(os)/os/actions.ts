@@ -1,7 +1,9 @@
 "use server";
 
 import { refresh } from "next/cache";
-import { requireRole } from "@/lib/session";
+import { redirect } from "next/navigation";
+import { db } from "@/lib/db";
+import { requireMember, requireRole } from "@/lib/session";
 import { divisionCards } from "@/modules/billing/billing-data";
 import { ChatDocError, sendToFinance, uploadChatDocument } from "@/modules/os/chat-documents";
 
@@ -43,4 +45,15 @@ export async function sendToFinanceAction(_prev: ChatState, form: FormData): Pro
   }
   refresh();
   return { sent: "Sent to Augustan Finance as a draft bill." };
+}
+
+/** Deletes one of the signed-in person's previous conversations (only their own). */
+export async function deleteConversation(form: FormData): Promise<void> {
+  const ctx = await requireMember();
+  const id = String(form.get("id") ?? "");
+  if (/^[0-9a-f-]{36}$/i.test(id)) {
+    // Its messages go with it (cascade). Documents uploaded in it stay in Documents.
+    await db.chatConversation.deleteMany({ where: { id, userId: ctx.user.id, organizationId: ctx.organization.id } });
+  }
+  redirect("/os");
 }

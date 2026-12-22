@@ -135,7 +135,8 @@ describe("Ask Augustan", () => {
     expect(mine.length).toBeGreaterThan(1);
     expect(leaks(mine.map((m) => [m.answer, m.understood, m.input]), ["Bravo Main"])).toEqual([]);
     await call(clearHistory, {});
-    expect(await db.chatMessage.count({ where: { organizationId: a.organizationId } })).toBe(0);
+    // Clearing empties the current chat only; previous conversations (filed on sign-in / sign-out) stay.
+    expect(await db.chatMessage.count({ where: { organizationId: a.organizationId, conversationId: null } })).toBe(0);
     expect(await db.chatMessage.count({ where: { id: b.ids.chatId } })).toBe(1);
   });
 });

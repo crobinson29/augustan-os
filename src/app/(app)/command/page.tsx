@@ -37,7 +37,7 @@ async function CommandView({ searchParams }: { searchParams: PageProps<"/command
   const [scope, recent] = await Promise.all([
     loadScope(organization.id, "all"),
     db.chatMessage.findMany({
-      where: { userId: user.id, organizationId: organization.id, documentId: null },
+      where: { userId: user.id, organizationId: organization.id, documentId: null, conversationId: null },
       orderBy: { createdAt: "desc" },
       take: HISTORY,
     }),

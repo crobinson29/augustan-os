@@ -37,7 +37,7 @@ export async function ask(form: FormData): Promise<void> {
   const today = new Date();
   const [scope, last] = await Promise.all([
     loadScope(organization.id, "all"),
-    db.chatMessage.findFirst({ where: { ...mine, tool: { not: null } }, orderBy: { createdAt: "desc" } }),
+    db.chatMessage.findFirst({ where: { ...mine, conversationId: null, tool: { not: null } }, orderBy: { createdAt: "desc" } }),
   ]);
   const shops = scope?.locations ?? [];
   const previous = last?.tool && isToolName(last.tool) ? { tool: last.tool, input: (last.input ?? {}) as ToolInput } : undefined;
@@ -61,7 +61,7 @@ export async function ask(form: FormData): Promise<void> {
   let aiProblem: string | null = null;
   const ai = aiSettings(process.env, organization.slug);
   if (ai.on && (form.get("mode") === "ai" || !("tool" in command))) {
-    const earlier = await db.chatMessage.findMany({ where: mine, orderBy: { createdAt: "desc" }, take: AI_HISTORY });
+    const earlier = await db.chatMessage.findMany({ where: { ...mine, conversationId: null }, orderBy: { createdAt: "desc" }, take: AI_HISTORY });
     const reply = await askAi({ model: ai.model, orgName: organization.name, shops, history: earlier.reverse(), question, today });
     const lastOk = reply.calls.findLast((c) => c.ok);
     const usage = { model: ai.model, inputTokens: reply.usage.inputTokens, outputTokens: reply.usage.outputTokens };
@@ -104,9 +104,10 @@ export async function ask(form: FormData): Promise<void> {
   redirect(back);
 }
 
-/** Deletes the signed-in person's Ask Augustan history in this organization (nobody else's). */
+/** Deletes the signed-in person's current chat in this organization (nobody else's). */
 export async function clearHistory(form?: FormData): Promise<void> {
   const { user, organization } = await requireMember();
-  await db.chatMessage.deleteMany({ where: { userId: user.id, organizationId: organization.id } });
+  // The current chat only: previous conversations are deleted one by one from the OS home.
+  await db.chatMessage.deleteMany({ where: { userId: user.id, organizationId: organization.id, conversationId: null } });
   redirect(form?.get("from") === "os" ? "/os" : "/command");
 }

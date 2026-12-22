@@ -88,8 +88,6 @@ export const OFF_TOPIC =
 
 export const BASICS_NOTE = "General information, not advice for your situation: check tax and legal questions with your accountant.";
 
-export const exampleQuestions = ["What needs attention?", "How did sales do last month?", "What is prime cost?", "Bills due this week"];
-
 // ─── Photos of documents ────────────────────────────────────────────────────
 
 export type DocDetails = { kind: "BILL" | "RECEIPT" | "OTHER"; vendor: string; date: string | null; total: bigint | null; reference: string };
@@ -136,4 +134,16 @@ export function readDocDetails(text: string): DocDetails | null {
   if (kind !== "BILL" && kind !== "RECEIPT" && kind !== "OTHER") return null;
   const total = s("total") ? readDollars(s("total")) : null;
   return { kind, vendor: s("vendor").slice(0, 120), date: isDay(s("date")) ? s("date") : null, total: total && total > 0n ? total : null, reference: s("reference").slice(0, 60) };
+}
+
+// ─── Previous conversations ─────────────────────────────────────────────────
+
+/** A previous conversation's title: its first question, cut at a word to about 60 characters. */
+export function conversationTitle(firstQuestion: string): string {
+  const q = firstQuestion.trim().replace(/\s+/g, " ");
+  if (!q) return "Conversation";
+  if (q.length <= 60) return q;
+  const cut = q.slice(0, 60);
+  const space = cut.lastIndexOf(" ");
+  return `${(space > 30 ? cut.slice(0, space) : cut).replace(/[\s,.;:!?-]+$/, "")}…`;
 }
