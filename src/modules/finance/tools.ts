@@ -905,7 +905,8 @@ export type ToolName =
   | "expiring_documents"
   | "vendor_1099"
   | "loans"
-  | "sales_tax";
+  | "sales_tax"
+  | "fixed_assets";
 
 /** What each tool does and takes, without the code: safe to show on any page. */
 export const toolList: ToolInfo[] = tools.map(({ name, title, description, examples, params }) => ({ name, title, description, examples, params }));

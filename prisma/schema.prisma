@@ -235,6 +235,8 @@ model Entity {
   loans              Loan[]
   salesTaxSettings   SalesTaxSettings?
   salesTaxFilings    SalesTaxFiling[]
+  fixedAssets        FixedAsset[]
+  depreciationRuns   DepreciationRun[]
   timeClockPins      TimeClockPin[]
   timePunches        TimePunch[]
   documents          Document[]
@@ -282,6 +284,7 @@ model Location {
   timePunches     TimePunch[]
   closedDays      ShopClosedDay[]
   taxRates        ShopTaxRate[]
+  fixedAssets     FixedAsset[]
 
   @@unique([entityId, name])
   /// A POS location ID once per company (other organizations may use the same ID with their own POS).
@@ -346,6 +349,9 @@ model LedgerAccount {
   loanInterest     Loan[]               @relation("LoanInterestAccount")
   loanPaidFrom     Loan[]               @relation("LoanPaidFromAccount")
   salesTaxSettings SalesTaxSettings[]
+  assetsCost       FixedAsset[]         @relation("AssetAccount")
+  assetsAccum      FixedAsset[]         @relation("AssetAccumAccount")
+  assetsExpense    FixedAsset[]         @relation("AssetExpenseAccount")
 
   @@unique([entityId, code])
   @@index([entityId, type])
@@ -385,6 +391,8 @@ enum EntryKind {
   /// payment the bank import put on the loan account. Undone from the loan.
   LOAN_PAYMENT
   SALES_TAX_PAYMENT
+  DEPRECIATION
+  ASSET_DISPOSAL
 }
 
 /// Where an entry came from.
@@ -421,23 +429,26 @@ model JournalEntry {
   createdById String?     @map("created_by_id") @db.Uuid
   createdAt   DateTime    @default(now()) @map("created_at")
 
-  entity           Entity          @relation(fields: [entityId], references: [id], onDelete: Cascade)
-  lines            JournalLine[]
-  reverses         JournalEntry?   @relation("Reversal", fields: [reversesId], references: [id], onDelete: NoAction)
-  reversedBy       JournalEntry?   @relation("Reversal")
-  corrects         JournalEntry?   @relation("Correction", fields: [correctsId], references: [id], onDelete: NoAction)
-  correctedBy      JournalEntry?   @relation("Correction")
-  createdBy        User?           @relation(fields: [createdById], references: [id], onDelete: SetNull)
-  invoice          Invoice?        @relation("InvoiceEntry")
-  voidOf           Invoice?        @relation("InvoiceVoidEntry")
-  payment          InvoicePayment? @relation("PaymentEntry")
-  paymentUndo      InvoicePayment? @relation("PaymentUndoEntry")
-  payRun           PayRun?         @relation("PayRunEntry")
-  payRunVoid       PayRun?         @relation("PayRunVoidEntry")
-  loanPayment      LoanPayment?    @relation("LoanPaymentEntry")
-  loanInterestMove LoanPayment?    @relation("LoanPaymentInterestMove")
-  salesTaxFiling   SalesTaxFiling? @relation("SalesTaxFilingEntry")
-  salesTaxMatched  SalesTaxFiling? @relation("SalesTaxFilingMatched")
+  entity              Entity           @relation(fields: [entityId], references: [id], onDelete: Cascade)
+  lines               JournalLine[]
+  reverses            JournalEntry?    @relation("Reversal", fields: [reversesId], references: [id], onDelete: NoAction)
+  reversedBy          JournalEntry?    @relation("Reversal")
+  corrects            JournalEntry?    @relation("Correction", fields: [correctsId], references: [id], onDelete: NoAction)
+  correctedBy         JournalEntry?    @relation("Correction")
+  createdBy           User?            @relation(fields: [createdById], references: [id], onDelete: SetNull)
+  invoice             Invoice?         @relation("InvoiceEntry")
+  voidOf              Invoice?         @relation("InvoiceVoidEntry")
+  payment             InvoicePayment?  @relation("PaymentEntry")
+  paymentUndo         InvoicePayment?  @relation("PaymentUndoEntry")
+  payRun              PayRun?          @relation("PayRunEntry")
+  payRunVoid          PayRun?          @relation("PayRunVoidEntry")
+  loanPayment         LoanPayment?     @relation("LoanPaymentEntry")
+  loanInterestMove    LoanPayment?     @relation("LoanPaymentInterestMove")
+  salesTaxFiling      SalesTaxFiling?  @relation("SalesTaxFilingEntry")
+  salesTaxMatched     SalesTaxFiling?  @relation("SalesTaxFilingMatched")
+  depreciationRun     DepreciationRun? @relation("DepreciationRunEntry")
+  depreciationMatched DepreciationRun? @relation("DepreciationRunMatched")
+  assetDisposal       FixedAsset?      @relation("AssetDisposalEntry")
 
   @@unique([entityId, number])
   @@unique([entityId, externalRef])
@@ -1766,4 +1777,79 @@ model ShopClosedDay {
 
   @@unique([locationId, date])
   @@map("shop_closed_days")
+}
+
+// ─── Fixed assets ──────────────────────────────────────────────────────────
+
+/// Equipment, build-outs and the like, depreciated straight-line by month (rules in assets.ts).
+model FixedAsset {
+  id               String    @id @default(uuid(7)) @db.Uuid
+  entityId         String    @map("entity_id") @db.Uuid
+  locationId       String?   @map("location_id") @db.Uuid
+  name             String
+  /// Cents.
+  cost             BigInt
+  salvage          BigInt    @default(0)
+  lifeMonths       Int       @map("life_months")
+  /// First day of the month placed in service.
+  inServiceMonth   DateTime  @map("in_service_month") @db.Date
+  /// First day of the first month depreciated here (later than in service when `before` was taken elsewhere).
+  startMonth       DateTime  @map("start_month") @db.Date
+  /// Depreciation taken before startMonth, in cents.
+  before           BigInt    @default(0)
+  assetAccountId   String    @map("asset_account_id") @db.Uuid
+  accumAccountId   String    @map("accum_account_id") @db.Uuid
+  expenseAccountId String    @map("expense_account_id") @db.Uuid
+  note             String    @default("")
+  disposedOn       DateTime? @map("disposed_on") @db.Date
+  disposalProceeds BigInt?   @map("disposal_proceeds")
+  disposalEntryId  String?   @unique @map("disposal_entry_id") @db.Uuid
+  createdAt        DateTime  @default(now()) @map("created_at")
+  updatedAt        DateTime  @updatedAt @map("updated_at")
+
+  entity         Entity                @relation(fields: [entityId], references: [id], onDelete: Cascade)
+  location       Location?             @relation(fields: [locationId], references: [id])
+  assetAccount   LedgerAccount         @relation("AssetAccount", fields: [assetAccountId], references: [id])
+  accumAccount   LedgerAccount         @relation("AssetAccumAccount", fields: [accumAccountId], references: [id])
+  expenseAccount LedgerAccount         @relation("AssetExpenseAccount", fields: [expenseAccountId], references: [id])
+  disposalEntry  JournalEntry?         @relation("AssetDisposalEntry", fields: [disposalEntryId], references: [id])
+  runLines       DepreciationRunLine[]
+
+  @@index([entityId])
+  @@map("fixed_assets")
+}
+
+/// One month's depreciation for a company: recorded here (entryId) or an entry already in the books (matchedEntryId).
+model DepreciationRun {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  entityId       String   @map("entity_id") @db.Uuid
+  /// First day of the month.
+  month          DateTime @db.Date
+  entryId        String?  @unique @map("entry_id") @db.Uuid
+  matchedEntryId String?  @unique @map("matched_entry_id") @db.Uuid
+  createdById    String?  @map("created_by_id") @db.Uuid
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  entity       Entity                @relation(fields: [entityId], references: [id], onDelete: Cascade)
+  entry        JournalEntry?         @relation("DepreciationRunEntry", fields: [entryId], references: [id])
+  matchedEntry JournalEntry?         @relation("DepreciationRunMatched", fields: [matchedEntryId], references: [id])
+  lines        DepreciationRunLine[]
+
+  @@unique([entityId, month])
+  @@map("depreciation_runs")
+}
+
+/// Each asset's share of a run, in cents.
+model DepreciationRunLine {
+  id      String @id @default(uuid(7)) @db.Uuid
+  runId   String @map("run_id") @db.Uuid
+  assetId String @map("asset_id") @db.Uuid
+  amount  BigInt
+
+  run   DepreciationRun @relation(fields: [runId], references: [id], onDelete: Cascade)
+  asset FixedAsset      @relation(fields: [assetId], references: [id], onDelete: Cascade)
+
+  @@unique([runId, assetId])
+  @@index([assetId])
+  @@map("depreciation_run_lines")
 }

@@ -14,7 +14,8 @@ import { auditJson, recordAudit } from "../src/lib/audit";
 import { createDefaultChart } from "../src/modules/finance/default-chart";
 import { postEntry, saveOpeningBalances } from "../src/modules/finance/post-entry";
 import { recordInvoice, recordPayment, saveDraft } from "../src/modules/operations/invoice-posting";
-import { buildDemoBudget, buildDemoYear, DEMO_BUDGET_YEAR, DEMO_FIRST_DAY, DEMO_OPENING_DATE, DEMO_SALES_TAX_MILLI, demoLoan, demoSalesTaxMemo } from "./demo-data";
+import { buildDemoBudget, buildDemoYear, DEMO_BUDGET_YEAR, DEMO_FIRST_DAY, DEMO_OPENING_DATE, DEMO_SALES_TAX_MILLI, demoAssets, demoLoan, demoSalesTaxMemo } from "./demo-data";
+import { addMonths, dueForRun, monthLabel } from "../src/modules/finance/assets";
 import { buildDemoStaff, DEMO_EMPLOYER_ADDRESS, DEMO_WORK_STATE, demoPayRuns, demoTimesheet } from "./demo-staff";
 import { defaultPayrollSettings } from "../src/modules/payroll/employees";
 import { createPayRun, recalculatePayRun, runSettings } from "../src/modules/payroll/pay-run-data";
@@ -93,6 +94,7 @@ async function main() {
   await ensureDemoSchedule();
   await ensureDemoLoan();
   await ensureDemoSalesTax();
+  await ensureDemoAssets();
 }
 
 /** The SBA loan as a loan record, with its 24 payments already in the books matched to it (nothing new is posted). */
@@ -181,6 +183,63 @@ async function ensureDemoSalesTax() {
     });
     console.log(`Added demo sales tax settings and ${filings.length} filed returns.`);
   });
+}
+
+/** Each demo shop's equipment as a fixed asset, and its 24 months of depreciation matched to the demo's entries. The books don't change. */
+async function ensureDemoAssets() {
+  const entity = await db.entity.findFirst({
+    where: { organization: { slug: DEMO_SLUG } },
+    include: { accounts: { select: { id: true, code: true } }, locations: { orderBy: { code: "asc" }, select: { id: true, name: true } } },
+  });
+  if (!entity) return;
+  if ((await db.fixedAsset.count({ where: { entityId: entity.id } })) > 0) return;
+  const account = (code: string) => entity.accounts.find((a) => a.code === code)?.id;
+  const [asset, accum, expense] = [account("1500"), account("1590"), account("6900")];
+  if (!asset || !accum || !expense) return;
+  const day = (d: string) => new Date(`${d}T00:00:00Z`);
+  const months = Array.from({ length: 24 }, (_, i) => addMonths(demoAssets.startMonth, i));
+  const entries = await db.journalEntry.findMany({ where: { entityId: entity.id, memo: { in: months.map((m) => demoAssets.memo(monthLabel(m))) }, reversedBy: null }, select: { id: true, memo: true } });
+  const byMemo = new Map(entries.map((e) => [e.memo, e.id]));
+  await db.$transaction(
+    async (tx) => {
+      const assets = [];
+      for (const shop of entity.locations) {
+        assets.push(
+          await tx.fixedAsset.create({
+            data: {
+              entityId: entity.id,
+              locationId: shop.id,
+              name: `${shop.name} shop equipment`,
+              cost: demoAssets.cost,
+              salvage: demoAssets.salvage,
+              lifeMonths: demoAssets.lifeMonths,
+              inServiceMonth: day(`${demoAssets.inServiceMonth}-01`),
+              startMonth: day(`${demoAssets.startMonth}-01`),
+              before: demoAssets.before,
+              assetAccountId: asset,
+              accumAccountId: accum,
+              expenseAccountId: expense,
+              note: "Freezers, dipping cabinets, counters and the point of sale.",
+            },
+          }),
+        );
+      }
+      const terms = { ...demoAssets, disposedMonth: null };
+      let recorded = 0n;
+      let runs = 0;
+      for (const month of months) {
+        const matched = byMemo.get(demoAssets.memo(monthLabel(month)));
+        if (!matched) break;
+        const due = dueForRun(terms, month, recorded);
+        recorded += due;
+        await tx.depreciationRun.create({ data: { entityId: entity.id, month: day(`${month}-01`), matchedEntryId: matched, lines: { create: assets.map((a) => ({ assetId: a.id, amount: due })) } } });
+        runs++;
+      }
+      await recordAudit(tx, { organizationId: entity.organizationId, actorId: null, action: "create", objectType: "FixedAsset", objectId: entity.id, after: { assets: assets.length, runs, source: "demo seed" } });
+      console.log(`Added ${assets.length} demo fixed assets and ${runs} months of depreciation matched.`);
+    },
+    { timeout: 60_000 },
+  );
 }
 
 /** Five weeks of demo shifts per shop (late November to late December 2026) and a 30% labor target. Not in the books. */
@@ -301,6 +360,8 @@ async function deleteDemoOrganization() {
     db.loan.deleteMany({ where: { entity: { organizationId: org.id } } }),
     db.salesTaxFiling.deleteMany({ where: { entity: { organizationId: org.id } } }),
     db.salesTaxSettings.deleteMany({ where: { entity: { organizationId: org.id } } }),
+    db.depreciationRun.deleteMany({ where: { entity: { organizationId: org.id } } }),
+    db.fixedAsset.deleteMany({ where: { entity: { organizationId: org.id } } }),
     db.journalEntry.deleteMany({ where: { entity: { organizationId: org.id } } }),
     db.organization.delete({ where: { id: org.id } }),
   ]);

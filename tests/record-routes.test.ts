@@ -23,6 +23,8 @@ describe("recordRoute", () => {
     [`/documents/${id}/file`, "document"],
     [`/loans/${id}`, "loan"],
     [`/loans/${id}/edit`, "loan"],
+    [`/assets/${id}`, "asset"],
+    [`/assets/${id}/edit`, "asset"],
   ])("%s opens a %s", (path, kind) => {
     expect(recordRoute(path)).toEqual({ kind, id });
   });

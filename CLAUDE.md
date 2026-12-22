@@ -119,7 +119,7 @@ Shared test code lives in `tests/support/`.)
 
 ## Status: what's built and what's missing
 
-_Checked 2026-12-21: 878 tests passing, plus 113 organization-isolation tests (`npm run test:isolation`)._
+_Checked 2026-12-21: 895 tests passing, plus 118 organization-isolation tests (`npm run test:isolation`)._
 
 ### 1. Dashboard: mostly built
 
@@ -780,6 +780,31 @@ Eight more read-only tools in [tools-business.ts](src/modules/finance/tools-busi
   matched returns, November 2026 is left to file. Deleting a company must delete its filings and settings first (the demo reset does).
 - Not done: state return forms or e-filing, tax-exempt sales by item (needs item-level POS data), use tax, more than one tax
   account (e.g. separate city tax), weekend/holiday due dates.
+
+## Fixed assets (2026-12-21)
+
+**Fixed assets** (`/assets`, sidebar under Finance after Sales tax; record route `/assets/{id}(/edit)?` in record-routes.ts). Pure rules in
+[assets.ts](src/modules/finance/assets.ts) (tests in `tests/assets.test.ts`), database side in asset-data.ts.
+- Tables `fixed_assets` (company, optional shop, name, cost, salvage, life in months, in-service month, tracking start month,
+  depreciation taken before tracking, asset / accumulated / expense accounts (defaults 1500 / 1590 / 6900), note, disposal),
+  `depreciation_runs` (one per company per month: our entry or a matched one) and `depreciation_run_lines` (amount per asset).
+  Migration `fixed_assets`.
+- Straight line by month (`monthAmount`: cost less salvage shared over the life, the cents spread so the total is exact);
+  `scheduledThrough` caps at depreciable − before and stops the month before a disposal. A run records, per asset, due through
+  the month less what runs already recorded (`dueForRun`), so an asset added late catches up in the next run.
+- **Record <month> depreciation** (members; finished months, in order): one entry, kind **DEPRECIATION**, ref
+  `depreciation:<entity>:<YYYY-MM>`, dated the month end: Dr expense, Cr accumulated, by account and shop (`runLines`). Or **This is it**
+  for an entry already in the books in the month or 10 days after (`runMatches`), **only when it charges exactly the month's total**
+  (`matchRun` refuses otherwise, so asset pages never show depreciation the books don't have). Undo the newest (admins): reverses ours or unlinks.
+- **Sold or scrapped** (admins; depreciation recorded through the month before): entry kind **ASSET_DISPOSAL**, ref `asset-disposal:<id>`:
+  Dr bank (received), Dr accumulated, Cr asset cost, gain or loss to a chosen account (`disposalLines`). Undo the sale reverses it.
+  DEPRECIATION and ASSET_DISPOSAL entries can't be edited or reversed from Transactions.
+- Terms, accounts and shop lock once an asset is in a run or disposed; Delete only before any run.
+- Ask Augustan `fixed_assets` tool ("fixed assets", "depreciation", "equipment worth").
+- Demo (`demoAssets`): "<shop> shop equipment" per shop, $45,000, salvage $2,200, 80 months from May 2024, $3,580 taken before
+  December 2024; its 24 months are matched to the demo's existing "Depreciation, <Month>" entries, so the books are unchanged.
+  Deleting a company must delete its depreciation runs and assets first (the demo reset does).
+- Not done: other methods (declining balance, MACRS / tax depreciation), partial disposals, asset transfers between shops, impairment.
 
 ## Data completeness badge (2026-12-21)
 
