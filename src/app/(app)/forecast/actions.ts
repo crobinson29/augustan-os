@@ -2,7 +2,8 @@
 
 import { redirect } from "next/navigation";
 import { requireRole } from "@/lib/session";
-import { budgetYears, readChange, type Assumptions } from "@/modules/finance/forecast";
+import { budgetYears, readChange, readScenarioName, type Assumptions } from "@/modules/finance/forecast";
+import { deleteScenario, saveScenario } from "@/modules/finance/forecast-scenarios-data";
 import { saveForecastAsBudget } from "@/modules/finance/forecast-data";
 import { loadScope } from "@/modules/finance/report-data";
 
@@ -36,4 +37,38 @@ export async function saveAsBudgetAction(form: FormData) {
   const result = await saveForecastAsBudget(ctx, scope!, shop ? { id: shop.id, name: shop.name } : null, year, today, changes as Assumptions);
   if ("error" in result) go("error", result.error);
   else go("done", result.changed ? `Saved as the ${year} budget (${result.changed} accounts changed). See Reports → Budget.` : `The ${year} budget already matches this forecast.`);
+}
+
+function backTo(form: FormData) {
+  const back = new URLSearchParams();
+  for (const k of ["entity", "shop", "sales", "food", "labor", "other"]) if (text(form, k)) back.set(k, text(form, k));
+  return (key: "error" | "done", message: string): never => {
+    back.set(key, message);
+    redirect(`/forecast?${back}`);
+  };
+}
+
+/** Saves the What if boxes under a name (members; the organization shares its scenarios). */
+export async function saveScenarioAction(form: FormData) {
+  const ctx = await requireRole("MEMBER");
+  const go = backTo(form);
+  const name = readScenarioName(text(form, "name"));
+  if ("error" in name) go("error", name.error);
+  const changes: Partial<Assumptions> = {};
+  for (const [k, label] of [["sales", "Sales"], ["food", "Food cost"], ["labor", "Labor"], ["other", "Other costs"]] as const) {
+    const read = readChange(text(form, k), label);
+    if ("error" in read) go("error", read.error);
+    else changes[`${k}Bps`] = read.bps;
+  }
+  if (Object.values(changes).every((v) => v === 0)) go("error", "Type at least one change in What if first.");
+  const n = (name as { name: string }).name;
+  const r = await saveScenario(ctx.organization.id, ctx.user.id, n, changes as Assumptions);
+  go("done", r.replaced ? `Scenario “${n}” updated.` : `Scenario “${n}” saved.`);
+}
+
+export async function deleteScenarioAction(form: FormData) {
+  const ctx = await requireRole("MEMBER");
+  const go = backTo(form);
+  const ok = await deleteScenario(ctx.organization.id, ctx.user.id, text(form, "id"));
+  go(ok ? "done" : "error", ok ? "Scenario deleted." : "Scenario not found.");
 }

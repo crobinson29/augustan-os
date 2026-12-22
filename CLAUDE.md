@@ -708,7 +708,10 @@ Bills (`/bills`) gained, with pure rules in [bills.ts](src/modules/operations/bi
   (by shop vs whole company) so nothing counts twice.
 - The cash forecast takes loan principal due each week from Loans (`loanPrincipalDue`; interest is already in the costs; payments
   already past due are left out). Owner draws and tax payments are not included.
-- Not done: forecasts by day, labor forecasts from the schedule, saved scenarios.
+- **Saved scenarios** (table `forecast_scenarios`, per organization, unique name; migration `forecast_scenarios`): with a What if showing, members
+  "Save these changes as" a name (same name replaces); each saved one links back to the page with its changes (`changeText`), says what it
+  changes (`describeScenario`) and can be deleted. Audited (ForecastScenario).
+- Not done: forecasts by day, labor forecasts from the schedule.
 
 ## Module 8: documents and vendor management (2026-12-21)
 

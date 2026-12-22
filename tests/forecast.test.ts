@@ -195,3 +195,19 @@ describe("budgetYears", () => {
     expect(budgetYears("2027-01-10")).toEqual([2027, 2028]);
   });
 });
+
+describe("saved scenarios", () => {
+  it("reads names and writes changes back as typed", async () => {
+    const { readScenarioName, changeText, describeScenario, readChange } = await import("@/modules/finance/forecast");
+    expect(readScenarioName("  Busy   summer ")).toEqual({ name: "Busy summer" });
+    expect(readScenarioName(" ")).toEqual({ error: "Give the scenario a name." });
+    expect("error" in readScenarioName("x".repeat(61))).toBe(true);
+    for (const [bps, text] of [[300, "3"], [-250, "-2.5"], [0, ""], [5, "0.05"], [1210, "12.1"], [-10, "-0.1"]] as const) {
+      expect(changeText(bps)).toBe(text);
+      if (text) expect(readChange(text, "x")).toEqual({ bps });
+    }
+    expect(describeScenario({ salesBps: 300, foodBps: 0, laborBps: -250, otherBps: 0 })).toBe("Sales +3%, labor -2.5%");
+    expect(describeScenario({ salesBps: 0, foodBps: 500, laborBps: 0, otherBps: 0 })).toBe("Food cost +5%");
+    expect(describeScenario({ salesBps: 0, foodBps: 0, laborBps: 0, otherBps: 0 })).toBe("No changes");
+  });
+});

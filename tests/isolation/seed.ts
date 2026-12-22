@@ -44,6 +44,7 @@ export type SeededOrg = {
     chatId: string;
     loanId: string;
     creditLineId: string;
+    scenarioId: string;
     taxRateId: string;
     assetId: string;
     importedLineId: string;
@@ -182,6 +183,7 @@ async function seedOrg(label: "Alpha" | "Bravo", saleCents: bigint, ssn: string,
       const creditLine = await tx.creditLine.create({
         data: { entityId: entity.id, name: `${label} line of credit`, creditLimit: saleCents * 5n, startBalance: 0n, startDate: day("2026-11-01"), accountId: acct("2700"), interestAccountId: acct("7000"), bankAccountId: acct("1000") },
       });
+      const scenario = await tx.forecastScenario.create({ data: { organizationId: org.id, name: `${label} busy summer`, salesBps: 300 } });
       await tx.salesTaxSettings.create({ data: { entityId: entity.id, frequency: "MONTHLY", dueDay: 20, startDate: day("2026-10-01"), taxAccountId: acct("2200") } });
       const taxRate = await tx.shopTaxRate.create({ data: { locationId: location.id, fromDate: day("2026-10-01"), rateMilli: 7000 } });
       // October filed with nothing to pay, so undoing it is something an intruder could try.
@@ -240,6 +242,7 @@ async function seedOrg(label: "Alpha" | "Bravo", saleCents: bigint, ssn: string,
           chatId: chat.id,
           loanId: loan.id,
           creditLineId: creditLine.id,
+          scenarioId: scenario.id,
           taxRateId: taxRate.id,
           assetId: fixedAsset.id,
           importedLineId: importedLine.id,
