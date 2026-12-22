@@ -58,3 +58,63 @@ export function payStubEmail(p: { companyName: string; firstName: string; payDat
     text: `Hi ${p.firstName},\n\nYour pay stub for the paycheck paid ${p.payDate} is attached as a PDF.\n\nQuestions about it? Ask your manager.\n\n${p.companyName}`,
   };
 }
+
+/** How long the links in these emails work. */
+export const RESET_LINK_MINUTES = 60;
+export const INVITE_LINK_DAYS = 7;
+
+/** "Forgot password": the link to choose a new one. Works once, for an hour. */
+export function passwordResetEmail(p: { name: string; url: string }) {
+  return {
+    subject: "Reset your Augustan password",
+    text:
+      `Hi ${firstName(p.name)},\n\nSomeone (hopefully you) asked to reset the password for your Augustan login. ` +
+      `Choose a new password here:\n\n${p.url}\n\nThe link works once, for ${RESET_LINK_MINUTES} minutes. ` +
+      `If you didn't ask for this, ignore this email: your password stays the same.\n\nAugustan`,
+  };
+}
+
+/** An invite from Settings: the link to choose a password and sign in. */
+export function inviteEmail(p: { name: string; organizationName: string; invitedBy: string; url: string }) {
+  return {
+    subject: `You've been added to ${oneLine(p.organizationName)} on Augustan`,
+    text:
+      `Hi ${firstName(p.name)},\n\n${oneLine(p.invitedBy)} added you to ${oneLine(p.organizationName)} on Augustan. ` +
+      `Choose your password here to sign in:\n\n${p.url}\n\nThe link works once, for ${INVITE_LINK_DAYS} days. ` +
+      `If it runs out, ask ${oneLine(p.invitedBy)} to send a new one.\n\nAugustan`,
+  };
+}
+
+/** Settings → Email → "Send a test email to me". */
+export function testEmail(p: { organizationName: string }) {
+  return {
+    subject: "Augustan test email",
+    text: `This is a test email from Augustan for ${oneLine(p.organizationName)}.\n\nIf you can read this, email is working.\n\nAugustan`,
+  };
+}
+
+/** The link in a reset or invite email is never kept in the outbox. */
+export function withoutLink(text: string, url: string): string {
+  return text.split(url).join("[link not saved]");
+}
+
+const oneLine = (s: string) => s.replace(/[\r\n]+/g, " ").trim();
+function firstName(name: string): string {
+  return oneLine(name).split(" ")[0] || "there";
+}
+
+/** A readable name for an outbox row's kind (Settings → Email → Recent emails). */
+export function emailKindLabel(kind: string): string {
+  const base = kind.split(":")[0];
+  return (
+    {
+      test: "Test email",
+      invite: "Invite / password link",
+      "password-reset": "Forgot password",
+      "pay-stub": "Pay stub",
+      "price-notice": "Price change notice",
+      "daily-flash": "Daily flash",
+      "doc-reminders": "Documents to renew",
+    }[base] ?? base
+  );
+}

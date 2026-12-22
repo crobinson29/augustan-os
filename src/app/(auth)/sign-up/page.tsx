@@ -24,8 +24,7 @@ async function SignUpOrInviteOnly() {
       <div className="flex flex-col gap-3 pt-2 text-sm">
         <h1 className="text-base font-semibold">Augustan is invite only</h1>
         <p className="text-muted">
-          Accounts are created by an admin of your organization. Ask them to add you in Settings; they will give
-          you a temporary password.
+          Accounts are created by an admin of your organization. Ask them to add you in Settings; they will email you a link or give you a temporary password.
         </p>
         <Link href="/sign-in" className="font-medium text-accent hover:underline">
           Back to sign in

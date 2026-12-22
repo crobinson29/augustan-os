@@ -196,6 +196,7 @@ describe("server actions handed Bravo's IDs", () => {
     const books = await r("@/app/(app)/bookkeeping/actions");
 
     const B = b.ids;
+    const bravoMembership = (await db.membership.findFirstOrThrow({ where: { organizationId: b.organizationId }, select: { id: true } })).id;
     const attempts: [string, (...args: never[]) => unknown, Record<string, string | string[]>][] = [
       ["archive contact", customers.setContactArchived, { id: B.contactId, archive: "yes" }],
       ["edit contact", customers.updateContact, { id: B.contactId, name: "Taken over", isVendor: "on" }],
@@ -229,6 +230,7 @@ describe("server actions handed Bravo's IDs", () => {
       ["mark Bravo's shop closed", closed.markClosedAction, { locationId: b.locationId, from: "2026-12-24", to: "2026-12-25", note: "x" }],
       ["closed weekdays for Bravo's shop", closed.closedWeekdaysAction, { locationId: b.locationId, weekday: ["0", "1"] }],
       ["add Bravo's owner as a member", settings.addMember, { email: b.email, name: "Someone", role: "VIEWER" }],
+      ["email a password link to Bravo's member", settings.emailPasswordLink, { membershipId: bravoMembership }],
       ["link POS IDs in Bravo's company", pos.saveToastShops, { entityId: b.entityId }],
       ["schedule target in Bravo's company", schedule.targetLaborAction, { entity: b.entityId, shop: b.locationId, week: "2026-11-09", target: "50" }],
       ["save timecards in Bravo's shop", timecards.saveTimecardsAction, { entity: b.entityId, shop: b.locationId, week: "2026-11-09" }],

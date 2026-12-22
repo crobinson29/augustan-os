@@ -4,6 +4,8 @@ import { prismaAdapter } from "better-auth/adapters/prisma";
 import { APIError, createAuthMiddleware, getSessionFromCtx, isAPIError } from "better-auth/api";
 import { nextCookies } from "better-auth/next-js";
 import { db } from "@/lib/db";
+import { emailConfigured } from "@/lib/email";
+import { RESET_LINK_MINUTES } from "@/lib/email-format";
 import { lockedMessage } from "@/lib/lockout";
 import { activeLock, clearSignInLock, recordFailedSignIn } from "@/lib/lockout-data";
 import { PASSWORD_MAX, PASSWORD_MIN, passwordProblem } from "@/lib/password-policy";
@@ -43,6 +45,20 @@ export const auth = betterAuth({
     minPasswordLength: PASSWORD_MIN,
     maxPasswordLength: PASSWORD_MAX,
     disableSignUp: !signUpAllowed(),
+    // "Forgot password?": a link by email (only once email is set up), good for an hour, used once.
+    resetPasswordTokenExpiresIn: RESET_LINK_MINUTES * 60,
+    revokeSessionsOnPasswordReset: true,
+    sendResetPassword: async ({ user, url }) => {
+      if (!emailConfigured()) return;
+      // Loaded here: password-links.ts uses this file.
+      const { sendResetPasswordEmail } = await import("@/lib/password-links");
+      await sendResetPasswordEmail(user, url);
+    },
+    onPasswordReset: async ({ user }) => {
+      // The link reached their inbox, so the email is theirs; a lock from wrong guesses ends.
+      await db.user.update({ where: { id: user.id }, data: { emailVerified: true } });
+      await clearSignInLock(user.email);
+    },
   },
   hooks: {
     before: createAuthMiddleware(async (ctx) => {

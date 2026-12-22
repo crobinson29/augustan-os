@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Field, FormError, SubmitButton, largeInputClass } from "@/components/form";
@@ -67,6 +68,9 @@ export default function SignInPage() {
               </button>
             </div>
           </Field>
+          <Link href="/forgot-password" className="self-end text-sm font-medium text-accent hover:underline">
+            Forgot password?
+          </Link>
           <div className="mt-2">
             <SubmitButton pending={pending} large>
               {pending ? "Signing in…" : "Sign in"}
