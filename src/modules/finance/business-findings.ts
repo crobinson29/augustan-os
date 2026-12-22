@@ -200,11 +200,12 @@ export function menuAnswer(items: readonly MenuItemCost[], targetBp: number | nu
 
 // ─── Purchase orders ────────────────────────────────────────────────────────
 
-export type OpenOrder = { number: string; vendor: string; shop: string; status: "DRAFT" | "SENT"; expected: string | null; total: bigint };
+export type OpenOrder = { number: string; vendor: string; shop: string; status: "DRAFT" | "SENT" | "PARTIAL"; expected: string | null; total: bigint };
 
 export function ordersSummary(orders: readonly OpenOrder[], today: string) {
   const drafts = orders.filter((o) => o.status === "DRAFT");
-  const sent = orders.filter((o) => o.status === "SENT");
+  // Partly received orders are still waiting for the rest.
+  const sent = orders.filter((o) => o.status === "SENT" || o.status === "PARTIAL");
   const late = sent.filter((o) => o.expected !== null && o.expected < today);
   const sum = (os: readonly OpenOrder[]) => os.reduce((t, o) => t + o.total, 0n);
   return { drafts, sent, late, draftTotal: sum(drafts), sentTotal: sum(sent) };

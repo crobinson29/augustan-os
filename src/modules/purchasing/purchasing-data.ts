@@ -5,7 +5,7 @@ import { db } from "@/lib/db";
 import { PostingError } from "@/modules/finance/post-entry";
 import { recordInvoice, saveDraft } from "@/modules/operations/invoice-posting";
 import { dueDateFor } from "@/modules/operations/invoices";
-import { fitsBillQuantity, formatPoNumber, poTotal, receivingPlan, suggestedOrders, whyNotEditOrder, whyNotReceive, type ReceiveLine } from "./purchasing";
+import { afterReceipt, fitsBillQuantity, formatPoNumber, poTotal, receivingPlan, stillToCome, suggestedOrders, whyNotEditOrder, whyNotReceive, type ReceiveLine } from "./purchasing";
 
 type Tx = Prisma.TransactionClient;
 const dayText = (d: Date) => d.toISOString().slice(0, 10);
@@ -98,9 +98,16 @@ export async function updateOrder(organizationId: string, actorId: string, id: s
   });
 }
 
-export async function setOrderStatus(organizationId: string, actorId: string, id: string, to: "SENT" | "CANCELLED") {
+export async function setOrderStatus(organizationId: string, actorId: string, id: string, to: "SENT" | "CANCELLED" | "RECEIVED") {
   await db.$transaction(async (tx) => {
     const order = await lockOrder(tx, organizationId, id);
+    // "Nothing more is coming" on a partly received order: it is done, with what arrived.
+    if (to === "RECEIVED") {
+      if (order.status !== "PARTIAL") throw new PostingError("Only a partly received order can be closed this way.");
+      await tx.purchaseOrder.update({ where: { id: order.id }, data: { status: "RECEIVED", receivedAt: new Date(), receivedById: actorId } });
+      await recordAudit(tx, { organizationId, actorId, action: "close", objectType: "PurchaseOrder", objectId: order.id, after: { status: "RECEIVED", rest: "not coming" } });
+      return;
+    }
     if (to === "SENT" && order.status !== "DRAFT") throw new PostingError("Only a draft order can be marked as sent.");
     if (to === "CANCELLED" && order.status !== "DRAFT" && order.status !== "SENT") throw new PostingError("Only an order that hasn't been received can be cancelled.");
     if (to === "SENT" && order.lines.length === 0) throw new PostingError("The order has no lines.");
@@ -118,7 +125,7 @@ export async function receiveOrder(
   organizationId: string,
   actorId: string,
   id: string,
-  input: { received: ReadonlyMap<string, { quantityMilli: bigint; unitCost: bigint }>; reference: string | null; billDate: Date; record: boolean; updateCosts: boolean },
+  input: { received: ReadonlyMap<string, { quantityMilli: bigint; unitCost: bigint }>; reference: string | null; billDate: Date; record: boolean; updateCosts: boolean; finish?: boolean },
 ) {
   return db.$transaction(
     async (tx) => {
@@ -126,9 +133,11 @@ export async function receiveOrder(
       const why = whyNotReceive(order.status, order.lines.length);
       if (why) throw new PostingError(why);
       if (input.billDate < order.orderDate) throw new PostingError("The bill date can't be before the order date.");
+      // Each receipt is compared with what was still to come, not the whole order.
       const lines: ReceiveLine[] = order.lines.map((l) => {
-        const r = input.received.get(l.id) ?? { quantityMilli: l.quantityMilli, unitCost: l.unitCost };
-        return { id: l.id, itemId: l.itemId, description: l.description, quantityMilli: l.quantityMilli, unitCost: l.unitCost, accountId: l.accountId, receivedMilli: r.quantityMilli, receivedCost: r.unitCost };
+        const left = stillToCome(l.quantityMilli, l.receivedMilli);
+        const r = input.received.get(l.id) ?? { quantityMilli: left, unitCost: l.receivedCost ?? l.unitCost };
+        return { id: l.id, itemId: l.itemId, description: l.description, quantityMilli: left, unitCost: l.receivedCost ?? l.unitCost, accountId: l.accountId, receivedMilli: r.quantityMilli, receivedCost: r.unitCost };
       });
       for (const l of lines) {
         if (l.receivedMilli < 0n || l.receivedMilli >= 10_000_000_000n) throw new PostingError(`${l.description}: enter what arrived (0 if nothing).`);
@@ -156,8 +165,31 @@ export async function receiveOrder(
       });
       const recorded = input.record && !order.entity.billApprovalRequired;
       if (recorded) await recordInvoice(tx, { organizationId, invoiceId: bill.id, actorId, allowSimilar: true });
-      for (const l of lines) await tx.purchaseOrderLine.update({ where: { id: l.id }, data: { receivedMilli: l.receivedMilli, receivedCost: l.receivedCost } });
-      await tx.purchaseOrder.update({ where: { id: order.id }, data: { status: "RECEIVED", receivedAt: new Date(), receivedById: actorId, billId: bill.id } });
+      const status = afterReceipt(
+        order.lines.map((l, i) => ({ orderedMilli: l.quantityMilli, receivedSoFarMilli: l.receivedMilli, thisTimeMilli: lines[i].receivedMilli })),
+        input.finish === true,
+      );
+      await tx.purchaseReceipt.create({
+        data: {
+          orderId: order.id,
+          billId: bill.id,
+          reference: input.reference?.trim() || null,
+          billDate: input.billDate,
+          receivedById: actorId,
+          lines: { create: lines.filter((l) => l.receivedMilli > 0n).map((l) => ({ orderLineId: l.id, quantityMilli: l.receivedMilli, unitCost: l.receivedCost })) },
+        },
+      });
+      for (const [i, l] of lines.entries()) {
+        if (l.receivedMilli === 0n && order.lines[i].receivedMilli !== null) continue;
+        await tx.purchaseOrderLine.update({
+          where: { id: l.id },
+          data: { receivedMilli: (order.lines[i].receivedMilli ?? 0n) + l.receivedMilli, receivedCost: l.receivedMilli > 0n ? l.receivedCost : order.lines[i].receivedCost ?? l.receivedCost },
+        });
+      }
+      await tx.purchaseOrder.update({
+        where: { id: order.id },
+        data: { status, billId: order.billId ?? bill.id, ...(status === "RECEIVED" ? { receivedAt: new Date(), receivedById: actorId } : {}) },
+      });
       if (input.updateCosts) {
         for (const c of plan.costChanges) {
           await tx.inventoryItem.update({ where: { id: c.itemId }, data: { unitCost: c.to } });
@@ -170,9 +202,9 @@ export async function receiveOrder(
         action: "close",
         objectType: "PurchaseOrder",
         objectId: order.id,
-        after: { status: "RECEIVED", bill: bill.id, recorded, received: plan.received.toString(), ordered: plan.ordered.toString(), costsUpdated: input.updateCosts ? plan.costChanges.length : 0 },
+        after: { status, bill: bill.id, recorded, received: plan.received.toString(), ordered: plan.ordered.toString(), costsUpdated: input.updateCosts ? plan.costChanges.length : 0 },
       });
-      return { billId: bill.id, recorded, waitingApproval: input.record && order.entity.billApprovalRequired, costChanges: input.updateCosts ? plan.costChanges.length : 0 };
+      return { status, billId: bill.id, recorded, waitingApproval: input.record && order.entity.billApprovalRequired, costChanges: input.updateCosts ? plan.costChanges.length : 0 };
     },
     { timeout: 30_000 },
   );

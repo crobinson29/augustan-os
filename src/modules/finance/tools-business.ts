@@ -250,7 +250,7 @@ export const ordersTool: Tool = {
     if (not) return not;
     const fmt = money$(scope);
     const rows = await db.purchaseOrder.findMany({
-      where: { entityId: scope.entityIds[0], status: { in: ["DRAFT", "SENT"] } },
+      where: { entityId: scope.entityIds[0], status: { in: ["DRAFT", "SENT", "PARTIAL"] } },
       orderBy: { number: "asc" },
       select: { id: true, number: true, status: true, expectedDate: true, contact: { select: { name: true } }, location: { select: { name: true } }, lines: { select: { quantityMilli: true, unitCost: true } } },
     });
@@ -259,7 +259,7 @@ export const ordersTool: Tool = {
       number: formatPoNumber(o.number),
       vendor: o.contact.name,
       shop: o.location?.name ?? "Company",
-      status: o.status as "DRAFT" | "SENT",
+      status: o.status as "DRAFT" | "SENT" | "PARTIAL",
       expected: o.expectedDate ? o.expectedDate.toISOString().slice(0, 10) : null,
       total: poTotal(o.lines),
     }));
@@ -270,7 +270,7 @@ export const ordersTool: Tool = {
       answer: ordersAnswer(s, fmt),
       figures: orders.map((o) => ({
         label: `${o.number} · ${o.vendor} → ${o.shop}`,
-        value: `${fmt(o.total)}, ${o.status === "DRAFT" ? "draft" : `sent${o.expected ? `, expected ${o.expected}` : ""}`}`,
+        value: `${fmt(o.total)}, ${o.status === "DRAFT" ? "draft" : o.status === "PARTIAL" ? `partly received${o.expected ? `, expected ${o.expected}` : ""}` : `sent${o.expected ? `, expected ${o.expected}` : ""}`}`,
         href: `/purchasing/${o.id}`,
         tone: late.has(o.number) ? ("bad" as const) : undefined,
       })),

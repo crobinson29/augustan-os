@@ -19,6 +19,7 @@ export async function sendEmail(input: {
   subject: string;
   text: string;
   attachments?: Attachment[];
+  replyTo?: string;
   /** What the outbox keeps instead of the text (e.g. without a sign-in link). */
   savedText?: string;
 }): Promise<{ id: string; sent: boolean; error?: string }> {

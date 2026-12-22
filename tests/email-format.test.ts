@@ -80,3 +80,21 @@ describe("outbox labels", () => {
     expect(emailKindLabel("something-new")).toBe("something-new");
   });
 });
+
+describe("purchase order emails", () => {
+  it("names the order, shop and date, and where replies go", async () => {
+    const { purchaseOrderEmail } = await import("@/lib/email-format");
+    const e = purchaseOrderEmail({ number: "PO-0007", company: "Demo Creamery LLC", vendorName: "Dairy Co", shop: "Downtown", expectedDate: "2026-12-28", sentBy: "Sam", replyTo: "sam@example.com" });
+    expect(e.subject).toBe("Purchase order PO-0007 from Demo Creamery LLC");
+    expect(e.text).toContain("PO-0007 for Downtown attached");
+    expect(e.text).toContain("by 2026-12-28");
+    expect(e.text).toContain("Sam at sam@example.com");
+  });
+  it("sends reply_to, and refuses a bad one", async () => {
+    const { resendRequest } = await import("@/lib/email-format");
+    const env = { RESEND_API_KEY: "k", EMAIL_FROM: "Augustan <no-reply@augustan.test>" };
+    const r = resendRequest(env, { to: ["v@example.com"], subject: "s", text: "t", replyTo: "Sam@Example.com" });
+    expect("init" in r && JSON.parse(String(r.init.body)).reply_to).toBe("sam@example.com");
+    expect(resendRequest(env, { to: ["v@example.com"], subject: "s", text: "t", replyTo: "nope" })).toEqual({ error: "The reply-to address isn't valid." });
+  });
+});

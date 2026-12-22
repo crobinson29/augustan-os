@@ -610,7 +610,15 @@ Bills (`/bills`) gained, with pure rules in [bills.ts](src/modules/operations/bi
   ticked, adds changed costs to the items' cost history ("Received on PO-…").
 - Demo: two fictional suppliers (`demoSuppliers`) as the items' usual vendors, and PO-0001 sent to Downtown.
 - Deleting a company must delete its purchase orders first (the demo reset does).
-- Not done: partial receipts (one receipt per order), emailing orders (needs an email service), vendor catalogs / price lists.
+- **Partial receipts** (migration `purchase_receipts`): each delivery is a `purchase_receipts` row (its own bill, vendor invoice number,
+  bill date) with `purchase_receipt_lines`. The form defaults to what is still to come (`stillToCome`); less than ordered leaves the
+  order **PARTIAL** ("Partly received", `afterReceipt`) unless "Nothing more is coming after this" is ticked; a PARTIAL order can also be
+  closed with **Nothing more is coming**. Order lines keep the total arrived and the latest cost; "Billed" adds each delivery at its
+  own cost. Orders received before were turned into one receipt each by the migration. PARTIAL counts as waiting in `purchase_orders`.
+- **Email to <vendor>** (members, email set up): the PDF to the vendor's contact email, replies to the sender (`replyTo`,
+  `purchaseOrderEmail`), outbox kind `purchase-order:<id>`; a draft becomes sent. `loadOrderPdf` in po-email-data.ts feeds the
+  download and the email.
+- Not done: vendor catalogs / price lists.
 
 ## Module 6: scheduling and labor (2026-12-21)
 
