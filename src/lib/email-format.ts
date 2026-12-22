@@ -130,6 +130,7 @@ export function emailKindLabel(kind: string): string {
       "daily-flash": "Daily flash",
       "doc-reminders": "Documents to renew",
       "purchase-order": "Purchase order",
+      schedule: "Schedule",
     }[base] ?? base
   );
 }

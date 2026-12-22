@@ -6,6 +6,7 @@ import { requireRole } from "@/lib/session";
 import { isDay, weekStart } from "@/modules/finance/flash";
 import { readTargetLabor } from "@/modules/scheduling/schedule";
 import { copyLastWeek, publishWeek, saveWeek, setTargetLabor } from "@/modules/scheduling/schedule-data";
+import { emailWeekToStaff } from "@/modules/scheduling/schedule-email-data";
 
 // Members and above make the schedule; it shows hours, not anyone's pay.
 // The labor target is a company setting, so only admins change it.
@@ -55,6 +56,19 @@ export async function publishWeekAction(form: FormData) {
   if (!shop || !week) redirect("/schedule");
   await publishWeek(ctx, shop.id, week);
   back(shop.entityId, shop.id, week, "done", "Published. Download it for staff with “Download for staff”.");
+}
+
+export async function emailScheduleAction(form: FormData) {
+  const ctx = await requireRole("MEMBER");
+  const { shop, week } = await target(ctx.organization.id, form);
+  if (!shop || !week) redirect("/schedule");
+  const r = await emailWeekToStaff(ctx, shop.id, week);
+  if ("error" in r) back(shop.entityId, shop.id, week, "error", r.error);
+  const parts = [`Emailed ${r.sent} ${r.sent === 1 ? "person" : "people"} their shifts.`];
+  if (r.skipped) parts.push(`${r.skipped} already had this version.`);
+  if (r.failed) parts.push(`${r.failed} couldn't be sent (Settings → Email lists why); press again to retry.`);
+  if (r.noEmail.length) parts.push(`No email on their employee page: ${r.noEmail.join(", ")}.`);
+  back(shop.entityId, shop.id, week, r.failed ? "error" : "done", parts.join(" "));
 }
 
 export async function targetLaborAction(form: FormData) {

@@ -208,3 +208,21 @@ describe("staff download", () => {
     expect(rows[1]).toEqual(["Ann", "Crew", "", "9 AM–1 PM, 5 PM–9 PM", "", "", "", "", "", "8"]);
   });
 });
+
+describe("staffShiftsEmail", () => {
+  it("lists every day, off days and hours, with the shop only when there are several", async () => {
+    const { staffShiftsEmail, weekDays } = await import("@/modules/scheduling/schedule");
+    const days = weekDays("2026-12-28");
+    const one = staffShiftsEmail({ firstName: "Ana", company: "Demo LLC", shopName: "Downtown", days, shifts: [{ date: "2026-12-28", start: 540, end: 1020, breakMinutes: 30, shopName: "Downtown" }] });
+    expect(one.subject).toBe("Your shifts for the week of Mon, Dec 28 (Downtown)");
+    expect(one.text).toContain("Mon, Dec 28 9 AM–5 PM (30 min break)");
+    expect(one.text).toContain("Tue, Dec 29 Off");
+    expect(one.text).toContain("Total: 7.5 hours.");
+    expect(one.text).not.toContain(" at Downtown");
+    const two = staffShiftsEmail({ firstName: "Ana", company: "Demo LLC", shopName: "Downtown", days, shifts: [
+      { date: "2026-12-28", start: 540, end: 780, breakMinutes: 0, shopName: "Downtown" },
+      { date: "2026-12-29", start: 960, end: 1320, breakMinutes: 0, shopName: "Mall" },
+    ] });
+    expect(two.text).toContain("4 PM–10 PM at Mall");
+  });
+});

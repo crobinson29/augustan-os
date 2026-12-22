@@ -346,3 +346,32 @@ export function staffScheduleRows(
   });
   return [header, ...rows];
 }
+
+/** "2026-12-28" → "Mon, Dec 28". */
+function dayLabel(date: string): string {
+  return new Date(`${date}T00:00:00Z`).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" });
+}
+
+/**
+ * One person's shifts for a week, as an email: every day of the week (off days say so), the shop
+ * when they work at more than one, and their hours. No pay.
+ */
+export function staffShiftsEmail(p: {
+  firstName: string;
+  company: string;
+  shopName: string;
+  days: readonly string[];
+  shifts: readonly (ShiftTime & { date: string; shopName: string })[];
+}) {
+  const shops = new Set(p.shifts.map((s) => s.shopName));
+  const lines = p.days.map((d) => {
+    const own = p.shifts.filter((s) => s.date === d).sort((a, b) => a.start - b.start);
+    const text = own.length ? own.map((s) => `${readableShift(s)}${shops.size > 1 ? ` at ${s.shopName}` : ""}`).join(", ") : "Off";
+    return `${dayLabel(d).padEnd(12)}${text}`;
+  });
+  const minutes = p.shifts.reduce((t, s) => t + paidMinutes(s), 0);
+  return {
+    subject: `Your shifts for the week of ${dayLabel(p.days[0])} (${p.shopName})`,
+    text: `Hi ${p.firstName},\n\nHere are your shifts for the week of ${dayLabel(p.days[0])}:\n\n${lines.join("\n")}\n\nTotal: ${hoursText(minutes)} hours.\n\nCan't make a shift? Tell your manager as soon as you can.\n\n${p.company}`,
+  };
+}
