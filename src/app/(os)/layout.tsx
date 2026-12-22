@@ -69,9 +69,6 @@ async function OsMenu() {
           </ul>
         </details>
         <p className={heading}>Account</p>
-        <Link href="/settings/billing" className={item}>
-          Billing
-        </Link>
         <Link href="/settings" className={item}>
           Settings
         </Link>

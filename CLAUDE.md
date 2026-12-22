@@ -866,7 +866,7 @@ bookkeeping/tabs.tsx) and **Rules** (`/bookkeeping/rules`). Pure rules in [expen
 ## Augustan OS home (2026-12-22, user request)
 
 `/os` (route group `src/app/(os)`, its own layout and navy sidebar: Home, the **Divisions** drop-down from `divisionCards`
-(open → the division's home, else Subscribe / Locked / Coming soon), Billing, Settings, Platform admin for admins) is the first
+(open → the division's home, else Subscribe / Locked / Coming soon), Settings, Platform admin for admins) is the first
 page after signing in (sign-in page and action), creating an organization (onboarding) and Stripe Checkout (`/billing/return`).
 `/divisions` redirects there (next.config.ts) and the old page is gone; locked divisions send people to `/os?locked=<slug>`.
 The page: "Workflows and AI agents that run everyday tasks across the business", an Ask Augustan box, **Agents & workflows**
