@@ -131,6 +131,7 @@ export function emailKindLabel(kind: string): string {
       "doc-reminders": "Documents to renew",
       "purchase-order": "Purchase order",
       schedule: "Schedule",
+      "staff-link": "Staff app sign-in link",
     }[base] ?? base
   );
 }

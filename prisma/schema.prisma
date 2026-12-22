@@ -117,6 +117,8 @@ model Organization {
   /// Franchise fee pages, checks and tiles are shown (Settings → Connections). Off for new
   /// organizations; turned on for every organization that existed when it was added.
   franchiseFeesEnabled Boolean  @default(false) @map("franchise_fees_enabled")
+  /// Staff can sign in to the staff app (/staff) with an emailed link to see their own schedule.
+  staffAppEnabled      Boolean  @default(false) @map("staff_app_enabled")
   /// Pilot organizations use every available division free, with no subscription
   /// (set for every organization that existed when billing was added, and for the demo).
   pilot                Boolean  @default(false)
@@ -1033,19 +1035,21 @@ model Employee {
   createdAt         DateTime     @default(now()) @map("created_at")
   updatedAt         DateTime     @updatedAt @map("updated_at")
 
-  entity       Entity                 @relation(fields: [entityId], references: [id], onDelete: Cascade)
-  location     Location               @relation(fields: [locationId], references: [id], onDelete: NoAction)
-  payChanges   EmployeePayChange[]
-  sensitiveId  SensitiveId?
-  payLines     PayRunLine[]
-  shifts       Shift[]
-  clockPin     TimeClockPin?
-  timePunches  TimePunch[]
-  bankAccounts EmployeeBankAccount[]
-  availability EmployeeAvailability[]
-  timeOff      EmployeeTimeOff[]
-  swapsOffered ShiftSwap[]            @relation("SwapFrom")
-  swapsTaken   ShiftSwap[]            @relation("SwapTo")
+  entity        Entity                 @relation(fields: [entityId], references: [id], onDelete: Cascade)
+  location      Location               @relation(fields: [locationId], references: [id], onDelete: NoAction)
+  payChanges    EmployeePayChange[]
+  sensitiveId   SensitiveId?
+  payLines      PayRunLine[]
+  shifts        Shift[]
+  clockPin      TimeClockPin?
+  timePunches   TimePunch[]
+  bankAccounts  EmployeeBankAccount[]
+  availability  EmployeeAvailability[]
+  timeOff       EmployeeTimeOff[]
+  swapsOffered  ShiftSwap[]            @relation("SwapFrom")
+  swapsTaken    ShiftSwap[]            @relation("SwapTo")
+  staffLinks    StaffLoginToken[]
+  staffSessions StaffSession[]
 
   @@index([entityId, terminatedOn])
   @@map("employees")
@@ -2654,4 +2658,34 @@ model ShiftSwap {
 
   @@index([locationId, status])
   @@map("shift_swaps")
+}
+
+/// A one-time sign-in link for the staff app (only its SHA-256 is stored).
+model StaffLoginToken {
+  id         String    @id @default(uuid(7)) @db.Uuid
+  employeeId String    @map("employee_id") @db.Uuid
+  digest     String    @unique
+  expiresAt  DateTime  @map("expires_at")
+  usedAt     DateTime? @map("used_at")
+  createdAt  DateTime  @default(now()) @map("created_at")
+
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@index([employeeId, createdAt])
+  @@map("staff_login_tokens")
+}
+
+/// A phone signed in to the staff app (cookie holds the secret; only its SHA-256 is stored).
+model StaffSession {
+  id         String   @id @default(uuid(7)) @db.Uuid
+  employeeId String   @map("employee_id") @db.Uuid
+  digest     String   @unique
+  expiresAt  DateTime @map("expires_at")
+  lastSeenAt DateTime @default(now()) @map("last_seen_at")
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@index([employeeId])
+  @@map("staff_sessions")
 }
