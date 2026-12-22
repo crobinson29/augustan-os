@@ -6,10 +6,10 @@ import { PageHeader } from "@/components/page-header";
 import { formatMoney, money } from "@/lib/money";
 import { hasRole } from "@/lib/roles";
 import { requireMember } from "@/lib/session";
-import { addMonths, lifeEndMonth, monthLabel, monthsBetween, usualMonthly } from "@/modules/finance/assets";
+import { addMonths, lifeEndMonth, methodLabel, monthLabel, monthsBetween, usualMonthly } from "@/modules/finance/assets";
 import { assetChoices, loadAsset } from "@/modules/finance/asset-data";
 import { card, Notices, one } from "../../inventory/shared";
-import { deleteAssetAction, disposeAssetAction, undoDisposalAction } from "../actions";
+import { deleteAssetAction, disposeAssetAction, transferAssetAction, undoDisposalAction, undoTransferAction } from "../actions";
 
 const je = (n: number) => `JE-${String(n).padStart(4, "0")}`;
 const secondary = "rounded-md border border-zinc-300 px-3 py-1.5 text-sm hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800";
@@ -40,7 +40,7 @@ async function AssetPage({ params, searchParams }: { params: PageProps<"/assets/
     <>
       <PageHeader
         title={asset.name}
-        description={`${asset.entity.name} · ${asset.location?.name ?? "Whole company"} · in service ${monthLabel(terms.inServiceMonth)} · ${Math.floor(asset.lifeMonths / 12)} years${asset.lifeMonths % 12 ? ` ${asset.lifeMonths % 12} months` : ""}, straight line`}
+        description={`${asset.entity.name} · ${asset.location?.name ?? "Whole company"} · in service ${monthLabel(terms.inServiceMonth)} · ${Math.floor(asset.lifeMonths / 12)} years${asset.lifeMonths % 12 ? ` ${asset.lifeMonths % 12} months` : ""}, ${methodLabel(terms).toLowerCase()}`}
       />
       <div className="mt-6 flex flex-col gap-4">
         <p className="text-sm">
@@ -77,6 +77,84 @@ async function AssetPage({ params, searchParams }: { params: PageProps<"/assets/
           {!asset.disposedOn && ` · last depreciation ${monthLabel(addMonths(lifeEndMonth(terms), -1))}`}
         </p>
         {asset.note && <p className="text-sm">{asset.note}</p>}
+        {asset.splitFrom && (
+          <p className="text-sm">
+            Part of{" "}
+            <Link href={`/assets/${asset.splitFrom.id}`} className="text-accent hover:underline">
+              {asset.splitFrom.name}
+            </Link>
+            , taken off the books on its own.
+          </p>
+        )}
+        {asset.parts.length > 0 && (
+          <section className={`${card} p-4 text-sm`}>
+            <h2 className="font-semibold">Parts sold</h2>
+            <ul className="mt-2">
+              {asset.parts.map((p) => (
+                <li key={p.id} className="border-t border-zinc-100 py-1.5 first:border-0 dark:border-zinc-900">
+                  <Link href={`/assets/${p.id}`} className="text-accent hover:underline">
+                    {p.name}
+                  </Link>
+                  : cost {fmt(p.cost)}, {p.disposalProceeds ? `sold for ${fmt(p.disposalProceeds)}` : "scrapped"}
+                  {p.disposedOn ? ` on ${p.disposedOn.toISOString().slice(0, 10)}` : ""}
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+        {(asset.transfers.length > 0 || (choices && choices.shops.length > 0)) && (
+          <section className={`${card} p-4 text-sm`}>
+            <h2 className="font-semibold">Moved between shops</h2>
+            {asset.transfers.length > 0 ? (
+              <ul className="mt-2">
+                {asset.transfers.map((t, i) => (
+                  <li key={t.id} className="flex flex-wrap items-center justify-between gap-3 border-t border-zinc-100 py-1.5 first:border-0 dark:border-zinc-900">
+                    <span>
+                      {t.date.toISOString().slice(0, 10)}: {t.fromLocation?.name ?? "Whole company"} → {t.toLocation?.name ?? "Whole company"} ·{" "}
+                      <Link href={`/transactions/${t.entry.id}`} className="text-accent hover:underline">
+                        {je(t.entry.number)}
+                      </Link>
+                    </span>
+                    {isAdmin && i === asset.transfers.length - 1 && !asset.disposedOn ? (
+                      <form action={undoTransferAction}>
+                        <input type="hidden" name="asset" value={asset.id} />
+                        <button className="text-xs underline">Undo</button>
+                      </form>
+                    ) : null}
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+            {choices && (
+              <form action={transferAssetAction} className="mt-3 flex flex-wrap items-end gap-3">
+                <input type="hidden" name="asset" value={asset.id} />
+                <label className={label}>
+                  Moved on
+                  <input type="date" name="date" defaultValue={today} max={today} className={inputClass} />
+                </label>
+                <label className={label}>
+                  To
+                  <select name="to" required defaultValue="" className={inputClass}>
+                    <option value="" disabled>
+                      Choose…
+                    </option>
+                    {choices.shops
+                      .filter((s) => s.id !== asset.locationId)
+                      .map((s) => (
+                        <option key={s.id} value={s.id}>
+                          {s.name}
+                        </option>
+                      ))}
+                  </select>
+                </label>
+                <button className={secondary}>Move to another shop</button>
+                <span className="w-full text-xs text-zinc-500">
+                  Record depreciation through the month before first. Its cost and depreciation move to the new shop; the month it moves and later are charged there.
+                </span>
+              </form>
+            )}
+          </section>
+        )}
 
         {asset.disposedOn ? (
           <section className={`${card} p-4 text-sm`}>
@@ -109,6 +187,10 @@ async function AssetPage({ params, searchParams }: { params: PageProps<"/assets/
                   <input type="date" name="date" defaultValue={today} max={today} className={inputClass} />
                 </label>
                 <label className={label}>
+                  Share (%)
+                  <input name="share" inputMode="decimal" defaultValue="100" className={`${inputClass} w-20`} />
+                </label>
+                <label className={label}>
                   Received (0 if scrapped)
                   <input name="proceeds" inputMode="decimal" defaultValue="0" className={`${inputClass} w-32`} />
                 </label>
@@ -138,7 +220,7 @@ async function AssetPage({ params, searchParams }: { params: PageProps<"/assets/
                 <button className={secondary}>Take off the books</button>
               </form>
               <p className="mt-2 text-xs text-zinc-500">
-                Record depreciation through the month before first. The cost and its depreciation come off the books; what&apos;s received above or below what it&apos;s worth on the books is a gain or loss.
+                Record depreciation through the month before first. The cost and its depreciation come off the books; what&apos;s received above or below what it&apos;s worth on the books is a gain or loss. For part of it (say 2 of 8 freezers, 25%), that share of the cost and depreciation comes off and the rest carries on.
               </p>
               {!locked && (
                 <form action={deleteAssetAction} className="mt-3">
