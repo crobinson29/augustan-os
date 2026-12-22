@@ -285,7 +285,7 @@ export function planBillImport<A extends { id: string; code: string; name: strin
 
 // ─── Paying several bills at once ───────────────────────────────────────────
 
-export type PayableBill = { id: string; vendor: string; number: number | null; reference: string | null; dueDate: Date; balance: bigint; status: string };
+export type PayableBill = { id: string; vendor: string; contactId?: string; number: number | null; reference: string | null; dueDate: Date; balance: bigint; status: string };
 
 /** Checks a "Pay selected" request: each chosen bill must still be open and owe something. */
 export function paymentPlan(

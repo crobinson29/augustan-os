@@ -756,6 +756,8 @@ model InvoicePayment {
   accountId   String   @map("account_id") @db.Uuid
   entryId     String   @unique @map("entry_id") @db.Uuid
   undoEntryId String?  @unique @map("undo_entry_id") @db.Uuid
+  /// Bills paid by paper check: its number (bills to one vendor can share a check).
+  checkNumber Int?     @map("check_number")
   createdById String?  @map("created_by_id") @db.Uuid
   createdAt   DateTime @default(now()) @map("created_at")
 

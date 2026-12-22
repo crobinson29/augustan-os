@@ -45,6 +45,7 @@ export type SeededOrg = {
     loanId: string;
     creditLineId: string;
     scenarioId: string;
+    checkPaymentId: string;
     taxRateId: string;
     assetId: string;
     importedLineId: string;
@@ -121,6 +122,20 @@ async function seedOrg(label: "Alpha" | "Bravo", saleCents: bigint, ssn: string,
       const bill = await tx.invoice.create({
         data: { entityId: entity.id, kind: "BILL", contactId: contact.id, issueDate: day("2026-11-15"), dueDate: day("2026-12-15"), lines: line(acct("6000")) },
       });
+      // A bill payment made by check, so printing another organization's checks can be tried.
+      const checkEntry = await postEntry(tx, {
+        organizationId: org.id,
+        entityId: entity.id,
+        date: day("2026-11-20"),
+        memo: `${label} check payment`,
+        kind: "MONEY_OUT",
+        lines: [
+          { accountId: acct("6000"), locationId: location.id, debit: 1234n, credit: 0n },
+          { accountId: acct("1000"), locationId: location.id, debit: 0n, credit: 1234n },
+        ],
+        actorId: user.id,
+      });
+      const checkPayment = await tx.invoicePayment.create({ data: { invoiceId: bill.id, date: day("2026-11-20"), amount: 1234n, accountId: acct("1000"), entryId: checkEntry.id, checkNumber: 101 } });
 
       const item = await tx.inventoryItem.create({
         data: { entityId: entity.id, name: `${label} Vanilla Tub`, baseUnit: "oz", countUnit: "tub", sizeMilli: 384000, unitCost: 4200n },
@@ -243,6 +258,7 @@ async function seedOrg(label: "Alpha" | "Bravo", saleCents: bigint, ssn: string,
           loanId: loan.id,
           creditLineId: creditLine.id,
           scenarioId: scenario.id,
+          checkPaymentId: checkPayment.id,
           taxRateId: taxRate.id,
           assetId: fixedAsset.id,
           importedLineId: importedLine.id,

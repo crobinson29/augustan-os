@@ -52,6 +52,7 @@ export function PaymentForm({
   cashAccounts,
   defaultAccountId,
   verb,
+  checks = false,
 }: {
   id: string;
   owed: string;
@@ -59,6 +60,7 @@ export function PaymentForm({
   cashAccounts: { id: string; label: string }[];
   defaultAccountId: string;
   verb: string;
+  checks?: boolean;
 }) {
   const [state, action, pending] = useActionState<ActionState, FormData>(paymentAction, {});
   return (
@@ -82,6 +84,12 @@ export function PaymentForm({
           ))}
         </select>
       </label>
+      {checks ? (
+        <label className="text-sm">
+          <span className="font-medium">Check number</span>
+          <input name="checkNumber" inputMode="numeric" placeholder="Not paid by check" className={inputClass} />
+        </label>
+      ) : null}
       <div className="flex flex-col gap-2 sm:col-span-3">
         <FormError message={state.error} />
         <Done state={state} />

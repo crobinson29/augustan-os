@@ -11,6 +11,7 @@ import { db } from "@/lib/db";
 import { requireRole } from "@/lib/session";
 import { parseEntryDate } from "@/modules/finance/journal";
 import { PostingError } from "@/modules/finance/post-entry";
+import { readCheckNumber } from "@/modules/operations/checks";
 import {
   billApprovalStep,
   deleteDraft,
@@ -188,10 +189,12 @@ export async function paymentAction(_prev: ActionState, form: FormData): Promise
     if (!date) throw new PostingError("Enter the date of the payment.");
     const amount = parsePrice(String(form.get("amount") ?? ""), invoice.entity.currency);
     if (amount === null || amount === 0n) throw new PostingError("Enter the amount paid, e.g. 250.00.");
+    const check = readCheckNumber(String(form.get("checkNumber") ?? ""));
+    if ("error" in check) throw new PostingError(check.error);
     await db.$transaction((tx) =>
-      recordPayment(tx, { organizationId: ctx.organization.id, invoiceId: id, date, amount, accountId: String(form.get("accountId") ?? ""), actorId: ctx.user.id }),
+      recordPayment(tx, { organizationId: ctx.organization.id, invoiceId: id, date, amount, accountId: String(form.get("accountId") ?? ""), actorId: ctx.user.id, checkNumber: check.number }),
     );
-    return "Payment recorded.";
+    return check.number !== null ? `Payment recorded. Print check #${check.number} from the Payments list.` : "Payment recorded.";
   });
 }
 

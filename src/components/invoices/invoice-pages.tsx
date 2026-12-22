@@ -425,6 +425,20 @@ export async function InvoiceDetail({
                 <Link href={`/transactions/${p.entry.id}`} className="underline">
                   {formatEntryNumber(p.entry.number)}
                 </Link>
+                {p.checkNumber !== null ? (
+                  <>
+                    {" "}
+                    · Check #{p.checkNumber}
+                    {p.undoEntry ? null : (
+                      <>
+                        {" "}
+                        <a href={`/bills/checks?${new URLSearchParams({ payments: p.id })}`} className="underline">
+                          Print
+                        </a>
+                      </>
+                    )}
+                  </>
+                ) : null}
                 {p.undoEntry ? (
                   <span className="no-underline">
                     {" "}
@@ -486,6 +500,7 @@ export async function InvoiceDetail({
             cashAccounts={cashAccounts.map((a) => ({ id: a.id, label: `${a.code} ${a.name}` }))}
             defaultAccountId={bank.id}
             verb={kind === "INVOICE" ? "received" : "made"}
+            checks={kind === "BILL"}
           />
         </section>
       ) : null}

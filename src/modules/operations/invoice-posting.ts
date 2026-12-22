@@ -20,6 +20,7 @@ import {
   recordingLines,
 } from "./invoices";
 import { billDuplicates, whyNotApproveBill } from "./bills";
+import { checkNumberProblem } from "./checks";
 
 /** A recorded bill from the same vendor has the same total within a few days: needs "record anyway". */
 export class SimilarBillError extends PostingError {}
@@ -234,6 +235,8 @@ export async function recordPayment(
     accountId: string;
     actorId: string | null;
     source?: EntrySource;
+    /** Bills only: the paper check it was paid with. */
+    checkNumber?: number | null;
   },
 ) {
   const invoice = await lockInvoice(tx, input.organizationId, input.invoiceId);
@@ -247,6 +250,15 @@ export async function recordPayment(
     select: { id: true, code: true, type: true },
   });
   if (!cash || !isCashAccount(cash.code, cash.type)) throw new PostingError("Choose the bank or cash account the money went through.");
+  const checkNumber = invoice.kind === "BILL" ? (input.checkNumber ?? null) : null;
+  if (checkNumber !== null) {
+    const used = await tx.invoicePayment.findMany({
+      where: { accountId: cash.id, checkNumber, undoEntryId: null },
+      select: { checkNumber: true, invoice: { select: { contactId: true } } },
+    });
+    const problem = checkNumberProblem(checkNumber, invoice.contactId, used.map((u) => ({ checkNumber: u.checkNumber!, contactId: u.invoice.contactId })));
+    if (problem) throw new PostingError(problem);
+  }
   const control = await controlAccount(tx, invoice.entityId, invoice.kind);
   const label = `Payment for ${formatInvoiceNumber(invoice.kind, invoice.number)} · ${invoice.contact.name}`;
 
@@ -261,11 +273,11 @@ export async function recordPayment(
     actorId: input.actorId,
   });
   const payment = await tx.invoicePayment.create({
-    data: { invoiceId: invoice.id, date: input.date, amount: input.amount, accountId: cash.id, entryId: entry.id, createdById: input.actorId },
+    data: { invoiceId: invoice.id, date: input.date, amount: input.amount, accountId: cash.id, entryId: entry.id, createdById: input.actorId, checkNumber },
   });
   const next = afterPayment(invoice, input.amount);
   await tx.invoice.update({ where: { id: invoice.id }, data: next });
-  await audit(tx, input, "create", payment.id, { invoice: invoice.id, amount: input.amount.toString(), status: next.status }, "InvoicePayment");
+  await audit(tx, input, "create", payment.id, { invoice: invoice.id, amount: input.amount.toString(), status: next.status, ...(checkNumber !== null ? { checkNumber } : {}) }, "InvoicePayment");
   return payment;
 }
 
