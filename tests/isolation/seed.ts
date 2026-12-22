@@ -43,6 +43,7 @@ export type SeededOrg = {
     documentId: string;
     chatId: string;
     loanId: string;
+    taxRateId: string;
   };
 };
 
@@ -174,6 +175,10 @@ async function seedOrg(label: "Alpha" | "Bravo", saleCents: bigint, ssn: string,
           paidFromAccountId: acct("1000"),
         },
       });
+      await tx.salesTaxSettings.create({ data: { entityId: entity.id, frequency: "MONTHLY", dueDay: 20, startDate: day("2026-10-01"), taxAccountId: acct("2200") } });
+      const taxRate = await tx.shopTaxRate.create({ data: { locationId: location.id, fromDate: day("2026-10-01"), rateMilli: 7000 } });
+      // October filed with nothing to pay, so undoing it is something an intruder could try.
+      await tx.salesTaxFiling.create({ data: { entityId: entity.id, periodStart: day("2026-10-01"), periodEnd: day("2026-10-31"), collected: 0n, paid: 0n, paidOn: day("2026-11-20") } });
       const chat = await tx.chatMessage.create({
         data: { userId: user.id, organizationId: org.id, question: `${label} private question`, answer: `${label} private answer` },
       });
@@ -208,6 +213,7 @@ async function seedOrg(label: "Alpha" | "Bravo", saleCents: bigint, ssn: string,
           documentId: document.id,
           chatId: chat.id,
           loanId: loan.id,
+          taxRateId: taxRate.id,
         },
       };
     },

@@ -233,6 +233,8 @@ model Entity {
   shifts             Shift[]
   timeClocks         TimeClock[]
   loans              Loan[]
+  salesTaxSettings   SalesTaxSettings?
+  salesTaxFilings    SalesTaxFiling[]
   timeClockPins      TimeClockPin[]
   timePunches        TimePunch[]
   documents          Document[]
@@ -279,6 +281,7 @@ model Location {
   timeClocks      TimeClock[]
   timePunches     TimePunch[]
   closedDays      ShopClosedDay[]
+  taxRates        ShopTaxRate[]
 
   @@unique([entityId, name])
   /// A POS location ID once per company (other organizations may use the same ID with their own POS).
@@ -333,15 +336,16 @@ model LedgerAccount {
   createdAt   DateTime     @default(now()) @map("created_at")
   updatedAt   DateTime     @updatedAt @map("updated_at")
 
-  entity          Entity               @relation(fields: [entityId], references: [id], onDelete: Cascade)
-  lines           JournalLine[]
-  reconciliations BankReconciliation[]
-  invoiceLines    InvoiceLine[]
-  invoicePayments InvoicePayment[]
-  budgetLines     BudgetLine[]
-  loans           Loan[]               @relation("LoanAccount")
-  loanInterest    Loan[]               @relation("LoanInterestAccount")
-  loanPaidFrom    Loan[]               @relation("LoanPaidFromAccount")
+  entity           Entity               @relation(fields: [entityId], references: [id], onDelete: Cascade)
+  lines            JournalLine[]
+  reconciliations  BankReconciliation[]
+  invoiceLines     InvoiceLine[]
+  invoicePayments  InvoicePayment[]
+  budgetLines      BudgetLine[]
+  loans            Loan[]               @relation("LoanAccount")
+  loanInterest     Loan[]               @relation("LoanInterestAccount")
+  loanPaidFrom     Loan[]               @relation("LoanPaidFromAccount")
+  salesTaxSettings SalesTaxSettings[]
 
   @@unique([entityId, code])
   @@index([entityId, type])
@@ -380,6 +384,7 @@ enum EntryKind {
   /// A loan payment recorded from its loan (principal, interest, bank), or the interest moved out of a
   /// payment the bank import put on the loan account. Undone from the loan.
   LOAN_PAYMENT
+  SALES_TAX_PAYMENT
 }
 
 /// Where an entry came from.
@@ -431,6 +436,8 @@ model JournalEntry {
   payRunVoid       PayRun?         @relation("PayRunVoidEntry")
   loanPayment      LoanPayment?    @relation("LoanPaymentEntry")
   loanInterestMove LoanPayment?    @relation("LoanPaymentInterestMove")
+  salesTaxFiling   SalesTaxFiling? @relation("SalesTaxFilingEntry")
+  salesTaxMatched  SalesTaxFiling? @relation("SalesTaxFilingMatched")
 
   @@unique([entityId, number])
   @@unique([entityId, externalRef])
@@ -1617,6 +1624,76 @@ model LoanPayment {
 
   @@unique([loanId, number])
   @@map("loan_payments")
+}
+
+// ─── Sales tax ─────────────────────────────────────────────────────────────
+
+enum SalesTaxFrequency {
+  MONTHLY
+  QUARTERLY
+  ANNUAL
+}
+
+/// How a company files sales tax: one row per company, entered on the Sales tax page.
+model SalesTaxSettings {
+  id           String            @id @default(uuid(7)) @db.Uuid
+  entityId     String            @unique @map("entity_id") @db.Uuid
+  frequency    SalesTaxFrequency
+  /// The return is due on this day of the month after the period (the month's last day when shorter).
+  dueDay       Int               @map("due_day")
+  /// Periods are tracked from this day (the start of a period).
+  startDate    DateTime          @map("start_date") @db.Date
+  /// The liability account sales tax collected is recorded in (e.g. 2200 Sales tax payable).
+  taxAccountId String            @map("tax_account_id") @db.Uuid
+  createdAt    DateTime          @default(now()) @map("created_at")
+  updatedAt    DateTime          @updatedAt @map("updated_at")
+
+  entity     Entity        @relation(fields: [entityId], references: [id], onDelete: Cascade)
+  taxAccount LedgerAccount @relation(fields: [taxAccountId], references: [id])
+
+  @@map("sales_tax_settings")
+}
+
+/// A shop's combined sales tax rate from a date on (rows are added when the rate changes).
+model ShopTaxRate {
+  id          String   @id @default(uuid(7)) @db.Uuid
+  locationId  String   @map("location_id") @db.Uuid
+  fromDate    DateTime @map("from_date") @db.Date
+  /// Thousandths of a percent (9.875% = 9875).
+  rateMilli   Int      @map("rate_milli")
+  createdById String?  @map("created_by_id") @db.Uuid
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  location Location @relation(fields: [locationId], references: [id], onDelete: Cascade)
+
+  @@unique([locationId, fromDate])
+  @@map("shop_tax_rates")
+}
+
+/// A sales tax return marked as filed: paid here (entryId, our own entry), matched to a payment
+/// already in the books (matchedEntryId), or nothing to pay (neither).
+model SalesTaxFiling {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  entityId       String   @map("entity_id") @db.Uuid
+  periodStart    DateTime @map("period_start") @db.Date
+  periodEnd      DateTime @map("period_end") @db.Date
+  /// Tax collected in the period when it was filed, in cents.
+  collected      BigInt
+  /// What was paid to the state, in cents.
+  paid           BigInt
+  paidOn         DateTime @map("paid_on") @db.Date
+  entryId        String?  @unique @map("entry_id") @db.Uuid
+  matchedEntryId String?  @unique @map("matched_entry_id") @db.Uuid
+  note           String   @default("")
+  createdById    String?  @map("created_by_id") @db.Uuid
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  entity       Entity        @relation(fields: [entityId], references: [id], onDelete: Cascade)
+  entry        JournalEntry? @relation("SalesTaxFilingEntry", fields: [entryId], references: [id])
+  matchedEntry JournalEntry? @relation("SalesTaxFilingMatched", fields: [matchedEntryId], references: [id])
+
+  @@unique([entityId, periodStart])
+  @@map("sales_tax_filings")
 }
 
 // ─── Documents (Module 8) ──────────────────────────────────────────────────

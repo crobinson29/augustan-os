@@ -11,10 +11,29 @@ import {
   ordersAnswer,
   ordersSummary,
   readWeek,
+  salesTaxFindings,
 } from "@/modules/finance/business-findings";
 
 const fmt = (c: bigint) => `$${(Number(c) / 100).toFixed(2)}`;
 const d = (s: string) => new Date(`${s}T00:00:00Z`);
+
+describe("sales tax findings", () => {
+  test("a late return is bad; a shop off its rate is a warning; on time and matching is nothing", () => {
+    const found = salesTaxFindings(
+      [
+        { label: "October 2026", due: "2026-11-20", collected: 123_400n, late: true, offShops: [] },
+        { label: "November 2026", due: "2026-12-20", collected: 99_000n, late: false, offShops: ["Riverside"] },
+      ],
+      fmt,
+    );
+    expect(found.map((f) => [f.severity, f.title])).toEqual([
+      ["bad", "Sales tax for October 2026 is late"],
+      ["warn", "Sales tax collected in November 2026 doesn't match the rate at Riverside"],
+    ]);
+    expect(found[0].amount).toBe(123_400n);
+    expect(salesTaxFindings([{ label: "November 2026", due: "2026-12-20", collected: 1n, late: false, offShops: [] }], fmt)).toEqual([]);
+  });
+});
 
 describe("bills to pay", () => {
   const bills = [

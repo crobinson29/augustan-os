@@ -100,6 +100,40 @@ export function documentFindings(docs: readonly DatedDocument[], today: string):
     }));
 }
 
+// ─── Sales tax ──────────────────────────────────────────────────────────────
+
+export type TaxReturn = {
+  label: string;
+  due: string;
+  collected: bigint;
+  late: boolean;
+  /** Shops whose tax collected isn't what their rate gives (finished, unfiled periods only). */
+  offShops: string[];
+};
+
+/** Sales tax returns past their due date (bad: penalties), and shops collecting the wrong tax (warn). */
+export function salesTaxFindings(returns: readonly TaxReturn[], fmt: Fmt): Finding[] {
+  const late = returns.filter((r) => r.late);
+  const out: Finding[] = late.map((r) => ({
+    severity: "bad" as const,
+    title: `Sales tax for ${r.label} is late`,
+    detail: `The return for ${r.label} was due ${r.due} and isn't marked as filed: ${fmt(r.collected)} was collected. File it, or match the payment on Sales tax.`,
+    amount: r.collected,
+    source: { kind: "sales-tax" as const },
+  }));
+  for (const r of returns) {
+    if (r.offShops.length === 0) continue;
+    out.push({
+      severity: "warn",
+      title: `Sales tax collected in ${r.label} doesn't match the rate at ${r.offShops.join(", ")}`,
+      detail: `Check the POS tax settings, tax-free sales or the rate entered on Sales tax for ${r.offShops.join(", ")} before filing ${r.label}.`,
+      amount: 0n,
+      source: { kind: "sales-tax" },
+    });
+  }
+  return out;
+}
+
 // ─── Scheduled labor ────────────────────────────────────────────────────────
 
 export type ShopLabor = { shop: string; minutes: number; wages: bigint; forecastSales: bigint | null };

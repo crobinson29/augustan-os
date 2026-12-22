@@ -4,7 +4,8 @@ import { costBreakdown, shopRatios } from "@/modules/finance/calculators";
 import { checkBalanced } from "@/modules/finance/journal";
 import type { AccountTotal } from "@/modules/finance/reports";
 import { budgetForPeriod, budgetRows, budgetVsActual } from "@/modules/finance/budgets";
-import { buildDemoBudget, buildDemoYear, DEMO_FIRST_DAY, DEMO_LAST_DAY, demoFindings, demoLoan, type DemoDraft } from "../prisma/demo-data";
+import { buildDemoBudget, buildDemoYear, DEMO_FIRST_DAY, DEMO_LAST_DAY, demoFindings, demoLoan, demoSalesTaxMemo, DEMO_SALES_TAX_MILLI, type DemoDraft } from "../prisma/demo-data";
+import { taxAt } from "@/modules/finance/sales-tax";
 import { loanSchedule } from "@/modules/finance/loans";
 
 // Account ids are simply the account codes here, so lines are easy to read.
@@ -172,6 +173,34 @@ describe("the 2026 budget", () => {
     const repairs = compare("2026-07", "2026-07", "S3")("6400");
     expect(repairs.budget).toBe(100_00n);
     expect(repairs.difference).toBe(2350_00n);
+  });
+
+  test("sales tax: 7% on each shop's sales, each month paid on the 20th of the next, November still owed", () => {
+    const isSale = (d: DemoDraft) => d.lines.some((l) => l.accountId === "4000");
+    const collected = new Map<string, bigint>();
+    let sales = 0n;
+    for (const d of drafts.filter(isSale)) {
+      for (const l of d.lines) {
+        if (l.accountId === "2200") collected.set(month(d), (collected.get(month(d)) ?? 0n) + l.credit - l.debit);
+        if (l.accountId === "4000" && month(d) === "2026-07") sales += l.credit - l.debit;
+      }
+    }
+    // July 2026: within a cent a day of 7% of the month's sales.
+    const july = collected.get("2026-07")!;
+    expect(Number(july - taxAt(sales, DEMO_SALES_TAX_MILLI))).toBeLessThan(31 * 8);
+    const payments = drafts.filter((d) => d.memo.startsWith("Sales tax payment (") && d.date.toISOString() >= "2025");
+    expect(payments).toHaveLength(23);
+    for (const p of payments) {
+      const before = new Date(Date.UTC(p.date.getUTCFullYear(), p.date.getUTCMonth() - 1, 1));
+      expect(p.date.getUTCDate()).toBe(20);
+      expect(p.memo).toBe(demoSalesTaxMemo(before.toLocaleDateString("en-US", { month: "long", year: "numeric", timeZone: "UTC" })));
+      const paid = p.lines.filter((l) => l.accountId === "2200").reduce((s, l) => s + l.debit, 0n);
+      expect(paid).toBe(collected.get(before.toISOString().slice(0, 7)));
+      expect(p.lines.filter((l) => l.accountId === "2200").every((l) => l.locationId !== null)).toBe(true);
+    }
+    // What's left in 2200 at the end is exactly November 2026's tax (the opening $3,100 was paid in December 2024).
+    const left = drafts.flatMap((d) => d.lines).filter((l) => l.accountId === "2200").reduce((s, l) => s + l.credit - l.debit, 0n);
+    expect(left).toBe(collected.get("2026-11")! - 310_000n);
   });
 
   test("the loan record's schedule matches the demo's 24 SBA payments to the cent", () => {

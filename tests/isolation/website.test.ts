@@ -127,6 +127,8 @@ const listPages = (o: SeededOrg) => {
     `/schedule/time-clock?${e}&shop=${o.locationId}`,
     `/loans?${e}`,
     `/loans/new?${e}`,
+    `/sales-tax?${e}`,
+    `/sales-tax/settings?${e}`,
     `/forecast?${e}`,
     `/command`,
     `/tools`,
@@ -177,6 +179,7 @@ describe("downloads", () => {
     `/schedule/export?entity=${b.entityId}&shop=${b.locationId}&week=2026-11-09`,
     `/payroll/taxes/export?entity=${b.entityId}&year=2026&quarter=4&file=941`,
     `/customers/1099/export?year=2026`,
+    `/sales-tax/export?entity=${b.entityId}&period=2026-11-01`,
   ])("%s gives nothing of Bravo's", async (path) => {
     const res = await get(path);
     expect(res.status, `${path} answered ${res.status}`).not.toBe(500);

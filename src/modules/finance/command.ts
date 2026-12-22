@@ -41,16 +41,17 @@ const toolTitles: Record<ToolName, string> = {
   expiring_documents: "Expiring documents",
   vendor_1099: "1099 list",
   loans: "Loans",
+  sales_tax: "Sales tax",
 };
 
 /** Tools that always look at today's state for the whole business: no period or shop. */
-const asOfTodayTools: ToolName[] = ["cash_runway", "sales_forecast", "bills_due", "cash_forecast", "menu_costs", "purchase_orders", "expiring_documents", "loans"];
+const asOfTodayTools: ToolName[] = ["cash_runway", "sales_forecast", "bills_due", "cash_forecast", "menu_costs", "purchase_orders", "expiring_documents", "loans", "sales_tax"];
 /** Tools that look at every shop together and read their own period ("next week", a day, a year). */
 const ownPeriodTools: ToolName[] = ["daily_sales", "scheduled_labor", "vendor_1099"];
 const weekWords = /\b(?:this|next|last|previous|current) week\b/;
 
 /** Tools that look at one shop or all shops together, so they can't compare named shops. */
-const oneShopTools: ToolName[] = ["what_if", "break_even", "cash_runway", "sales_forecast", "franchise_fees", "daily_sales", "bills_due", "cash_forecast", "scheduled_labor", "menu_costs", "purchase_orders", "expiring_documents", "vendor_1099", "loans"];
+const oneShopTools: ToolName[] = ["what_if", "break_even", "cash_runway", "sales_forecast", "franchise_fees", "daily_sales", "bills_due", "cash_forecast", "scheduled_labor", "menu_costs", "purchase_orders", "expiring_documents", "vendor_1099", "loans", "sales_tax"];
 const compareWords = /\bcompar(?:e|ed|ing|ison)\b|\bside by side\b|\bshop by shop\b|\beach shop\b|\bevery shop\b/;
 
 /** Example questions, one or two per tool, shown when a question isn't understood. */
@@ -82,6 +83,7 @@ export const exampleQuestions = [
 // "what if food costs rise 8%" is a what-if, not a cost ratio question.
 const toolRules: [ToolName, RegExp][] = [
   // Module 9 tools with words of their own, before the general ones.
+  ["sales_tax", /\bsales tax(?:es)?\b|\btax returns?\b|\bst-?1\b/],
   ["loans", /\bloans?\b|\bdebts?\b|\bsba\b|\bmortgages?\b|\bline of credit\b|\b(?:how much|what) do we owe (?:the )?bank\b/],
   ["vendor_1099", /\b1099s?\b|\bw-?9s?\b|\bcontractors?\b/],
   ["cash_forecast", /\brun(?:ning)? out of (?:cash|money)\b|\bcash (?:flow )?forecast\b|\b13[- ]weeks?\b|\bcash\b.*\b(?:next|coming) (?:\d+ )?(?:weeks?|months?)\b|\bweeks? of cash\b/],

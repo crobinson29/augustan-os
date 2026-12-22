@@ -19,7 +19,8 @@ export type FindingSource =
   // Module 9: the rest of the business.
   | { kind: "bills" }
   | { kind: "cash" }
-  | { kind: "documents"; id: string };
+  | { kind: "documents"; id: string }
+  | { kind: "sales-tax" };
 
 export type Finding = {
   /** "bad" for money that's missing; "warn" for costs running high. */

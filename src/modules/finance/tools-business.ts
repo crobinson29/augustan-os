@@ -34,6 +34,8 @@ import { latestSalesDay, loadFlash } from "./flash-data";
 import { cashLow, NO_CHANGES } from "./forecast";
 import { loadCashForecast } from "./forecast-data";
 import { loanList } from "./loan-data";
+import { effectiveRate, formatTaxRate } from "./sales-tax";
+import { loadSalesTax } from "./sales-tax-data";
 import type { ReportScope } from "./report-data";
 import { isInputError, parsePeriod } from "./tool-inputs";
 import type { Tool, ToolFigure } from "./tools";
@@ -379,5 +381,49 @@ export const loansTool: Tool = {
   },
 };
 
-export const businessTools = [dailySalesTool, billsTool, cashForecastTool, loansTool, laborTool, menuCostTool, ordersTool, documentsTool, vendor1099Tool];
+export const salesTaxTool: Tool = {
+  name: "sales_tax",
+  title: "Sales tax",
+  description: "Sales tax collected per shop against each shop's rate, the next return and when it is due, and what is owed per the books.",
+  examples: ["when is the sales tax due", "how much sales tax do we owe"],
+  params: [],
+  async run({ scope, today, organizationId }) {
+    const not = oneCompany(scope, "sales tax");
+    if (not) return not;
+    const fmt = money$(scope);
+    const entityId = scope.entityIds[0];
+    const data = await loadSalesTax(organizationId, entityId, todayText(today));
+    const sources = [{ label: "Sales tax", href: `/sales-tax?entity=${entityId}` }];
+    if (!data?.settings) return { title: "Sales tax", answer: "Sales tax isn't set up for this company yet (Finance → Sales tax).", figures: [], method: "", sources };
+    const next = data.next;
+    const late = data.periods.filter((r) => r.status.kind === "late");
+    const answer = !next
+      ? `Every finished period is filed. ${fmt(data.owed)} is owed per the books (the period still running).`
+      : `The next return is ${next.period.label}: ${fmt(next.collected)} collected, ` +
+        (next.status.kind === "late" ? `late (it was due ${next.status.due}).` : "due" in next.status ? `due ${next.status.due}.` : "") +
+        (late.length > 1 ? ` ${late.length} returns are late.` : "") +
+        ` ${fmt(data.owed)} is owed per the books.`;
+    const figures: ToolFigure[] = next
+      ? next.shops.map((s) => {
+          const share = effectiveRate(s.figures.collected, s.figures.netSales);
+          const off = s.figures.check === "low" || s.figures.check === "high";
+          return {
+            label: s.name,
+            value: fmt(s.figures.collected),
+            detail: `${fmt(s.figures.netSales)} net sales at ${s.figures.rateText}${share === null ? "" : `, collected ${formatTaxRate(share)}`}${off ? ": doesn't match the rate" : ""}`,
+            tone: off ? ("warn" as const) : undefined,
+          };
+        })
+      : [{ label: "Owed per the books", value: fmt(data.owed) }];
+    return {
+      title: next ? `Sales tax, ${next.period.label}` : "Sales tax",
+      answer,
+      figures,
+      method: "Tax collected = the sales tax account's credits on entries with a sales line, per shop. By the rate = each shop's net sales × its rate on each day. A difference over 2% (at least $5) is pointed out.",
+      sources,
+    };
+  },
+};
+
+export const businessTools = [dailySalesTool, billsTool, cashForecastTool, loansTool, salesTaxTool, laborTool, menuCostTool, ordersTool, documentsTool, vendor1099Tool];
 
