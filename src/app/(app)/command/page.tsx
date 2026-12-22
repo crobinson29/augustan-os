@@ -5,7 +5,8 @@ import { PageHeader } from "@/components/page-header";
 import { AnswerLabel, ToolResultCard } from "@/components/tool-result";
 import { db } from "@/lib/db";
 import { requireMember } from "@/lib/session";
-import { aiCost, aiSettings, type AiToolCall } from "@/modules/finance/ai-chat";
+import { aiSettings } from "@/modules/finance/ai-chat";
+import { AiAnswer, callsOf } from "@/components/ai-answer";
 import { exampleQuestions } from "@/modules/finance/command";
 import { loadScope } from "@/modules/finance/report-data";
 import { isToolName, runTool, type ToolInput, type ToolResult } from "@/modules/finance/tools";
@@ -36,7 +37,7 @@ async function CommandView({ searchParams }: { searchParams: PageProps<"/command
   const [scope, recent] = await Promise.all([
     loadScope(organization.id, "all"),
     db.chatMessage.findMany({
-      where: { userId: user.id, organizationId: organization.id },
+      where: { userId: user.id, organizationId: organization.id, documentId: null },
       orderBy: { createdAt: "desc" },
       take: HISTORY,
     }),
@@ -70,7 +71,7 @@ async function CommandView({ searchParams }: { searchParams: PageProps<"/command
             return (
               <div key={m.id} className="flex flex-col gap-2">
                 <p className="self-end rounded-lg bg-zinc-900 px-3 py-2 text-sm text-white dark:bg-zinc-100 dark:text-zinc-900">{m.question}</p>
-                {m.understood ? (
+                {m.understood && m.mode !== "basics" ? (
                   <p className="text-xs text-zinc-500">
                     Understood as: <span className="font-medium text-zinc-700 dark:text-zinc-300">{m.understood}</span>
                     {calculatorHref ? (
@@ -99,12 +100,12 @@ async function CommandView({ searchParams }: { searchParams: PageProps<"/command
                   <p
                     role={isLatest ? "status" : undefined}
                     className={`rounded-lg border p-3 text-sm ${
-                      m.tool ? "border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-950" : "border-amber-300 bg-amber-50 text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200"
+                      m.tool || m.mode === "basics" ? "border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-950" : "border-amber-300 bg-amber-50 text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200"
                     }`}
                   >
-                    {m.tool ? (
+                    {m.tool || m.mode === "basics" ? (
                       <>
-                        <AnswerLabel kind="calculated" />
+                        <AnswerLabel kind={m.tool ? "calculated" : "basics"} />
                         <br />
                       </>
                     ) : null}
@@ -186,62 +187,6 @@ async function CommandView({ searchParams }: { searchParams: PageProps<"/command
           ) : null}
         </div>
       </section>
-    </div>
-  );
-}
-
-/** The tool calls stored with an AI answer (a JSON list in the database). */
-function callsOf(json: unknown): AiToolCall[] {
-  return Array.isArray(json) ? (json as AiToolCall[]).filter((c) => c && typeof c.tool === "string") : [];
-}
-
-function AiAnswer({
-  answer,
-  calls,
-  model,
-  inputTokens,
-  outputTokens,
-  isLatest,
-}: {
-  answer: string;
-  calls: AiToolCall[];
-  model: string | null;
-  inputTokens: number | null;
-  outputTokens: number | null;
-  isLatest: boolean;
-}) {
-  const cost = model && inputTokens !== null && outputTokens !== null ? aiCost(model, inputTokens, outputTokens) : null;
-  return (
-    <div role={isLatest ? "status" : undefined} className="rounded-lg border border-violet-200 bg-white p-3 text-sm dark:border-violet-900 dark:bg-zinc-950">
-      <AnswerLabel kind="ai" />
-      <p className="whitespace-pre-line">{answer}</p>
-      <div className="mt-2 border-t border-zinc-100 pt-2 text-xs text-zinc-500 dark:border-zinc-800">
-        <p>
-          {model ? `Written by ${model}. ` : ""}
-          {calls.length > 0 ? "Based on these tool results:" : "No tool results were used, so it contains no figures from your books."}
-        </p>
-        {calls.length > 0 ? (
-          <ul className="mt-1 flex flex-col gap-0.5">
-            {calls.map((c, i) => (
-              <li key={i}>
-                <Link
-                  href={`/tools?${new URLSearchParams({ tool: c.tool, ...(c.input as Record<string, string>) })}#${c.tool}`}
-                  className="underline underline-offset-2"
-                >
-                  {c.understood}
-                </Link>
-                {c.ok ? null : " (couldn't be worked out)"}
-              </li>
-            ))}
-          </ul>
-        ) : null}
-        {inputTokens !== null && outputTokens !== null ? (
-          <p className="mt-1">
-            {inputTokens.toLocaleString("en-US")} tokens in, {outputTokens.toLocaleString("en-US")} out
-            {cost ? `, about ${cost}` : ""}.
-          </p>
-        ) : null}
-      </div>
     </div>
   );
 }

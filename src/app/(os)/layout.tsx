@@ -26,7 +26,7 @@ export default function OsLayout({ children }: { children: React.ReactNode }) {
           <OsMenu />
         </Suspense>
       </aside>
-      <main className="min-w-0 flex-1 overflow-x-auto px-4 pt-6 pb-14 sm:px-8 lg:px-10">{children}</main>
+      <main className="flex min-h-[80vh] min-w-0 flex-1 flex-col md:h-screen md:min-h-0">{children}</main>
     </div>
   );
 }
