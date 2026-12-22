@@ -9,7 +9,7 @@ import { join, relative } from "node:path";
 import { describe, expect, it } from "vitest";
 
 const root = join(process.cwd(), "src", "app");
-const CHECK = /\b(requireMember|requireRole|requireUser)\(/;
+const CHECK = /\b(requireMember|requireRole|requireUser|requirePlatformAdmin)\(/;
 
 function files(dir: string, out: string[] = []): string[] {
   for (const name of readdirSync(dir)) {

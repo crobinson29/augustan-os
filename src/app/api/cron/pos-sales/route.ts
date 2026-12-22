@@ -2,6 +2,8 @@ import { timingSafeEqual } from "node:crypto";
 import { db } from "@/lib/db";
 import { currentMaintenance } from "@/lib/maintenance-data";
 import { organizationHas } from "@/modules/billing/billing-data";
+import { processPriceMoves } from "@/modules/billing/pricing-data";
+import { stripeClient } from "@/modules/billing/stripe-client";
 import { connectedOrganizations, syncSummary, syncToast } from "@/modules/finance/toast-sync";
 import { runSummary } from "@/modules/operations/bills";
 import { runRecurringBills } from "@/modules/operations/recurring-bills";
@@ -72,6 +74,12 @@ export async function GET(request: Request) {
     });
     if (!owner) continue;
     results.push({ organization: org.slug, results: [runSummary(await runRecurringBills(org.id, owner.userId, day))] });
+  }
+  // Division price changes the platform admin applied: notices, then the move at renewal.
+  const stripe = stripeClient();
+  if (stripe) {
+    const p = await processPriceMoves(stripe).catch((e) => ({ error: e instanceof Error ? e.message : "failed" }));
+    results.push({ organization: "platform", results: [`Price moves: ${JSON.stringify(p)}`] });
   }
   return Response.json({ ok: true, results });
 }

@@ -119,7 +119,7 @@ Shared test code lives in `tests/support/`.)
 
 ## Status: what's built and what's missing
 
-_Checked 2026-12-21: 942 tests passing, plus 125 organization-isolation tests (`npm run test:isolation`)._
+_Checked 2026-12-21: 955 tests passing, plus 126 organization-isolation tests (`npm run test:isolation`)._
 
 ### 1. Dashboard: mostly built
 
@@ -895,6 +895,31 @@ Flow: create an account → set up the organization (Owner) → **Choose a plan*
   docs/DEPLOY.md step 5. Locally a fake Stripe can stand in via `STRIPE_API_BASE=http://127.0.0.1:<port>/v1` (refused in
   production, `stripeApiBase`).
 - Not done: changing price for existing subscribers (Task D: platform admin), trials, coupons, taxes, per-seat pricing.
+
+## Platform admin: division pricing (2026-12-21)
+
+**Platform admin** (`/platform`, outside any organization; link on Select a division) for the emails in
+**`PLATFORM_ADMIN_EMAILS`** only (env, comma-separated, never in code: `isPlatformAdmin` in [platform-admins.ts](src/lib/platform-admins.ts);
+`requirePlatformAdmin` in platform-admin.ts; the proxy answers 404 for everyone else before the page starts; the isolation
+test checks a customer gets 404). Pure rules in [pricing.ts](src/modules/billing/pricing.ts) (tests in `tests/pricing.test.ts`),
+data in pricing-data.ts, actions in src/app/platform/actions.ts.
+- Tables `division_cost_lines` (kind HOSTING / DATABASE / AI / STRIPE_FEES / POS_API / OTHER, label, monthly cents),
+  `division_prices` (the **price history**, rows only added: old → new, the cost and paying subscribers used, Stripe price, who,
+  when), `price_moves` (one per subscription per new price: WAITING_NOTICE → NOTICE_SENT → MOVED, or CANCELED / FAILED) and
+  `outbound_emails` (outbox). Migrations `pricing`, `pricing_optional_price`.
+- **Rule** (`priceFromCosts`): price = 2.5 × total monthly cost / paying active subscribers (pilots not counted; none counts as
+  1), rounded up to the next whole dollar, at least $25 (`MIN_PRICE_CENTS`); all in bigint cents. `profitAt` gives profit and
+  margin (basis points) at the current and the calculated price.
+- **Apply new price** (confirm box; the figure is worked out again and must match the page): a new Stripe price on the division's
+  product (`newStripePrice`; prices can't be edited in Stripe), used for new signups at once (`Division.priceCents` /
+  `stripePriceId`); without a Stripe key only the price is saved (made in Stripe at the first Checkout). Each paying subscription
+  gets a price move (older unfinished moves canceled). **Prices never change without this click.**
+- `processPriceMoves` (right after applying, and nightly in /api/cron/pos-sales): sends the notice to the organization's owners
+  (`priceNotice`) **only when email is set up** (`emailConfigured` in src/lib/email.ts: false, no service chosen yet), then the
+  move is due at the first renewal at least 30 days after the email (`effectiveRenewal`); within 3 days of that renewal, while it
+  is the current period's end (`moveDueNow`), the Stripe subscription item gets the new price with no proration. Without email,
+  subscribers stay on their price.
+- Also adds and edits divisions (name, description, status, opens at, order; the short name is set once).
 
 ## Data completeness badge (2026-12-21)
 

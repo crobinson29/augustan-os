@@ -138,6 +138,15 @@ Stripe's test card `4242 4242 4242 4242`, any future date, any CVC → back on S
 with Finance open. Augustan makes the Stripe product and the $25/month price itself the first time.
 Live keys (`sk_live_`, real money) later: same steps outside Test mode; prices are made again.
 
+## 6. Platform admin (division prices)
+
+`/platform` is only for you: add `PLATFORM_ADMIN_EMAILS` in Vercel's environment variables with the
+email you sign in with (several: separate with commas), then redeploy. Everyone else gets "not found".
+A link appears on Select a division. Enter each division's monthly costs there; it shows the price the
+rule gives (2.5 × cost per paying subscriber, rounded up to a dollar, at least $25) and changes nothing
+until you click **Apply new price**. Existing subscribers are emailed first and move at their first
+renewal at least 30 days later: until an email service is set up, they stay on their old price.
+
 ## Day to day
 
 - **Updating the site:** commit, then `git push`. Vercel rebuilds and updates the database by itself.

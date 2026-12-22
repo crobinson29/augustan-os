@@ -80,6 +80,12 @@ describe("record lookups by ID", () => {
     expect(own.status, `${pattern} with Alpha's own ID`).toBe(200);
   });
 
+  test("platform admin is 404 for customers", async () => {
+    const res = await get("/platform");
+    expect(res.status).toBe(404);
+    expect(res.body).not.toContain("Division pricing");
+  });
+
   test("pay stubs: Bravo's run is 404", async () => {
     const path = `/payroll/runs/${b.ids.payRunId}/stubs`;
     const theirs = await get(path);

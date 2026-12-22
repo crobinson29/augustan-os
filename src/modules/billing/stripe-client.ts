@@ -93,6 +93,15 @@ export class StripeClient {
     return this.call("GET", `/subscriptions/${encodeURIComponent(id)}`);
   }
 
+  /** Moves a subscription to another price from its next renewal on: no proration, so nothing is
+   *  charged or credited now and the next invoice uses the new price. */
+  updateSubscriptionPrice(input: { subscriptionId: string; itemId: string; priceId: string }) {
+    return this.call("POST", `/subscriptions/${encodeURIComponent(input.subscriptionId)}`, {
+      items: [{ id: input.itemId, price: input.priceId }],
+      proration_behavior: "none",
+    });
+  }
+
   /** Stripe's own page for changing the card, seeing invoices and canceling. */
   createPortalSession(input: { customerId: string; returnUrl: string }) {
     return this.call("POST", "/billing_portal/sessions", { customer: input.customerId, return_url: input.returnUrl });

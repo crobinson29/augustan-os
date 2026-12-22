@@ -3,6 +3,7 @@ import { getSessionCookie } from "better-auth/cookies";
 import { updatingPage } from "@/lib/maintenance";
 import { currentMaintenance } from "@/lib/maintenance-data";
 import { auth } from "@/lib/auth";
+import { isPlatformAdmin } from "@/lib/platform-admins";
 import { recordRoute } from "@/lib/record-routes";
 import { organizationOf, recordInOrganization } from "@/lib/record-access-data";
 import { divisionForPath } from "@/modules/billing/billing";
@@ -65,6 +66,14 @@ export async function proxy(request: NextRequest) {
         return NextResponse.rewrite(new URL("/record-not-found", request.url), { status: 404 });
       }
     }
+  }
+
+  // Platform admin pages: 404 for everyone not named in PLATFORM_ADMIN_EMAILS (the page checks too).
+  if (pathname === "/platform" || pathname.startsWith("/platform/")) {
+    if (!isPlatformAdmin((await signedIn())?.user.email)) {
+      return NextResponse.rewrite(new URL("/record-not-found", request.url), { status: 404 });
+    }
+    return NextResponse.next();
   }
 
   // 4. A division the organization can't open (only while billing is on).
