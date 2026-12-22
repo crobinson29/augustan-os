@@ -4,7 +4,8 @@ import { ComingSoon, PageHeader } from "@/components/page-header";
 import { db } from "@/lib/db";
 import { hasRole, roleLabels } from "@/lib/roles";
 import { requireMember } from "@/lib/session";
-import { AddMemberForm } from "./add-member-form";
+import { emailConfigured } from "@/lib/email";
+import { AddMemberForm, PasswordLinkButton } from "./add-member-form";
 import { SettingsTabs } from "./settings-tabs";
 
 export default function SettingsPage() {
@@ -25,7 +26,8 @@ export default function SettingsPage() {
 
 async function OrganizationOverview() {
   // Only ever the signed-in user's own organization.
-  const { organization, role } = await requireMember();
+  const { organization, role, user } = await requireMember();
+  const emailOn = emailConfigured();
   const canSeeAudit = hasRole(role, "ADMIN");
 
   const org = await db.organization.findUnique({
@@ -69,11 +71,16 @@ async function OrganizationOverview() {
                 {m.user.name}
                 <span className="block text-xs text-zinc-500">{m.user.email}</span>
               </span>
-              <span className="text-zinc-500">{roleLabels[m.role]}</span>
+              <span className="text-right text-zinc-500">
+                {roleLabels[m.role]}
+                {emailOn && hasRole(role, "ADMIN") && m.userId !== user.id && (m.role !== "OWNER" || hasRole(role, "OWNER")) ? (
+                  <PasswordLinkButton membershipId={m.id} />
+                ) : null}
+              </span>
             </li>
           ))}
         </ul>
-        {hasRole(role, "ADMIN") ? <AddMemberForm canAddOwner={hasRole(role, "OWNER")} /> : null}
+        {hasRole(role, "ADMIN") ? <AddMemberForm canAddOwner={hasRole(role, "OWNER")} emailOn={emailOn} /> : null}
       </Card>
 
       <Card title="Companies and locations">

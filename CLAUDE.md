@@ -278,7 +278,7 @@ Missing:
 
 ### Other open items from the plan
 
-Team invites by email and password reset (need an email service), forecasts and "what if"
+Forecasts and "what if"
 scenarios (rest of M5), testing imports against the pilot's real Toast and QuickBooks files.
 
 Built since: **year-end close** ([year-end.ts](src/modules/finance/year-end.ts), page
@@ -896,6 +896,18 @@ ACH/NACHA files for approved pay runs, behind a safety switch. Pure rules in [na
 bad addresses and newlines in the subject), `payStubEmail` (no amounts in the text), `resendBase` (local fake via `RESEND_API_BASE` only
 outside production). Every email is saved in `outbound_emails` first (attachments not kept), then marked sent or given the error. Price
 notices (Platform admin) now go out once email is on. AI mode stays off on the live site (user choice 2026-12-22).
+Email is **on in production** (keys added 2026-12-22).
+- **Forgot password** (`/forgot-password`, link on sign-in; public in proxy.ts with `/reset-password`): Better Auth's
+  `requestPasswordReset` → `sendResetPassword` in auth.ts → `sendResetPasswordEmail` ([password-links.ts](src/lib/password-links.ts)).
+  Links last `RESET_LINK_MINUTES` (60), work once, sign out every session (`revokeSessionsOnPasswordReset`); `onPasswordReset` marks
+  the email verified and clears a sign-in lock. Unknown emails get the same answer and no email. Without email the page says to ask an admin.
+- **Invites**: Settings → Add a person has "Email them a link to choose their own password" (ticked) while email is on:
+  `sendInviteEmail` makes a Better Auth reset token itself (7 days, `INVITE_LINK_DAYS`) and the link lands on
+  `/reset-password?welcome=1`; the temporary password shows only if the email fails. Members list: **Email a password link** (admins;
+  owners only for owners; not yourself), audited.
+- The outbox never keeps a sign-in link (`savedText`, `withoutLink`).
+- **Settings → Email** (`/settings/email`): on/off and the From address; admins get **Send a test email to me** (5 a day per
+  organization) and the last 25 emails with sent / error (`emailKindLabel`).
 
 ## Augustan OS home (2026-12-22, user request)
 

@@ -2,7 +2,7 @@
 
 import { useActionState } from "react";
 import { FormError, inputClass } from "@/components/form";
-import { addMember, type AddMemberState } from "./actions";
+import { addMember, emailPasswordLink, type AddMemberState, type PasswordLinkState } from "./actions";
 
 const roleOptions = [
   { value: "VIEWER", label: "Viewer: can look, can't change anything" },
@@ -11,7 +11,7 @@ const roleOptions = [
   { value: "OWNER", label: "Owner: full control" },
 ];
 
-export function AddMemberForm({ canAddOwner }: { canAddOwner: boolean }) {
+export function AddMemberForm({ canAddOwner, emailOn }: { canAddOwner: boolean; emailOn: boolean }) {
   const [state, action, pending] = useActionState<AddMemberState, FormData>(addMember, {});
   const v = state.values;
   return (
@@ -19,6 +19,10 @@ export function AddMemberForm({ canAddOwner }: { canAddOwner: boolean }) {
       {state.added ? (
         <div role="status" className="mb-4 rounded-md bg-green-50 p-3 text-sm text-green-900 dark:bg-green-950 dark:text-green-200">
           <p className="font-medium">Added {state.added.name}.</p>
+          {state.added.invited ? (
+            <p className="mt-1">We emailed {state.added.email} a link to choose their password. It works for 7 days.</p>
+          ) : null}
+          {state.added.inviteError ? <p className="mt-1">The invite email couldn&apos;t be sent ({state.added.inviteError}), so here is a temporary password instead.</p> : null}
           {state.added.temporaryPassword ? (
             <>
               <p className="mt-1">
@@ -60,6 +64,12 @@ export function AddMemberForm({ canAddOwner }: { canAddOwner: boolean }) {
               ))}
           </select>
         </label>
+        {emailOn ? (
+          <label className="flex items-start gap-2 text-sm sm:col-span-2">
+            <input type="checkbox" name="invite" defaultChecked className="mt-0.5" />
+            <span>Email them a link to choose their own password (instead of a temporary password for you to pass on)</span>
+          </label>
+        ) : null}
         <div className="sm:col-span-2">
           <FormError message={state.error} />
         </div>
@@ -74,5 +84,20 @@ export function AddMemberForm({ canAddOwner }: { canAddOwner: boolean }) {
         </div>
       </form>
     </div>
+  );
+}
+
+/** "Email a password link" next to a member (admins). */
+export function PasswordLinkButton({ membershipId }: { membershipId: string }) {
+  const [state, action, pending] = useActionState<PasswordLinkState, FormData>(emailPasswordLink, {});
+  if (state.sentTo) return <span role="status" className="text-xs text-green-700 dark:text-green-400">Link emailed</span>;
+  return (
+    <form action={action} className="text-right">
+      <input type="hidden" name="membershipId" value={membershipId} />
+      <button type="submit" disabled={pending} className="text-xs font-medium text-accent hover:underline disabled:opacity-50">
+        {pending ? "Sending…" : "Email a password link"}
+      </button>
+      {state.error ? <span role="alert" className="block text-xs text-red-700 dark:text-red-400">{state.error}</span> : null}
+    </form>
   );
 }

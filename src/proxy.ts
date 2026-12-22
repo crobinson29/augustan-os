@@ -27,7 +27,7 @@ import { billingOn } from "@/modules/billing/stripe-client";
 // /clock/<code> is the time clock tablet: no one signs in there, the code and PINs are checked
 // by the page (src/modules/scheduling/time-clock-data.ts).
 // /api/stripe/webhook is Stripe telling us about subscriptions: it checks Stripe's signature.
-const publicPaths = ["/sign-in", "/sign-up", "/clock", "/api/stripe/webhook"];
+const publicPaths = ["/sign-in", "/sign-up", "/forgot-password", "/reset-password", "/clock", "/api/stripe/webhook"];
 
 export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;

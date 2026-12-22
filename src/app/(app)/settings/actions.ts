@@ -7,11 +7,13 @@ import { db } from "@/lib/db";
 import { hasRole, roleLabels } from "@/lib/roles";
 import { requireRole } from "@/lib/session";
 import { createPasswordUser, isEmail, normalizeEmail } from "@/lib/users";
+import { emailConfigured } from "@/lib/email";
+import { sendInviteEmail } from "@/lib/password-links";
 
 export type AddMemberState = {
   error?: string;
   /** Shown once to the admin, who passes it on privately. */
-  added?: { name: string; email: string; temporaryPassword: string | null };
+  added?: { name: string; email: string; temporaryPassword: string | null; invited?: boolean; inviteError?: string };
   values?: { name: string; email: string; role: string };
 };
 
@@ -58,8 +60,45 @@ export async function addMember(_prev: AddMemberState, form: FormData): Promise<
       objectId: membership.id,
       after: { email: values.email, role },
     });
-    return { name: values.name, email: values.email, temporaryPassword: created?.temporaryPassword ?? null };
+    return { userId, name: values.name, email: values.email, temporaryPassword: created?.temporaryPassword ?? null };
   });
   refresh();
-  return { added };
+  const { userId, ...shown } = added;
+  // With email set up (and the box ticked), a new login gets a link to choose its own password;
+  // the temporary password is shown only if that email couldn't be sent.
+  if (shown.temporaryPassword && form.get("invite") === "on" && emailConfigured()) {
+    const r = await sendInviteEmail({ userId, organizationId: ctx.organization.id, invitedBy: ctx.user.name });
+    if (r.sent) return { added: { ...shown, temporaryPassword: null, invited: true } };
+    return { added: { ...shown, inviteError: r.error ?? "The email couldn't be sent." } };
+  }
+  return { added: shown };
+}
+
+export type PasswordLinkState = { error?: string; sentTo?: string };
+
+/**
+ * Emails a member a 7-day link to choose a password (e.g. they forgot it, or the invite ran out).
+ * Admins and owners; only owners for an owner. The admin never sees the link.
+ */
+export async function emailPasswordLink(_prev: PasswordLinkState, form: FormData): Promise<PasswordLinkState> {
+  const ctx = await requireRole("ADMIN");
+  const membership = await db.membership.findFirst({
+    where: { id: String(form.get("membershipId") ?? ""), organizationId: ctx.organization.id },
+    select: { id: true, role: true, userId: true, user: { select: { email: true } } },
+  });
+  if (!membership) return { error: "That person isn't a member." };
+  if (!emailConfigured()) return { error: "Email isn't set up." };
+  if (membership.userId === ctx.user.id) return { error: "Use Change password for your own login." };
+  if (membership.role === "OWNER" && !hasRole(ctx.role, "OWNER")) return { error: "Only owners can send an owner a password link." };
+  const r = await sendInviteEmail({ userId: membership.userId, organizationId: ctx.organization.id, invitedBy: ctx.user.name });
+  if (!r.sent) return { error: r.error ?? "The email couldn't be sent." };
+  await recordAudit(db, {
+    organizationId: ctx.organization.id,
+    actorId: ctx.user.id,
+    action: "update",
+    objectType: "Membership",
+    objectId: membership.id,
+    after: { passwordLinkEmailed: true },
+  });
+  return { sentTo: membership.user.email };
 }

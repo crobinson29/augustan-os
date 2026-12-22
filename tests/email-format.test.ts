@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { emailOn, payStubEmail, readEmailAddress, readFrom, resendBase, resendRequest } from "@/lib/email-format";
+import { emailOn, inviteEmail, passwordResetEmail, payStubEmail, readEmailAddress, readFrom, resendBase, resendRequest, testEmail, withoutLink } from "@/lib/email-format";
 
 const env = { RESEND_API_KEY: "re_test_123", EMAIL_FROM: "Augustan <pay@example.com>" };
 
@@ -43,5 +43,40 @@ describe("the request", () => {
     const m = payStubEmail({ companyName: "Demo Creamery LLC", firstName: "Ana", payDate: "Dec 18, 2026" });
     expect(m.subject).toBe("Your pay stub from Demo Creamery LLC (paid Dec 18, 2026)");
     expect(m.text).not.toMatch(/\$\d/);
+  });
+});
+
+describe("account emails", () => {
+  const url = "https://example.test/api/auth/reset-password/abc123?callbackURL=%2Freset-password";
+  it("the reset email carries the link and says how long it works", () => {
+    const e = passwordResetEmail({ name: "Pat Lee", url });
+    expect(e.text).toContain(url);
+    expect(e.text).toContain("Hi Pat,");
+    expect(e.text).toContain("60 minutes");
+    expect(/[\r\n]/.test(e.subject)).toBe(false);
+  });
+  it("the invite names the organization and who added them, on one line", () => {
+    const e = inviteEmail({ name: "Sam", organizationName: "Demo\nGroup", invitedBy: "Alex Kim", url });
+    expect(e.subject).toBe("You've been added to Demo Group on Augustan");
+    expect(e.text).toContain("Alex Kim added you to Demo Group");
+    expect(e.text).toContain("7 days");
+  });
+  it("the outbox copy never keeps the link", () => {
+    const e = passwordResetEmail({ name: "Pat", url });
+    const saved = withoutLink(e.text, url);
+    expect(saved).not.toContain("abc123");
+    expect(saved).toContain("[link not saved]");
+  });
+  it("the test email names the organization", () => {
+    expect(testEmail({ organizationName: "Demo Creamery Group" }).text).toContain("Demo Creamery Group");
+  });
+});
+
+describe("outbox labels", () => {
+  it("names each kind, ignoring the id after the colon", async () => {
+    const { emailKindLabel } = await import("@/lib/email-format");
+    expect(emailKindLabel("pay-stub:0190-abc")).toBe("Pay stub");
+    expect(emailKindLabel("test")).toBe("Test email");
+    expect(emailKindLabel("something-new")).toBe("something-new");
   });
 });

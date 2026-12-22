@@ -19,8 +19,10 @@ export async function sendEmail(input: {
   subject: string;
   text: string;
   attachments?: Attachment[];
+  /** What the outbox keeps instead of the text (e.g. without a sign-in link). */
+  savedText?: string;
 }): Promise<{ id: string; sent: boolean; error?: string }> {
-  const row = await db.outboundEmail.create({ data: { organizationId: input.organizationId, kind: input.kind, to: input.to, subject: input.subject, text: input.text } });
+  const row = await db.outboundEmail.create({ data: { organizationId: input.organizationId, kind: input.kind, to: input.to, subject: input.subject, text: input.savedText ?? input.text } });
   if (!emailConfigured()) return { id: row.id, sent: false, error: "Email isn't set up." };
   const req = resendRequest(process.env, input);
   let error: string | null = "error" in req ? req.error : null;
