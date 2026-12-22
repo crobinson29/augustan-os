@@ -3,6 +3,7 @@
 import { refresh } from "next/cache";
 import { redirect } from "next/navigation";
 import { emailConfigured } from "@/lib/email";
+import { emailPayStubs } from "@/modules/payroll/stub-email-data";
 import { hasRole } from "@/lib/roles";
 import { requireRole } from "@/lib/session";
 import {
@@ -114,5 +115,13 @@ export async function emailPayStubsAction(_prev: DdState, form: FormData): Promi
   if (!settings.live) return { error: "Pay stubs are emailed only while direct deposit is live." };
   if (payRun.status !== "APPROVED") return { error: "Approve the pay run first." };
   if (!emailConfigured()) return { error: "No email service is set up yet, so stubs can't be emailed. Download them as PDFs instead." };
-  return { error: "Emailing stubs isn't available yet." };
+  const r = await emailPayStubs({ organizationId: ctx.organization.id, actorId: ctx.user.id, runId: text(form, "runId") });
+  if ("error" in r) return { error: r.error };
+  const parts = [
+    `${r.sent} emailed`,
+    r.skipped ? `${r.skipped} already sent before` : "",
+    r.failed ? `${r.failed} failed (try again)` : "",
+    r.noEmail.length ? `${r.noEmail.length} without an email address on their employee page` : "",
+  ].filter(Boolean);
+  return r.failed ? { error: `Pay stubs: ${parts.join(", ")}.` } : { saved: `Pay stubs: ${parts.join(", ")}.` };
 }
