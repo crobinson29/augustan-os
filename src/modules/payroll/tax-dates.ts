@@ -43,16 +43,16 @@ function observed(date: string): string {
 }
 
 const holidayCache = new Map<number, Set<string>>();
+const federalCache = new Map<number, Set<string>>();
 
-/** Legal holidays in Washington, DC for a year (the days the IRS doesn't count). */
-export function legalHolidays(year: number): Set<string> {
-  const cached = holidayCache.get(year);
+/** The eleven federal holidays for a year, as observed (most states close on these too). */
+export function federalHolidays(year: number): Set<string> {
+  const cached = federalCache.get(year);
   if (cached) return cached;
   const days = [
     observed(ymd(year, 1, 1)),
     nthWeekday(year, 1, 1, 3), // Martin Luther King Jr. Day
     nthWeekday(year, 2, 1, 3), // Washington's Birthday
-    observed(ymd(year, 4, 16)), // DC Emancipation Day
     nthWeekday(year, 5, 1, -1), // Memorial Day
     observed(ymd(year, 6, 19)), // Juneteenth
     observed(ymd(year, 7, 4)),
@@ -62,10 +62,27 @@ export function legalHolidays(year: number): Set<string> {
     nthWeekday(year, 11, 4, 4), // Thanksgiving
     observed(ymd(year, 12, 25)),
   ];
-  if (year % 4 === 1) days.push(observed(ymd(year, 1, 20))); // Inauguration Day
   // New Year's Day on a Saturday is observed on the Friday before, in the old year.
   if (weekday(ymd(year + 1, 1, 1)) === 6) days.push(ymd(year, 12, 31));
   const set = new Set(days);
+  federalCache.set(year, set);
+  return set;
+}
+
+/** The date itself if it's a weekday and not a federal holiday, otherwise the next such day. */
+export function onOrAfterWorkday(date: string): string {
+  let d = date;
+  while (weekday(d) === 0 || weekday(d) === 6 || federalHolidays(Number(d.slice(0, 4))).has(d)) d = addDays(d, 1);
+  return d;
+}
+
+/** Legal holidays in Washington, DC for a year (the days the IRS doesn't count). */
+export function legalHolidays(year: number): Set<string> {
+  const cached = holidayCache.get(year);
+  if (cached) return cached;
+  const set = new Set(federalHolidays(year));
+  set.add(observed(ymd(year, 4, 16))); // DC Emancipation Day
+  if (year % 4 === 1) set.add(observed(ymd(year, 1, 20))); // Inauguration Day
   holidayCache.set(year, set);
   return set;
 }

@@ -96,8 +96,8 @@ async function Settings({ searchParams }: { searchParams: PageProps<"/sales-tax/
           </p>
         )}
         <p className="mt-3 text-xs text-zinc-500">
-          Your state tells you how often to file and when (look it up on its revenue department&apos;s site; many use the 20th). Due dates on a weekend or holiday aren&apos;t moved
-          here: check your state&apos;s calendar.{locked ? " Returns are filed, so only the due day can change." : ""}
+          Your state tells you how often to file and when (look it up on its revenue department&apos;s site; many use the 20th). A due date on a weekend or federal holiday moves to the next
+          weekday; state-only holidays aren&apos;t counted, so check your state&apos;s calendar.{locked ? " Returns are filed, so only the due day can change." : ""}
         </p>
       </section>
 

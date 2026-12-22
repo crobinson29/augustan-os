@@ -34,17 +34,21 @@ describe("periods and due dates", () => {
   });
 
   test("due on the day of the next month, or its last day when shorter", () => {
-    expect(dueDate("2026-11-30", 20)).toBe("2026-12-20");
-    expect(dueDate("2026-01-31", 31)).toBe("2026-02-28");
+    expect(dueDate("2026-10-31", 20)).toBe("2026-11-20");
     expect(dueDate("2026-12-31", 20)).toBe("2027-01-20");
+    // Weekends and federal holidays move to the next weekday.
+    expect(dueDate("2026-11-30", 20)).toBe("2026-12-21"); // Sunday
+    expect(dueDate("2026-01-31", 31)).toBe("2026-03-02"); // Feb 28 is a Saturday
+    expect(dueDate("2026-08-31", 7)).toBe("2026-09-08"); // Labor Day
+    expect(dueDate("2026-03-31", 16)).toBe("2026-04-16"); // DC Emancipation Day only counts for the IRS
   });
 
   test("status: filed, still open, due, late", () => {
     const nov = periodContaining("MONTHLY", "2026-11-01");
     expect(periodStatus(nov, true, "2026-12-25", 20)).toEqual({ kind: "filed" });
-    expect(periodStatus(nov, false, "2026-11-30", 20)).toEqual({ kind: "open", due: "2026-12-20" });
-    expect(periodStatus(nov, false, "2026-12-15", 20)).toEqual({ kind: "due", due: "2026-12-20", daysLeft: 5 });
-    expect(periodStatus(nov, false, "2026-12-21", 20)).toEqual({ kind: "late", due: "2026-12-20", daysLate: 1 });
+    expect(periodStatus(nov, false, "2026-11-30", 20)).toEqual({ kind: "open", due: "2026-12-21" });
+    expect(periodStatus(nov, false, "2026-12-15", 20)).toEqual({ kind: "due", due: "2026-12-21", daysLeft: 6 });
+    expect(periodStatus(nov, false, "2026-12-22", 20)).toEqual({ kind: "late", due: "2026-12-21", daysLate: 1 });
   });
 
   test("the next return to file is the oldest finished one not filed", () => {
