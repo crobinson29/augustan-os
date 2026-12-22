@@ -106,14 +106,17 @@ model SignInLock {
 /// Every piece of business data belongs to exactly one organization, and data from
 /// different organizations is never mixed.
 model Organization {
-  id           String   @id @default(uuid(7)) @db.Uuid
-  name         String
+  id                   String   @id @default(uuid(7)) @db.Uuid
+  name                 String
   /// Short unique name used in web addresses, e.g. "demo-creamery".
-  slug         String   @unique
+  slug                 String   @unique
   /// Currency used for combined (consolidated) reports, e.g. "USD".
-  baseCurrency String   @default("USD") @map("base_currency") @db.Char(3)
-  createdAt    DateTime @default(now()) @map("created_at")
-  updatedAt    DateTime @updatedAt @map("updated_at")
+  baseCurrency         String   @default("USD") @map("base_currency") @db.Char(3)
+  /// Franchise fee pages, checks and tiles are shown (Settings → Connections). Off for new
+  /// organizations; turned on for every organization that existed when it was added.
+  franchiseFeesEnabled Boolean  @default(false) @map("franchise_fees_enabled")
+  createdAt            DateTime @default(now()) @map("created_at")
+  updatedAt            DateTime @updatedAt @map("updated_at")
 
   memberships     Membership[]
   entities        Entity[]
@@ -239,6 +242,7 @@ model Entity {
   depreciationRuns   DepreciationRun[]
   importedLines      ImportedLine[]
   categoryRules      CategoryRule[]
+  posSyncStatus      PosSyncStatus?
   timeClockPins      TimeClockPin[]
   timePunches        TimePunch[]
   documents          Document[]
@@ -287,7 +291,7 @@ model Location {
   closedDays      ShopClosedDay[]
   taxRates        ShopTaxRate[]
   fixedAssets     FixedAsset[]
-  importedLinesAi ImportedLine[]       @relation("ImportedLineAiLocation")
+  importedLinesAi ImportedLine[]   @relation("ImportedLineAiLocation")
   categoryRules   CategoryRule[]
 
   @@unique([entityId, name])
@@ -1936,4 +1940,19 @@ model CategoryRule {
 
   @@unique([entityId, contains, direction])
   @@map("category_rules")
+}
+
+/// The newest POS fetch for a company (button, backfill or nightly): when it last worked and
+/// through which day, and the last error. Shown on Settings → Connections.
+model PosSyncStatus {
+  entityId           String    @id @map("entity_id") @db.Uuid
+  lastSuccessAt      DateTime? @map("last_success_at")
+  /// The newest day the last successful fetch covered.
+  lastSuccessThrough DateTime? @map("last_success_through") @db.Date
+  lastErrorAt        DateTime? @map("last_error_at")
+  lastError          String?   @map("last_error")
+
+  entity Entity @relation(fields: [entityId], references: [id], onDelete: Cascade)
+
+  @@map("pos_sync_status")
 }

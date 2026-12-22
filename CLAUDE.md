@@ -119,7 +119,7 @@ Shared test code lives in `tests/support/`.)
 
 ## Status: what's built and what's missing
 
-_Checked 2026-12-21: 918 tests passing, plus 122 organization-isolation tests (`npm run test:isolation`)._
+_Checked 2026-12-21: 919 tests passing, plus 122 organization-isolation tests (`npm run test:isolation`)._
 
 ### 1. Dashboard: mostly built
 
@@ -378,7 +378,7 @@ PDFs come from our own small writer ([src/lib/pdf.ts](src/lib/pdf.ts)), no packa
     refunds), tax 2200, tips 2310. Refs `pos:<shop>:<date>`; the old `toast:` refs and monthly
     summaries count as already in (and the monthly import checks both). POS files up to 3 MB.
     The bank import's guess for Square and Clover payouts is 1100. Sample
-    `docs/samples/square-transactions-sample.csv`. **Toast link** (**Settings → POS Connection**, `/settings/pos`; moved from Import 2026-12-20, `?type=toast-api` redirects there; Settings has tabs `Organization` / `POS Connection` from `settings-tabs.tsx`); its **2. Locations** rows (location name + POS location ID, "+ Add a location", one empty row when none is linked) follow `planLocations` in [pos-locations.ts](src/modules/finance/pos-locations.ts) (tests in `tests/pos-locations.test.ts`): a name typed in a new row links that location, a new name creates one, a linked row renames, a removed row only unlinks. **Backfill last 2 years** (under 3. Fetch sales; was 12 months until 2026-12-20): `backfillChunks(today, years = BACKFILL_YEARS = 2)` (same date two years ago to yesterday, 24 chunks of up to 31 days, newest first; days the POS has nothing for count as no sales), each chunk its own request run one after another by `runBackfill` in toast-api.ts (progress "3 of 24"; a request that runs out of time returns `resume` = "<locationId>:<date>" and the next one carries on there, via `pairsToDo`; a failed chunk is retried once from the failed shop-day, a second failure stops with which chunk). Time limit: the page sets `maxDuration = 60` (Vercel Hobby), each request spends at most 40 s on Toast (`BACKFILL_BUDGET_MS`), and `ToastClient.deadline` refuses to start a request or a 429 wait that would run past it (`ToastTimeUp`). Tests in `tests/toast-backfill.test.ts`: Toast's
+    `docs/samples/square-transactions-sample.csv`. **Toast link** (**Settings → Connections**, `/settings/connections`; was `/settings/pos` until 2026-12-21, which redirects; moved from Import 2026-12-20, `?type=toast-api` redirects there; Settings tabs from `settings-tabs.tsx`); its **2. Locations** rows (location name + POS location ID, "+ Add a location", one empty row when none is linked) follow `planLocations` in [pos-locations.ts](src/modules/finance/pos-locations.ts) (tests in `tests/pos-locations.test.ts`): a name typed in a new row links that location, a new name creates one, a linked row renames, a removed row only unlinks. **Backfill last 2 years** (under 3. Fetch sales; was 12 months until 2026-12-20): `backfillChunks(today, years = BACKFILL_YEARS = 2)` (same date two years ago to yesterday, 24 chunks of up to 31 days, newest first; days the POS has nothing for count as no sales), each chunk its own request run one after another by `runBackfill` in toast-api.ts (progress "3 of 24"; a request that runs out of time returns `resume` = "<locationId>:<date>" and the next one carries on there, via `pairsToDo`; a failed chunk is retried once from the failed shop-day, a second failure stops with which chunk). Time limit: the page sets `maxDuration = 60` (Vercel Hobby), each request spends at most 40 s on Toast (`BACKFILL_BUDGET_MS`), and `ToastClient.deadline` refuses to start a request or a 429 wait that would run past it (`ToastTimeUp`). Tests in `tests/toast-backfill.test.ts`: Toast's
     "standard API access" (read-only; each shop needs Toast RMS Essentials or higher, price unconfirmed). Each organization enters its own
     connection on the tab's **1. Connection** (admins): API hostname (only https `*.toasttab.com`; local http only
     outside production), time zone, client ID and secret. Saved per organization in `toast_connections` (migration
@@ -847,6 +847,22 @@ bookkeeping/tabs.tsx) and **Rules** (`/bookkeeping/rules`). Pure rules in [expen
   `entity.organizationId`.
 - Not done: bank feeds (needs a paid service), receipt matching, splitting one line across accounts or shops.
 
+## Bookkeeping section, Connections and the franchise switch (2026-12-21)
+
+- **Sidebar**: a **Bookkeeping** section under Finance: Review queue, Rules, Reconcile (`/bank/reconcile`), Journal entries
+  (`/transactions`) and Month-end close (`/accounts/month-end`). Pages kept their addresses, so old links work. The active
+  link is the longest matching address (`activeHref` in [nav.ts](src/lib/nav.ts), tests in `tests/nav.test.ts`), so
+  /bank/reconcile lights Reconcile, not Bank. Franchise fees is no longer in the sidebar.
+- **Settings → Connections** (`/settings/connections`): a status card per company (connected or not, shops linked, last
+  successful fetch and the day it covered, the last problem if newer, and POS days missing in the last 60 days from
+  `loadCompleteness`, closed days left out), then the POS connection panel. `syncToast` records each run in
+  `pos_sync_status` (one row per company: last success, the newest day fetched, last error; migration `connections`).
+- **Franchise fees switch** (`Organization.franchiseFeesEnabled`, default off for new organizations; the migration turned it
+  on for every organization that existed, so the pilot's is unchanged). Admins and owners flip it on Connections
+  (`setFranchiseFeesAction`, audited). Off hides the dashboard tile, the franchise fee findings in Needs attention, the
+  `franchise_fees` tool's answer and the page (which says how to turn them on), and refuses recording missing fees. Nothing
+  is deleted; the calculations are unchanged.
+
 ## Data completeness badge (2026-12-21)
 
 A yellow **Incomplete** badge (`CompletenessBadge`, src/components/completeness-badge.tsx) on the dashboard and the four
@@ -871,12 +887,12 @@ data in completeness-data.ts. It never changes a figure.
 
 ## No brand or company names on screen (2026-12-21, user rule)
 
-- **"Toast" appears nowhere a user can see**: the connection is "your POS" (Settings → POS Connection), memos say "POS sales", the summary import is "POS Sales Summary", tab address `?type=pos-summary` (old `toast`/`toast-month` addresses redirect), sample files `pos-daily-sales-sample.csv` / `pos-sales-summary-sample.xlsx`, nightly job `/api/cron/pos-sales`, audit object `PosConnection`. Internal names (files `toast-*.ts`, `toastGuid`, refs `toast-month:`) stay: they are never shown. Migration `no_assumed_company_details` rewrote two template account descriptions.
+- **"Toast" appears nowhere a user can see**: the connection is "your POS" (Settings → Connections), memos say "POS sales", the summary import is "POS Sales Summary", tab address `?type=pos-summary` (old `toast`/`toast-month` addresses redirect), sample files `pos-daily-sales-sample.csv` / `pos-sales-summary-sample.xlsx`, nightly job `/api/cron/pos-sales`, audit object `PosConnection`. Internal names (files `toast-*.ts`, `toastGuid`, refs `toast-month:`) stay: they are never shown. Migration `no_assumed_company_details` rewrote two template account descriptions.
 - **Nothing about one company is assumed**: no default time zone for the POS connection (must be chosen); no default payroll state (`payroll_settings.work_state` has no default; adding staff and starting a pay run first ask for Payroll → Settings, `PAYROLL_SETTINGS_FIRST`). Checked 2026-12-21: none of the pilot's shop names (from their report file names) appears in any tracked file.
 
 ## Square live (2026-12-21)
 
-Settings → POS Connection → **Your POS**: "Square (access token)" or "Other POS (client ID and secret)" (Toast, never named).
+Settings → Connections → **Your POS**: "Square (access token)" or "Other POS (client ID and secret)" (Toast, never named).
 `ToastConnection.provider` (enum `PosProvider` TOAST / SQUARE, migration `pos_provider`); a Square connection keeps
 `{accessToken}` sealed in `credentials` (last 4 in `clientIdHint`) and `apiHost` is always `SQUARE_HOST`
 (https://connect.squareup.com: the form can't change it). Square's API costs nothing to read your own account.

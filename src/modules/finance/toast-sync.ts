@@ -223,7 +223,31 @@ async function firstMissingDay(entityId: string, locationIds: string[], yesterda
   return next > yesterday ? yesterday : next;
 }
 
-export async function syncToast(input: {
+type SyncInput = Parameters<typeof syncToastOnce>[0];
+
+/**
+ * Fetches the POS sales (see syncToastOnce) and keeps the company's sync status for
+ * Settings → Connections: when a fetch last worked, the newest day it covered, the last error.
+ */
+export async function syncToast(input: SyncInput): Promise<SyncResult> {
+  const result = await syncToastOnce(input);
+  const entity = await db.entity.findFirst({ where: { id: input.entityId, organizationId: input.organizationId }, select: { id: true } });
+  if (!entity) return result;
+  const now = new Date();
+  if (result.error) {
+    const error = result.error.slice(0, 500);
+    await db.posSyncStatus.upsert({ where: { entityId: entity.id }, create: { entityId: entity.id, lastErrorAt: now, lastError: error }, update: { lastErrorAt: now, lastError: error } });
+    return result;
+  }
+  const newest = result.days.reduce<string | null>((m, d) => (m === null || d.date > m ? d.date : m), null);
+  const before = await db.posSyncStatus.findUnique({ where: { entityId: entity.id }, select: { lastSuccessThrough: true } });
+  const kept = before?.lastSuccessThrough ?? null;
+  const through = newest && (!kept || newest > kept.toISOString().slice(0, 10)) ? new Date(`${newest}T00:00:00Z`) : kept;
+  await db.posSyncStatus.upsert({ where: { entityId: entity.id }, create: { entityId: entity.id, lastSuccessAt: now, lastSuccessThrough: through }, update: { lastSuccessAt: now, lastSuccessThrough: through } });
+  return result;
+}
+
+async function syncToastOnce(input: {
   organizationId: string;
   entityId: string;
   actorId: string;

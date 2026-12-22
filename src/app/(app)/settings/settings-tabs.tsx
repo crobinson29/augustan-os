@@ -4,7 +4,7 @@ import Link from "next/link";
 
 const tabs = [
   { key: "organization", label: "Organization", href: "/settings" },
-  { key: "pos", label: "POS Connection", href: "/settings/pos" },
+  { key: "connections", label: "Connections", href: "/settings/connections" },
   { key: "approvals", label: "Approvals", href: "/settings/approvals" },
   { key: "closed", label: "Closed days", href: "/settings/closed-days" },
 ] as const;

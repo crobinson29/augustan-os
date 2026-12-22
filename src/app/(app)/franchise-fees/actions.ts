@@ -50,7 +50,7 @@ export async function saveFeeRates(_prev: RatesState, form: FormData): Promise<R
 export async function recordMissingFees(form: FormData): Promise<void> {
   const ctx = await requireRole("MEMBER");
   const entity = await db.entity.findFirst({
-    where: { id: String(form.get("entityId") ?? ""), organizationId: ctx.organization.id },
+    where: { id: String(form.get("entityId") ?? ""), organizationId: ctx.organization.id, organization: { franchiseFeesEnabled: true } },
     include: { accounts: { select: { id: true, code: true } } },
   });
   const range = monthRange(String(form.get("month") ?? ""));

@@ -450,11 +450,14 @@ const franchiseFees: Tool = {
     // The fee check works on whole months: use the month the period ends in.
     const month = period.to.slice(0, 7);
     const range = monthRange(month)!;
-    const entity = await db.entity.findUnique({ where: { id: scope.entityIds[0] }, select: { royaltyRateBps: true, brandFundRateBps: true } });
-    const royalty = entity?.royaltyRateBps ?? 0;
-    const fund = entity?.brandFundRateBps ?? 0;
+    const entity = await db.entity.findUnique({ where: { id: scope.entityIds[0] }, select: { royaltyRateBps: true, brandFundRateBps: true, organization: { select: { franchiseFeesEnabled: true } } } });
+    // Turned off (Settings → Connections): no franchise fee checks at all.
+    const feesOn = entity?.organization.franchiseFeesEnabled ?? false;
+    const royalty = feesOn ? (entity?.royaltyRateBps ?? 0) : 0;
+    const fund = feesOn ? (entity?.brandFundRateBps ?? 0) : 0;
     const label = range.start.toLocaleDateString("en-US", { month: "long", year: "numeric", timeZone: "UTC" });
     const source = { label: `Franchise fees, ${label}`, href: `/franchise-fees?entity=${scope.key}&month=${month}` };
+    if (!feesOn) return { title: "Franchise fee check", answer: "Franchise fees are turned off for this organization. An admin can turn them on in Settings → Connections.", figures: [], method: "", sources: [{ label: "Settings → Connections", href: "/settings/connections" }] };
     if (!royalty && !fund) return { title: "Franchise fee check", answer: "No franchise fee rates are set for this company. Set them on the Franchise fees page.", figures: [], method: "", sources: [source] };
 
     const fmt = money$(scope);
@@ -505,9 +508,11 @@ const attentionTool: Tool = {
     // Fees are checked for whole months that are due: by the 10th of the next month.
     const dueMonths = months.filter((m) => m.days === m.of && `${shiftMonth(m.month, 1)}-10` <= todayText);
 
-    const entity = await db.entity.findUnique({ where: { id: scope.entityIds[0] }, select: { royaltyRateBps: true, brandFundRateBps: true } });
-    const royalty = entity?.royaltyRateBps ?? 0;
-    const fund = entity?.brandFundRateBps ?? 0;
+    const entity = await db.entity.findUnique({ where: { id: scope.entityIds[0] }, select: { royaltyRateBps: true, brandFundRateBps: true, organization: { select: { franchiseFeesEnabled: true } } } });
+    // Turned off (Settings → Connections): no franchise fee checks at all.
+    const feesOn = entity?.organization.franchiseFeesEnabled ?? false;
+    const royalty = feesOn ? (entity?.royaltyRateBps ?? 0) : 0;
+    const fund = feesOn ? (entity?.brandFundRateBps ?? 0) : 0;
     const [byShop, byMonth, feeRows, bills, cash, documents, salesTax] = await Promise.all([
       accountTotals({ scope, from: period.from, to: period.to, columns: "location", incomeAndExpenseOnly: true }),
       Promise.all(
@@ -586,7 +591,9 @@ const attentionTool: Tool = {
       const thisMonth = today.toLocaleDateString("en-US", { month: "long", timeZone: "UTC" });
       notes.push(`${thisMonth} isn't finished yet, so this looks at ${done.from} to ${done.to}.`);
     }
-    if (!royalty && !fund) notes.push("No franchise fee rates are set for this company, so fees weren't checked.");
+    if (!feesOn) {
+      // Turned off: say nothing about franchise fees.
+    } else if (!royalty && !fund) notes.push("No franchise fee rates are set for this company, so fees weren't checked.");
     else if (dueMonths.length < months.length) notes.push("Franchise fees are checked only for whole months whose fees were due by the 10th of the next month.");
     return {
       title: `Needs attention, ${period.label}`,

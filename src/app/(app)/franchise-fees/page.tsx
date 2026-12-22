@@ -27,6 +27,25 @@ export default function FranchiseFeesPage({ searchParams }: PageProps<"/franchis
 
 async function FeesView({ searchParams }: { searchParams: PageProps<"/franchise-fees">["searchParams"] }) {
   const { organization, role } = await requireMember();
+  const switchedOn = (await db.organization.findUnique({ where: { id: organization.id }, select: { franchiseFeesEnabled: true } }))?.franchiseFeesEnabled;
+  if (!switchedOn) {
+    return (
+      <p className="mt-6 text-sm text-zinc-600">
+        Franchise fees are turned off for this organization.{" "}
+        {hasRole(role, "ADMIN") ? (
+          <>
+            Turn them on in{" "}
+            <Link href="/settings/connections" className="underline">
+              Settings → Connections
+            </Link>
+            .
+          </>
+        ) : (
+          "An admin or owner can turn them on in Settings → Connections."
+        )}
+      </p>
+    );
+  }
   const params = await searchParams;
   const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?? "";
 

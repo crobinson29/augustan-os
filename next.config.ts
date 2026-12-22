@@ -15,7 +15,11 @@ const nextConfig: NextConfig = {
   },
   // Expenses moved from Reports to Chart of accounts; old links (and their filters) still work.
   async redirects() {
-    return [{ source: "/reports/expenses", destination: "/accounts/expenses", permanent: false }];
+    return [
+      { source: "/reports/expenses", destination: "/accounts/expenses", permanent: false },
+      // The POS connection is part of Settings → Connections now; old links (and ?entity=) still work.
+      { source: "/settings/pos", destination: "/settings/connections", permanent: false },
+    ];
   },
   // Basic protections on every page: no embedding in other sites (clickjacking), no
   // guessing file types, HTTPS only, and no camera/microphone/location access.

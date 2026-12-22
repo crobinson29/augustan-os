@@ -141,7 +141,7 @@ const listPages = (o: SeededOrg) => {
     `/tools`,
     `/settings`,
     `/settings/closed-days`,
-    `/settings/pos?${e}`,
+    `/settings/connections?${e}`,
     `/transactions/approvals`,
   ];
 };

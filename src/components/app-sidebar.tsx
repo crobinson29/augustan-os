@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Suspense } from "react";
 import { Wordmark } from "@/components/brand";
+import { activeHref } from "@/lib/nav";
 
 type NavItem = { href: string; label: string };
 
@@ -15,16 +16,24 @@ const sections: { title: string; items: NavItem[] }[] = [
       { href: "/flash", label: "Daily flash" },
       { href: "/command", label: "Ask Augustan" },
       { href: "/accounts", label: "Chart of accounts" },
-      { href: "/transactions", label: "Transactions" },
-      { href: "/bookkeeping/review", label: "Review queue" },
       { href: "/bank", label: "Bank" },
       { href: "/loans", label: "Loans" },
       { href: "/sales-tax", label: "Sales tax" },
       { href: "/assets", label: "Fixed assets" },
-      { href: "/franchise-fees", label: "Franchise fees" },
       { href: "/reports", label: "Reports" },
       { href: "/forecast", label: "Forecast" },
       { href: "/tools", label: "Calculators" },
+    ],
+  },
+  {
+    // The same pages as before at the same addresses, grouped for day-to-day bookkeeping.
+    title: "Bookkeeping",
+    items: [
+      { href: "/bookkeeping/review", label: "Review queue" },
+      { href: "/bookkeeping/rules", label: "Rules" },
+      { href: "/bank/reconcile", label: "Reconcile" },
+      { href: "/transactions", label: "Journal entries" },
+      { href: "/accounts/month-end", label: "Month-end close" },
     ],
   },
   {
@@ -46,10 +55,7 @@ const sections: { title: string; items: NavItem[] }[] = [
   },
 ];
 
-function isActive(pathname: string | null, href: string): boolean {
-  if (pathname === null) return false;
-  return href === "/" ? pathname === "/" : pathname.startsWith(href);
-}
+const allHrefs = sections.flatMap((s) => s.items.map((i) => i.href));
 
 /** The navy sidebar: name, a way back to the divisions, the menu, and who is signed in. */
 export function AppSidebar({ footer }: { footer?: React.ReactNode }) {
@@ -84,6 +90,7 @@ function ActiveNavMenu() {
 
 /** The menu: a column on wide screens, one scrolling row on phones. */
 function NavMenu({ pathname }: { pathname: string | null }) {
+  const current = activeHref(pathname, allHrefs);
   return (
     <nav
       aria-label="Main"
@@ -96,7 +103,7 @@ function NavMenu({ pathname }: { pathname: string | null }) {
           </p>
           <ul className="flex gap-1 md:flex-col md:gap-0.5">
             {section.items.map((item) => {
-              const active = isActive(pathname, item.href);
+              const active = item.href === current;
               return (
                 <li key={item.href}>
                   <Link

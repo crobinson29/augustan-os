@@ -4,6 +4,7 @@ import { BarList, GroupedBarChart, YearCompareChart, type YearCompareDatum } fro
 import { inputClass } from "@/components/form";
 import { PageHeader } from "@/components/page-header";
 import { formatMoney, money } from "@/lib/money";
+import { db } from "@/lib/db";
 import { requireMember } from "@/lib/session";
 import {
   comparisonPeriod,
@@ -56,6 +57,7 @@ const longMonth = (day: string) =>
 
 async function DashboardView({ searchParams }: { searchParams: PageProps<"/">["searchParams"] }) {
   const { organization, role } = await requireMember();
+  const feesOn = (await db.organization.findUnique({ where: { id: organization.id }, select: { franchiseFeesEnabled: true } }))?.franchiseFeesEnabled ?? false;
   const params = await searchParams;
   const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?? "";
   const scope = await loadScope(organization.id, one(params.entity) || "all");
@@ -301,13 +303,14 @@ async function DashboardView({ searchParams }: { searchParams: PageProps<"/">["s
       compare: ratioCompare("primeCostBps", true, "Prime cost % by month, this year and last year"),
     },
     // Fees are a fixed % by contract, so even a small gap means something was missed.
-    {
+    // Only when franchise fees are turned on (Settings → Connections).
+    ...(!feesOn ? [] : [{
       label: "Franchise fees",
       value: pct(ratios.franchiseFeesBps),
       href: "/franchise-fees",
       note: standout("franchiseFeesBps", "lowest", 10) ?? "Royalty + brand fund ÷ net sales",
       compare: ratioCompare("franchiseFeesBps", null, "Franchise fees % by month, this year and last year"),
-    },
+    }]),
   ];
 
   // Against budget: the same period, but stopping at the end of last month when it runs
