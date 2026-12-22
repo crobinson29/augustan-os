@@ -250,3 +250,44 @@ export function readTargetPercent(text: string): number | { error: string } {
   if (!m || bp <= 0 || bp >= 10_000) return { error: "Target food cost: a percentage such as 28 or 30.5." };
   return bp;
 }
+
+// ─── Waste and transfers ────────────────────────────────────────────────────
+
+export type MovementText = { kind: string; itemId: string; from: string; to: string; quantity: string; reason: string };
+export type MovementValues = { kind: "WASTE" | "TRANSFER"; itemId: string; from: string; to: string | null; quantityMilli: bigint; reason: string | null };
+
+/** Checks a waste or transfer line typed on Inventory → Waste & transfers. */
+export function readMovement(t: MovementText): { values: MovementValues } | { error: string } {
+  const kind = t.kind === "TRANSFER" ? "TRANSFER" : t.kind === "WASTE" ? "WASTE" : null;
+  if (!kind) return { error: "Choose waste or a transfer." };
+  if (!t.itemId) return { error: "Choose the item." };
+  if (!t.from) return { error: kind === "WASTE" ? "Choose the shop." : "Choose the shop it left." };
+  const to = kind === "TRANSFER" ? t.to : "";
+  if (kind === "TRANSFER" && !to) return { error: "Choose the shop it went to." };
+  if (kind === "TRANSFER" && to === t.from) return { error: "A transfer goes to a different shop." };
+  const q = readQuantity(t.quantity);
+  if (q === null || q <= 0n) return { error: "Enter how much, in the item's count unit (e.g. 1.5)." };
+  if (q >= 1_000_000_000n) return { error: "That quantity is too large." };
+  const reason = t.reason.trim().replace(/\s+/g, " ");
+  if (reason.length > 200) return { error: "Keep the reason under 200 characters." };
+  return { values: { kind, itemId: t.itemId, from: t.from, to: to || null, quantityMilli: q, reason: reason || null } };
+}
+
+/** A transfer's entry: the cost leaves one shop and arrives at the other, on the item's cost account. */
+export function transferEntryLines(p: { accountId: string; from: string; to: string; value: bigint; memo: string }): LineDraft[] {
+  if (p.value <= 0n) return [];
+  return [
+    { accountId: p.accountId, locationId: p.to, debit: p.value, credit: 0n, memo: p.memo },
+    { accountId: p.accountId, locationId: p.from, debit: 0n, credit: p.value, memo: p.memo },
+  ];
+}
+
+/** Waste value per shop (undone lines left out). */
+export function wasteByShop(rows: readonly { kind: string; locationId: string; quantityMilli: bigint; unitCost: bigint; undoneAt: Date | null }[]): Map<string, bigint> {
+  const out = new Map<string, bigint>();
+  for (const r of rows) {
+    if (r.kind !== "WASTE" || r.undoneAt) continue;
+    out.set(r.locationId, (out.get(r.locationId) ?? 0n) + lineValue(r.quantityMilli, r.unitCost));
+  }
+  return out;
+}

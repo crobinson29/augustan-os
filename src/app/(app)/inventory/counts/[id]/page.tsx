@@ -73,6 +73,7 @@ async function Count({ params, searchParams }: { params: PageProps<"/inventory/c
             <p className="text-xs text-zinc-500 sm:col-span-4">
               Bought = what was charged to the items&apos; cost accounts at this shop after the last count, through this one; sales = the shop&apos;s net sales over the same days ({fmt(usage.sales)}).
               {usage.accounts.length === 0 ? " No item has a cost account yet, so nothing counts as bought." : null}
+              {usage.waste > 0n ? <> Of what was used, {fmt(usage.waste)} was logged as waste (<Link href={`/inventory/movements?entity=${count.entityId}`} className="underline">Waste &amp; transfers</Link>).</> : null}
             </p>
           </section>
         ) : !draft ? (

@@ -8,6 +8,7 @@ export const card = "rounded-lg border border-zinc-200 bg-white dark:border-zinc
 const tabs = [
   { key: "items", label: "Items", href: "/inventory" },
   { key: "counts", label: "Counts", href: "/inventory/counts" },
+  { key: "movements", label: "Waste & transfers", href: "/inventory/movements" },
   { key: "recipes", label: "Recipes", href: "/inventory/recipes" },
   { key: "purchasing", label: "Purchasing", href: "/purchasing" },
 ] as const;

@@ -265,6 +265,7 @@ model Entity {
   payroll            PayrollSettings?
   payRuns            PayRun[]
   depositFiles       DirectDepositFile[]
+  inventoryMovements InventoryMovement[]
 
   @@unique([organizationId, name])
   @@map("entities")
@@ -303,7 +304,9 @@ model Location {
   closedDays      ShopClosedDay[]
   taxRates        ShopTaxRate[]
   fixedAssets     FixedAsset[]
-  importedLinesAi ImportedLine[]   @relation("ImportedLineAiLocation")
+  movementsFrom   InventoryMovement[] @relation("MovementFrom")
+  movementsTo     InventoryMovement[] @relation("MovementTo")
+  importedLinesAi ImportedLine[]      @relation("ImportedLineAiLocation")
   categoryRules   CategoryRule[]
 
   @@unique([entityId, name])
@@ -416,6 +419,8 @@ enum EntryKind {
   SALES_TAX_PAYMENT
   DEPRECIATION
   ASSET_DISPOSAL
+  /// Stock moved between shops: the item's cost leaves one shop and goes to the other (Inventory → Waste & transfers).
+  STOCK_TRANSFER
 }
 
 /// Where an entry came from.
@@ -1329,6 +1334,7 @@ model InventoryItem {
 
   entity      Entity               @relation(fields: [entityId], references: [id], onDelete: Cascade)
   costs       InventoryItemCost[]
+  movements   InventoryMovement[]
   vendor      Contact?             @relation(fields: [vendorId], references: [id], onDelete: SetNull)
   orderLines  PurchaseOrderLine[]
   countLines  InventoryCountLine[]
@@ -1537,6 +1543,43 @@ model PurchaseReceiptLine {
 
   @@index([receiptId])
   @@map("purchase_receipt_lines")
+}
+
+/// Waste logged at a shop, or stock moved from one shop to another (count units, in thousandths;
+/// the item's cost of the day frozen). Waste changes no books (the next count catches it); a
+/// transfer posts a STOCK_TRANSFER entry moving the cost between the shops. Undone, never edited.
+enum InventoryMovementKind {
+  WASTE
+  TRANSFER
+}
+
+model InventoryMovement {
+  id            String                @id @default(uuid(7)) @db.Uuid
+  entityId      String                @map("entity_id") @db.Uuid
+  kind          InventoryMovementKind
+  date          DateTime              @db.Date
+  itemId        String                @map("item_id") @db.Uuid
+  /// The shop it was wasted at, or moved from.
+  locationId    String                @map("location_id") @db.Uuid
+  /// Transfers: the shop it went to.
+  toLocationId  String?               @map("to_location_id") @db.Uuid
+  quantityMilli BigInt                @map("quantity_milli")
+  unitCost      BigInt                @map("unit_cost")
+  reason        String?
+  entryId       String?               @unique @map("entry_id") @db.Uuid
+  createdById   String?               @map("created_by_id") @db.Uuid
+  createdAt     DateTime              @default(now()) @map("created_at")
+  /// Undone: kept for the record, counted nowhere.
+  undoneAt      DateTime?             @map("undone_at")
+
+  entity     Entity        @relation(fields: [entityId], references: [id], onDelete: Cascade)
+  item       InventoryItem @relation(fields: [itemId], references: [id], onDelete: Restrict)
+  location   Location      @relation("MovementFrom", fields: [locationId], references: [id], onDelete: Restrict)
+  toLocation Location?     @relation("MovementTo", fields: [toLocationId], references: [id], onDelete: Restrict)
+
+  @@index([entityId, date])
+  @@index([locationId, date])
+  @@map("inventory_movements")
 }
 
 // ─── Scheduling (Module 6) ─────────────────────────────────────────────────

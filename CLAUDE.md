@@ -591,8 +591,13 @@ Bills (`/bills`) gained, with pure rules in [bills.ts](src/modules/operations/bi
 - Demo ([prisma/demo-inventory.ts](prisma/demo-inventory.ts), tests in `tests/demo-inventory.test.ts`): 12 items, 5 recipes
   (one prep recipe used in the sundae), counts on 2026-10-31 and 2026-11-30 per shop, **finished without entries** so the demo
   books are unchanged; target 25%. Deleting a company must delete its counts, recipe lines, recipes and items first (the demo reset does).
-- Not done: theoretical vs actual usage per item (needs item-level sales from the POS), item costs from bill lines, waste logs,
-  transfers between shops.
+- **Waste & transfers** (tab `/inventory/movements`, table `inventory_movements`, migration `inventory_movements`; rules `readMovement`,
+  `transferEntryLines`, `wasteByShop` in inventory.ts, data in movement-data.ts): members log **waste** (item, shop, count units,
+  reason; the item's cost of the day frozen) — no books, the next count catches it, and the count page says how much of its usage
+  was logged waste. A **transfer** posts entry kind **STOCK_TRANSFER** (ref `inventory-transfer:<id>`): Cr the item's cost account at
+  the shop it left, Dr at the shop it went to (items need a cost account). **Undo** marks the line undone; a transfer's entry is
+  reversed (admins only). STOCK_TRANSFER entries are locked in Transactions. The demo reset deletes movements before items.
+- Not done: theoretical vs actual usage per item (needs item-level sales from the POS), item costs from bill lines.
 
 ## Module 5: purchasing (2026-12-21)
 
