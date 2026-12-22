@@ -70,6 +70,12 @@ describe("access checks", () => {
         if (!/process\.env\.CRON_SECRET/.test(read(file)) || !/status: 401/.test(read(file))) missing.push(rel(file));
         continue;
       }
+      // Stripe's webhook has no signed-in person: it must check Stripe's signature instead.
+      if (rel(file) === "src/app/api/stripe/webhook/route.ts") {
+        const src = read(file);
+        if (!/verifyStripeSignature\(/.test(src) || !/STRIPE_WEBHOOK_SECRET/.test(src) || !/status: 400/.test(src)) missing.push(rel(file));
+        continue;
+      }
       const fns = functions(read(file));
       for (const fn of fns.filter((f) => f.exported)) {
         if (!checks(fn, fns, [/\binvoicePdfResponse\(/])) missing.push(`${rel(file)}#${fn.name}`);

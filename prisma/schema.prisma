@@ -115,6 +115,11 @@ model Organization {
   /// Franchise fee pages, checks and tiles are shown (Settings → Connections). Off for new
   /// organizations; turned on for every organization that existed when it was added.
   franchiseFeesEnabled Boolean  @default(false) @map("franchise_fees_enabled")
+  /// Pilot organizations use every available division free, with no subscription
+  /// (set for every organization that existed when billing was added, and for the demo).
+  pilot                Boolean  @default(false)
+  /// The organization's customer in Stripe (one for all its division subscriptions).
+  stripeCustomerId     String?  @unique @map("stripe_customer_id")
   createdAt            DateTime @default(now()) @map("created_at")
   updatedAt            DateTime @updatedAt @map("updated_at")
 
@@ -126,6 +131,7 @@ model Organization {
   documents       Document[]
   toastConnection ToastConnection?
   sensitiveIds    SensitiveId[]
+  subscriptions   DivisionSubscription[]
 
   @@map("organizations")
 }
@@ -1955,4 +1961,78 @@ model PosSyncStatus {
   entity Entity @relation(fields: [entityId], references: [id], onDelete: Cascade)
 
   @@map("pos_sync_status")
+}
+
+enum DivisionStatus {
+  AVAILABLE
+  COMING_SOON
+}
+
+/// A part of Augustan sold on its own (Finance first). Rows are data: a division is added,
+/// priced or opened without changing code. Price in cents a month.
+model Division {
+  id          String         @id @default(uuid(7)) @db.Uuid
+  /// Short name used in code and addresses, e.g. "finance".
+  slug        String         @unique
+  name        String
+  description String
+  status      DivisionStatus @default(COMING_SOON)
+  /// Where the division opens, e.g. "/" for Finance.
+  homePath    String         @default("/") @map("home_path")
+  sortOrder   Int            @default(0) @map("sort_order")
+  /// Monthly price for new subscriptions, in cents.
+  priceCents  BigInt?        @map("price_cents")
+  /// The Stripe price (and product) for priceCents, and whether they were made with a live
+  /// key: test and live Stripe keep separate prices, so a change of key makes new ones.
+  stripePriceId   String?    @map("stripe_price_id")
+  stripeProductId String?    @map("stripe_product_id")
+  stripeLive      Boolean    @default(false) @map("stripe_live")
+  createdAt   DateTime       @default(now()) @map("created_at")
+  updatedAt   DateTime       @updatedAt @map("updated_at")
+
+  subscriptions DivisionSubscription[]
+
+  @@map("divisions")
+}
+
+/// Stripe's subscription states, as kept in sync by the webhook.
+enum SubscriptionStatus {
+  ACTIVE
+  TRIALING
+  PAST_DUE
+  UNPAID
+  CANCELED
+  INCOMPLETE
+  INCOMPLETE_EXPIRED
+  PAUSED
+}
+
+/// An organization's subscription to one division (one row per organization and division;
+/// a new Stripe subscription after a cancellation replaces the old one).
+model DivisionSubscription {
+  id                   String             @id @default(uuid(7)) @db.Uuid
+  organizationId       String             @map("organization_id") @db.Uuid
+  divisionId           String             @map("division_id") @db.Uuid
+  stripeSubscriptionId String             @unique @map("stripe_subscription_id")
+  status               SubscriptionStatus
+  stripePriceId        String?            @map("stripe_price_id")
+  currentPeriodEnd     DateTime?          @map("current_period_end")
+  cancelAtPeriodEnd    Boolean            @default(false) @map("cancel_at_period_end")
+  createdAt            DateTime           @default(now()) @map("created_at")
+  updatedAt            DateTime           @updatedAt @map("updated_at")
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  division     Division     @relation(fields: [divisionId], references: [id])
+
+  @@unique([organizationId, divisionId])
+  @@map("division_subscriptions")
+}
+
+/// Stripe webhook events already handled, so a repeated delivery does nothing.
+model StripeEvent {
+  id         String   @id
+  type       String
+  receivedAt DateTime @default(now()) @map("received_at")
+
+  @@map("stripe_events")
 }

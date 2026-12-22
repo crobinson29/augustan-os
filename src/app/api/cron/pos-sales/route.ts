@@ -1,6 +1,7 @@
 import { timingSafeEqual } from "node:crypto";
 import { db } from "@/lib/db";
 import { currentMaintenance } from "@/lib/maintenance-data";
+import { organizationHas } from "@/modules/billing/billing-data";
 import { connectedOrganizations, syncSummary, syncToast } from "@/modules/finance/toast-sync";
 import { runSummary } from "@/modules/operations/bills";
 import { runRecurringBills } from "@/modules/operations/recurring-bills";
@@ -31,6 +32,10 @@ export async function GET(request: Request) {
   for (const organizationId of await connectedOrganizations()) {
     const org = await db.organization.findUnique({ where: { id: organizationId }, select: { id: true, slug: true } });
     if (!org) continue;
+    if (!(await organizationHas(org.id, "finance"))) {
+      results.push({ organization: org.slug, results: ["Skipped: Finance is locked (no active subscription)."] });
+      continue;
+    }
     const owner = await db.membership.findFirst({
       where: { organizationId: org.id, role: "OWNER" },
       orderBy: { createdAt: "asc" },
@@ -59,6 +64,7 @@ export async function GET(request: Request) {
     select: { id: true, slug: true },
   });
   for (const org of withRecurring) {
+    if (!(await organizationHas(org.id, "finance"))) continue;
     const owner = await db.membership.findFirst({
       where: { organizationId: org.id, role: "OWNER" },
       orderBy: { createdAt: "asc" },
