@@ -195,6 +195,7 @@ describe("server actions handed Bravo's IDs", () => {
     const clock = await r("@/app/(app)/schedule/time-clock/actions");
     const loans = await r("@/app/(app)/loans/actions");
     const credit = await r("@/app/(app)/loans/credit/actions");
+    const itemCosts = await r("@/app/(app)/invoices/item-cost-actions");
     const salesTax = await r("@/app/(app)/sales-tax/actions");
     const assets = await r("@/app/(app)/assets/actions");
     const books = await r("@/app/(app)/bookkeeping/actions");
@@ -247,6 +248,8 @@ describe("server actions handed Bravo's IDs", () => {
       ["rename Bravo's shop", orgSettings.saveShop, { entityId: a.entityId, id: b.locationId, name: "Taken over" }],
       ["archive Bravo's shop", orgSettings.setShopArchived, { id: b.locationId, archive: "1" }],
       ["link POS IDs in Bravo's company", pos.saveToastShops, { entityId: b.entityId }],
+      ["item costs from Bravo's bill", itemCosts.billItemCostsAction, { billId: b.ids.billId, line_x: a.ids.itemId }],
+      ["Bravo's item costs from Alpha's bill", itemCosts.billItemCostsAction, { billId: a.ids.billId, line_x: b.ids.itemId }],
       ["email Bravo's schedule", schedule.emailScheduleAction, { entity: b.entityId, shop: b.locationId, week: "2026-11-09" }],
       ["schedule target in Bravo's company", schedule.targetLaborAction, { entity: b.entityId, shop: b.locationId, week: "2026-11-09", target: "50" }],
       ["save timecards in Bravo's shop", timecards.saveTimecardsAction, { entity: b.entityId, shop: b.locationId, week: "2026-11-09" }],

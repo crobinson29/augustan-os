@@ -291,3 +291,56 @@ export function wasteByShop(rows: readonly { kind: string; locationId: string; q
   }
   return out;
 }
+
+const wordsOf = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim().split(" ").filter((w) => w.length >= 3);
+
+/**
+ * The inventory item a bill line is probably for: the whole item name inside the line's
+ * description wins (longest name first), else the item sharing the most words (at least half of
+ * the item's words); the bill's vendor's usual items win ties. Null when nothing fits.
+ */
+export function guessItemForLine(description: string, items: readonly { id: string; name: string; vendorId: string | null }[], vendorId: string | null): string | null {
+  const text = ` ${description.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim()} `;
+  const have = new Set(wordsOf(description));
+  let best: { id: string; score: number } | null = null;
+  for (const item of items) {
+    const name = item.name.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+    const words = wordsOf(item.name);
+    let score = 0;
+    if (name && text.includes(` ${name} `)) score = 1000 + name.length;
+    else if (words.length) {
+      const shared = words.filter((w) => have.has(w)).length;
+      if (shared > 0 && shared * 2 >= words.length) score = shared * 10;
+    }
+    if (!score) continue;
+    if (vendorId && item.vendorId === vendorId) score += 5;
+    if (!best || score > best.score) best = { id: item.id, score };
+  }
+  return best?.id ?? null;
+}
+
+export type BillCostRow = { itemId: string; quantityMilli: number; amount: bigint };
+export type BillCostChange = { itemId: string; from: bigint; to: bigint; quantityMilli: number };
+
+/**
+ * New costs per count unit from bill lines matched to items: the line's amount over its quantity
+ * (lines for the same item averaged by quantity), rounded half up to the cent. Quantities are in
+ * the item's count unit. Lines with no quantity are left out; items whose cost is unchanged too.
+ */
+export function billCostChanges(rows: readonly BillCostRow[], currentCost: ReadonlyMap<string, bigint>): BillCostChange[] {
+  const totals = new Map<string, { qty: number; amount: bigint }>();
+  for (const r of rows) {
+    if (r.quantityMilli <= 0 || r.amount < 0n) continue;
+    const t = totals.get(r.itemId) ?? { qty: 0, amount: 0n };
+    totals.set(r.itemId, { qty: t.qty + r.quantityMilli, amount: t.amount + r.amount });
+  }
+  const out: BillCostChange[] = [];
+  for (const [itemId, t] of totals) {
+    const from = currentCost.get(itemId);
+    if (from === undefined) continue;
+    const q = BigInt(t.qty);
+    const to = (t.amount * 1000n * 2n + q) / (q * 2n);
+    if (to !== from) out.push({ itemId, from, to, quantityMilli: t.qty });
+  }
+  return out;
+}

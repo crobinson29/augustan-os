@@ -171,3 +171,44 @@ describe("waste and transfers", () => {
     expect(m.get("a")).toBe(2500n);
   });
 });
+
+describe("costs from bills", () => {
+  const items = [
+    { id: "a", name: "Vanilla ice cream base", vendorId: null },
+    { id: "b", name: "Waffle cones", vendorId: "v1" },
+    { id: "c", name: "Cones", vendorId: null },
+  ];
+  it("guesses the item from the description", async () => {
+    const { guessItemForLine } = await import("@/modules/inventory/inventory");
+    expect(guessItemForLine("VANILLA ICE CREAM BASE 2.5 GAL", items, null)).toBe("a");
+    expect(guessItemForLine("Waffle cones, case of 200", items, null)).toBe("b");
+    expect(guessItemForLine("Sugar cones", items, null)).toBe("c");
+    expect(guessItemForLine("Vanilla base tub", items, null)).toBe("a"); // 2 of 4 words
+    expect(guessItemForLine("Delivery fee", items, null)).toBeNull();
+  });
+  it("prefers the vendor's usual item on a tie", async () => {
+    const { guessItemForLine } = await import("@/modules/inventory/inventory");
+    const two = [{ id: "x", name: "Napkins", vendorId: null }, { id: "y", name: "Napkins", vendorId: "v2" }];
+    expect(guessItemForLine("napkins", two, "v2")).toBe("y");
+  });
+  it("works out the cost per unit, averaging lines and rounding half up", async () => {
+    const { billCostChanges } = await import("@/modules/inventory/inventory");
+    const now = new Map([["a", 4000n], ["b", 3000n], ["c", 999n]]);
+    const out = billCostChanges(
+      [
+        { itemId: "a", quantityMilli: 2000, amount: 8400n },
+        { itemId: "b", quantityMilli: 1000, amount: 3000n },
+        { itemId: "c", quantityMilli: 2000, amount: 1001n },
+        { itemId: "c", quantityMilli: 1000, amount: 500n },
+        { itemId: "a", quantityMilli: 0, amount: 100n },
+      ],
+      now,
+    );
+    expect(out).toEqual([
+      { itemId: "a", from: 4000n, to: 4200n, quantityMilli: 2000 },
+      { itemId: "c", from: 999n, to: 500n, quantityMilli: 3000 },
+    ]);
+    expect(billCostChanges([{ itemId: "c", quantityMilli: 3000, amount: 1000n }], now)[0].to).toBe(333n);
+    expect(billCostChanges([{ itemId: "c", quantityMilli: 2000, amount: 1001n }], now)[0].to).toBe(501n);
+  });
+});

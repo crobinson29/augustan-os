@@ -597,7 +597,12 @@ Bills (`/bills`) gained, with pure rules in [bills.ts](src/modules/operations/bi
   was logged waste. A **transfer** posts entry kind **STOCK_TRANSFER** (ref `inventory-transfer:<id>`): Cr the item's cost account at
   the shop it left, Dr at the shop it went to (items need a cost account). **Undo** marks the line undone; a transfer's entry is
   reversed (admins only). STOCK_TRANSFER entries are locked in Transactions. The demo reset deletes movements before items.
-- Not done: theoretical vs actual usage per item (needs item-level sales from the POS), item costs from bill lines.
+- **Item costs from bills** (section "Inventory item costs" on each bill, members; migration `item_costs_from_bills`): each line gets a guessed item
+  (`guessItemForLine`: the whole item name in the description, else at least half its words; the vendor's usual items win ties) or "Not an
+  inventory item"; **Update item costs** adds the price each (`billCostChanges`: amount / quantity, lines for one item averaged, half up; quantities
+  in the count unit) to the cost history dated the bill date, linked by `InventoryItemCost.billId` and listed on the bill. The item's current cost
+  changes only when the bill is at least as new as its newest cost (`applyBillItemCosts` in bill-costs-data.ts). Never touches the books.
+- Not done: theoretical vs actual usage per item (needs item-level sales from the POS).
 
 ## Module 5: purchasing (2026-12-21)
 

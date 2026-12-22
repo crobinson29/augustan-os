@@ -14,6 +14,7 @@ import { formatMoney, money, toDecimalString } from "@/lib/money";
 import { hasRole } from "@/lib/roles";
 import { requireMember } from "@/lib/session";
 import { DocumentsPanel } from "@/components/documents-panel";
+import { BillItemCosts } from "./bill-item-costs";
 import { accountGroupLabels } from "@/modules/finance/accounts";
 import { formatEntryNumber, toDateInput } from "@/modules/finance/journal";
 import { isCashAccount } from "@/modules/finance/reports";
@@ -495,6 +496,8 @@ export async function InvoiceDetail({
           <VoidForm id={invoice.id} what={words.one} />
         </section>
       ) : null}
+
+      {kind === "BILL" ? <BillItemCosts organizationId={organization.id} billId={invoice.id} currency={invoice.entity.currency} canEdit={canEdit} /> : null}
 
       <DocumentsPanel
         organizationId={organization.id}
