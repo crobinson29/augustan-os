@@ -23,6 +23,7 @@ describe("recordRoute", () => {
     [`/documents/${id}/file`, "document"],
     [`/loans/${id}`, "loan"],
     [`/loans/${id}/edit`, "loan"],
+    [`/loans/credit/${id}`, "creditLine"],
     [`/assets/${id}`, "asset"],
     [`/assets/${id}/edit`, "asset"],
   ])("%s opens a %s", (path, kind) => {

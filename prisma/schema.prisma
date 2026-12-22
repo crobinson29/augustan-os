@@ -266,6 +266,7 @@ model Entity {
   payRuns            PayRun[]
   depositFiles       DirectDepositFile[]
   inventoryMovements InventoryMovement[]
+  creditLines        CreditLine[]
 
   @@unique([organizationId, name])
   @@map("entities")
@@ -362,22 +363,25 @@ model LedgerAccount {
   createdAt   DateTime     @default(now()) @map("created_at")
   updatedAt   DateTime     @updatedAt @map("updated_at")
 
-  entity           Entity               @relation(fields: [entityId], references: [id], onDelete: Cascade)
-  lines            JournalLine[]
-  reconciliations  BankReconciliation[]
-  invoiceLines     InvoiceLine[]
-  invoicePayments  InvoicePayment[]
-  budgetLines      BudgetLine[]
-  loans            Loan[]               @relation("LoanAccount")
-  loanInterest     Loan[]               @relation("LoanInterestAccount")
-  loanPaidFrom     Loan[]               @relation("LoanPaidFromAccount")
-  salesTaxSettings SalesTaxSettings[]
-  assetsCost       FixedAsset[]         @relation("AssetAccount")
-  assetsAccum      FixedAsset[]         @relation("AssetAccumAccount")
-  assetsExpense    FixedAsset[]         @relation("AssetExpenseAccount")
-  importedLines    ImportedLine[]       @relation("ImportedLineAccount")
-  importedLinesAi  ImportedLine[]       @relation("ImportedLineAiAccount")
-  categoryRules    CategoryRule[]
+  entity              Entity               @relation(fields: [entityId], references: [id], onDelete: Cascade)
+  lines               JournalLine[]
+  reconciliations     BankReconciliation[]
+  invoiceLines        InvoiceLine[]
+  invoicePayments     InvoicePayment[]
+  budgetLines         BudgetLine[]
+  loans               Loan[]               @relation("LoanAccount")
+  loanInterest        Loan[]               @relation("LoanInterestAccount")
+  loanPaidFrom        Loan[]               @relation("LoanPaidFromAccount")
+  salesTaxSettings    SalesTaxSettings[]
+  assetsCost          FixedAsset[]         @relation("AssetAccount")
+  assetsAccum         FixedAsset[]         @relation("AssetAccumAccount")
+  assetsExpense       FixedAsset[]         @relation("AssetExpenseAccount")
+  importedLines       ImportedLine[]       @relation("ImportedLineAccount")
+  importedLinesAi     ImportedLine[]       @relation("ImportedLineAiAccount")
+  categoryRules       CategoryRule[]
+  creditLines         CreditLine[]         @relation("CreditLineAccount")
+  creditLinesInterest CreditLine[]         @relation("CreditLineInterestAccount")
+  creditLinesBank     CreditLine[]         @relation("CreditLineBankAccount")
 
   @@unique([entityId, code])
   @@index([entityId, type])
@@ -457,28 +461,29 @@ model JournalEntry {
   createdById String?     @map("created_by_id") @db.Uuid
   createdAt   DateTime    @default(now()) @map("created_at")
 
-  entity              Entity            @relation(fields: [entityId], references: [id], onDelete: Cascade)
+  entity              Entity              @relation(fields: [entityId], references: [id], onDelete: Cascade)
   lines               JournalLine[]
-  reverses            JournalEntry?     @relation("Reversal", fields: [reversesId], references: [id], onDelete: NoAction)
-  reversedBy          JournalEntry?     @relation("Reversal")
-  corrects            JournalEntry?     @relation("Correction", fields: [correctsId], references: [id], onDelete: NoAction)
-  correctedBy         JournalEntry?     @relation("Correction")
-  createdBy           User?             @relation(fields: [createdById], references: [id], onDelete: SetNull)
-  invoice             Invoice?          @relation("InvoiceEntry")
-  voidOf              Invoice?          @relation("InvoiceVoidEntry")
-  payment             InvoicePayment?   @relation("PaymentEntry")
-  paymentUndo         InvoicePayment?   @relation("PaymentUndoEntry")
-  payRun              PayRun?           @relation("PayRunEntry")
-  payRunVoid          PayRun?           @relation("PayRunVoidEntry")
-  loanPayment         LoanPayment?      @relation("LoanPaymentEntry")
-  loanInterestMove    LoanPayment?      @relation("LoanPaymentInterestMove")
-  salesTaxFiling      SalesTaxFiling?   @relation("SalesTaxFilingEntry")
-  salesTaxMatched     SalesTaxFiling?   @relation("SalesTaxFilingMatched")
-  depreciationRun     DepreciationRun?  @relation("DepreciationRunEntry")
-  depreciationMatched DepreciationRun?  @relation("DepreciationRunMatched")
-  importedLine        ImportedLine?     @relation("ImportedLineEntry")
-  assetDisposal       FixedAsset?       @relation("AssetDisposalEntry")
-  loanExtraPayment    LoanExtraPayment? @relation("LoanExtraPaymentEntry")
+  reverses            JournalEntry?       @relation("Reversal", fields: [reversesId], references: [id], onDelete: NoAction)
+  reversedBy          JournalEntry?       @relation("Reversal")
+  corrects            JournalEntry?       @relation("Correction", fields: [correctsId], references: [id], onDelete: NoAction)
+  correctedBy         JournalEntry?       @relation("Correction")
+  createdBy           User?               @relation(fields: [createdById], references: [id], onDelete: SetNull)
+  invoice             Invoice?            @relation("InvoiceEntry")
+  voidOf              Invoice?            @relation("InvoiceVoidEntry")
+  payment             InvoicePayment?     @relation("PaymentEntry")
+  paymentUndo         InvoicePayment?     @relation("PaymentUndoEntry")
+  payRun              PayRun?             @relation("PayRunEntry")
+  payRunVoid          PayRun?             @relation("PayRunVoidEntry")
+  loanPayment         LoanPayment?        @relation("LoanPaymentEntry")
+  loanInterestMove    LoanPayment?        @relation("LoanPaymentInterestMove")
+  salesTaxFiling      SalesTaxFiling?     @relation("SalesTaxFilingEntry")
+  salesTaxMatched     SalesTaxFiling?     @relation("SalesTaxFilingMatched")
+  depreciationRun     DepreciationRun?    @relation("DepreciationRunEntry")
+  depreciationMatched DepreciationRun?    @relation("DepreciationRunMatched")
+  importedLine        ImportedLine?       @relation("ImportedLineEntry")
+  assetDisposal       FixedAsset?         @relation("AssetDisposalEntry")
+  loanExtraPayment    LoanExtraPayment?   @relation("LoanExtraPaymentEntry")
+  creditLineActivity  CreditLineActivity? @relation("CreditLineEntry")
 
   @@unique([entityId, number])
   @@unique([entityId, externalRef])
@@ -1792,6 +1797,63 @@ model LoanExtraPayment {
 
   @@index([loanId, date])
   @@map("loan_extra_payments")
+}
+
+/// A line of credit: borrow (draw) and repay any time up to the limit. Loans → Lines of credit.
+model CreditLine {
+  id                String    @id @default(uuid(7)) @db.Uuid
+  entityId          String    @map("entity_id") @db.Uuid
+  name              String
+  lender            String    @default("")
+  /// The credit limit, in cents.
+  creditLimit       BigInt    @map("credit_limit")
+  /// Yearly rate in thousandths of a percent, for the estimate only (the lender's statement decides).
+  rateMilli         Int?      @map("rate_milli")
+  /// What was owed when tracking started (already in the books), and that day.
+  startBalance      BigInt    @default(0) @map("start_balance")
+  startDate         DateTime  @map("start_date") @db.Date
+  accountId         String    @map("account_id") @db.Uuid
+  interestAccountId String    @map("interest_account_id") @db.Uuid
+  bankAccountId     String    @map("bank_account_id") @db.Uuid
+  note              String    @default("")
+  archivedAt        DateTime? @map("archived_at")
+  createdAt         DateTime  @default(now()) @map("created_at")
+  updatedAt         DateTime  @updatedAt @map("updated_at")
+
+  entity          Entity               @relation(fields: [entityId], references: [id], onDelete: Cascade)
+  account         LedgerAccount        @relation("CreditLineAccount", fields: [accountId], references: [id])
+  interestAccount LedgerAccount        @relation("CreditLineInterestAccount", fields: [interestAccountId], references: [id])
+  bankAccount     LedgerAccount        @relation("CreditLineBankAccount", fields: [bankAccountId], references: [id])
+  activity        CreditLineActivity[]
+
+  @@index([entityId])
+  @@map("credit_lines")
+}
+
+enum CreditActivityKind {
+  DRAW
+  REPAYMENT
+  INTEREST
+}
+
+/// One draw, repayment or interest charge, and its entry (kind LOAN_PAYMENT, ref credit:<line>:<id>).
+model CreditLineActivity {
+  id          String             @id @default(uuid(7)) @db.Uuid
+  lineId      String             @map("line_id") @db.Uuid
+  kind        CreditActivityKind
+  date        DateTime           @db.Date
+  amount      BigInt
+  /// Interest added to the balance instead of paid from the bank.
+  toBalance   Boolean            @default(false) @map("to_balance")
+  entryId     String             @unique @map("entry_id") @db.Uuid
+  createdById String?            @map("created_by_id") @db.Uuid
+  createdAt   DateTime           @default(now()) @map("created_at")
+
+  line  CreditLine   @relation(fields: [lineId], references: [id], onDelete: Cascade)
+  entry JournalEntry @relation("CreditLineEntry", fields: [entryId], references: [id])
+
+  @@index([lineId, date])
+  @@map("credit_line_activity")
 }
 
 // ─── Sales tax ─────────────────────────────────────────────────────────────

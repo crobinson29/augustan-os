@@ -58,6 +58,7 @@ const recordPages: [string, keyof SeededOrg["ids"]][] = [
   ["/bank/reconcile/{id}", "reconciliationId"],
   ["/loans/{id}", "loanId"],
   ["/loans/{id}/edit", "loanId"],
+  ["/loans/credit/{id}", "creditLineId"],
   ["/assets/{id}", "assetId"],
   ["/assets/{id}/edit", "assetId"],
 ];

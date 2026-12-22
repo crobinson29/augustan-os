@@ -379,8 +379,9 @@ async function deleteDemoOrganization() {
     db.recipeLine.deleteMany({ where: { recipe: { entity: { organizationId: org.id } } } }),
     db.recipe.deleteMany({ where: { entity: { organizationId: org.id } } }),
     db.inventoryItem.deleteMany({ where: { entity: { organizationId: org.id } } }),
-    // Loan payments point at entries.
+    // Loan payments and credit line activity point at entries.
     db.loan.deleteMany({ where: { entity: { organizationId: org.id } } }),
+    db.creditLine.deleteMany({ where: { entity: { organizationId: org.id } } }),
     db.salesTaxFiling.deleteMany({ where: { entity: { organizationId: org.id } } }),
     db.salesTaxSettings.deleteMany({ where: { entity: { organizationId: org.id } } }),
     db.depreciationRun.deleteMany({ where: { entity: { organizationId: org.id } } }),

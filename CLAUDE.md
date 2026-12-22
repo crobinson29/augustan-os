@@ -771,7 +771,14 @@ Eight more read-only tools in [tools-business.ts](src/modules/finance/tools-busi
   payments, less interest. `extraPaymentProblem` (above zero, not over what's owed, not before the newest recorded payment's date,
   not in the future), `undoExtraProblem` (no later payment recorded); Undo (admins) reverses. `balanceAfter` takes the extra paid.
   Matching refuses an extra's entry.
-- Not done: lines of credit (draws and repayments), variable rates.
+- **Lines of credit** (Loans → Lines of credit; tables `credit_lines`, `credit_line_activity`, migration `credit_lines`; rules in
+  [credit-lines.ts](src/modules/finance/credit-lines.ts), tests in `tests/credit-lines.test.ts`, data in credit-line-data.ts, pages
+  `/loans/credit/new` and `/loans/credit/[id]` (record route kind `creditLine`)). Admins add one: limit, optional rate (estimate only),
+  what's owed when tracking starts (already in the books: no entry), liability / interest / bank accounts (locked once activity exists).
+  Members record **draws** (Dr bank, Cr line), **repayments** (Dr line, Cr bank) and **interest** (Dr interest, Cr bank, or Cr line when
+  added to the balance), entry kind LOAN_PAYMENT; `activityProblem` refuses going over the limit or repaying more than owed. Undo
+  the newest (admins) reverses. The page compares with the books' balance of the account. The `loans` tool lists lines too.
+- Not done: variable rates.
 
 ## Sales tax (2026-12-21)
 

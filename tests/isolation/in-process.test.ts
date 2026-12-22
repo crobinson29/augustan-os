@@ -76,6 +76,7 @@ async function bravoRows(): Promise<string> {
       db.timeClockPin.findMany({ where: entity, orderBy: { id: "asc" } }),
       db.timePunch.findMany({ where: entity, orderBy: { id: "asc" } }),
       db.loan.findMany({ where: entity, orderBy: { id: "asc" }, include: { payments: true, extraPayments: true } }),
+      db.creditLine.findMany({ where: entity, orderBy: { id: "asc" }, include: { activity: true } }),
       db.salesTaxSettings.findMany({ where: entity }),
       db.shopTaxRate.findMany({ where: { locationId: b.locationId }, orderBy: { id: "asc" } }),
       db.salesTaxFiling.findMany({ where: entity, orderBy: { id: "asc" } }),
@@ -193,6 +194,7 @@ describe("server actions handed Bravo's IDs", () => {
     const timecards = await r("@/app/(app)/schedule/timecards/actions");
     const clock = await r("@/app/(app)/schedule/time-clock/actions");
     const loans = await r("@/app/(app)/loans/actions");
+    const credit = await r("@/app/(app)/loans/credit/actions");
     const salesTax = await r("@/app/(app)/sales-tax/actions");
     const assets = await r("@/app/(app)/assets/actions");
     const books = await r("@/app/(app)/bookkeeping/actions");
@@ -260,6 +262,11 @@ describe("server actions handed Bravo's IDs", () => {
       ["match Bravo's loan to Bravo's entry", loans.matchPaymentAction, { loan: b.ids.loanId, number: "1", entry: b.ids.saleEntryId }],
       ["undo on Bravo's loan", loans.undoPaymentAction, { loan: b.ids.loanId }],
       ["archive Bravo's loan", loans.archiveLoanAction, { loan: b.ids.loanId, archive: "yes" }],
+      ["draw on Bravo's line of credit", credit.creditActivityAction, { line: b.ids.creditLineId, kind: "DRAW", date: "2026-12-15", amount: "10", bank: b.ids.accountId }],
+      ["undo on Bravo's line of credit", credit.undoCreditActivityAction, { line: b.ids.creditLineId }],
+      ["change Bravo's line of credit", credit.updateCreditLineAction, { line: b.ids.creditLineId, name: "Taken over", limit: "1", startDate: "2026-11-01" }],
+      ["archive Bravo's line of credit", credit.archiveCreditLineAction, { line: b.ids.creditLineId, archive: "yes" }],
+      ["line of credit in Bravo's company", credit.createCreditLineAction, { entity: b.entityId, name: "Taken over", limit: "100", startDate: "2026-11-01" }],
       ["sales tax settings of Bravo's company", salesTax.saveSettingsAction, { entity: b.entityId, frequency: "ANNUAL", dueDay: "5", startDate: "2026-01-01", taxAccountId: b.ids.accountId }],
       ["sales tax rate at Bravo's shop", salesTax.addRateAction, { entity: a.entityId, location: b.locationId, fromDate: "2026-12-01", rate: "9" }],
       ["remove Bravo's sales tax rate", salesTax.removeRateAction, { entity: a.entityId, rate: b.ids.taxRateId }],
