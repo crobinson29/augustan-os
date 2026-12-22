@@ -4,6 +4,7 @@ import { recordAudit } from "@/lib/audit";
 import { PostingError } from "@/modules/finance/post-entry";
 import { isCashAccount } from "@/modules/finance/reports";
 import { paymentPlan, type PayableBill } from "./bills";
+import { numberChecks } from "./checks";
 import { recordPayment } from "./invoice-posting";
 import { balanceDue } from "./invoices";
 
@@ -12,11 +13,12 @@ export async function openBills(entityId: string): Promise<PayableBill[]> {
   const rows = await db.invoice.findMany({
     where: { entityId, kind: "BILL", status: "OPEN" },
     orderBy: [{ dueDate: "asc" }, { number: "asc" }],
-    select: { id: true, number: true, reference: true, dueDate: true, total: true, amountPaid: true, status: true, contact: { select: { name: true } } },
+    select: { id: true, number: true, reference: true, dueDate: true, total: true, amountPaid: true, status: true, contactId: true, contact: { select: { name: true } } },
   });
   return rows.map((r) => ({
     id: r.id,
     vendor: r.contact.name,
+    contactId: r.contactId,
     number: r.number,
     reference: r.reference,
     dueDate: r.dueDate,
@@ -43,13 +45,21 @@ export async function payBills(input: {
   accountId: string;
   date: Date;
   actorId: string;
-}): Promise<{ count: number; total: bigint }> {
+  /** Paying by paper check: the first check number; one check per vendor, numbered in vendor order. */
+  firstCheck?: number | null;
+}): Promise<{ count: number; total: bigint; paymentIds: string[]; checks: number }> {
   return db.$transaction(async (tx) => {
     const bills = await openBills(input.entityId);
     const plan = paymentPlan(input.billIds, bills);
     if ("error" in plan) throw new PostingError(plan.error);
+    const vendorKey = (b: { contactId?: string; vendor: string }) => b.contactId ?? b.vendor;
+    const numbers = input.firstCheck
+      ? numberChecks([...plan.bills].sort((a, b) => a.vendor.localeCompare(b.vendor)).map((b) => ({ contactId: vendorKey(b) })), input.firstCheck)
+      : null;
+    const paymentIds: string[] = [];
     for (const b of plan.bills) {
-      await recordPayment(tx, {
+      const payment = await recordPayment(tx, {
+        checkNumber: numbers?.get(vendorKey(b)) ?? null,
         organizationId: input.organizationId,
         invoiceId: b.id,
         date: input.date,
@@ -57,6 +67,7 @@ export async function payBills(input: {
         accountId: input.accountId,
         actorId: input.actorId,
       });
+      paymentIds.push(payment.id);
     }
     await recordAudit(tx, {
       organizationId: input.organizationId,
@@ -64,8 +75,8 @@ export async function payBills(input: {
       action: "create",
       objectType: "BillPaymentBatch",
       objectId: input.entityId,
-      after: { bills: plan.bills.map((b) => b.id), total: plan.total.toString(), date: input.date.toISOString().slice(0, 10) },
+      after: { bills: plan.bills.map((b) => b.id), total: plan.total.toString(), date: input.date.toISOString().slice(0, 10), ...(numbers ? { firstCheck: input.firstCheck, checks: numbers.size } : {}) },
     });
-    return { count: plan.bills.length, total: plan.total };
+    return { count: plan.bills.length, total: plan.total, paymentIds, checks: numbers?.size ?? 0 };
   }, { timeout: 60_000 });
 }

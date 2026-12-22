@@ -56,7 +56,19 @@ async function PayBills({ searchParams }: { searchParams: PageProps<"/bills/pay"
         <a href={`/bills/pay/export?entity=${entity.id}`} className="ml-auto underline">Download payment list (CSV)</a>
       </div>
       {error ? <p role="alert" className="rounded-lg bg-bad-soft px-3 py-2 text-sm text-bad">{error}</p> : null}
-      {done ? <p role="status" className="rounded-lg bg-good-soft px-3 py-2 text-sm text-good">{done}</p> : null}
+      {done ? (
+        <p role="status" className="rounded-lg bg-good-soft px-3 py-2 text-sm text-good">
+          {done}
+          {one(params.checks) ? (
+            <>
+              {" "}
+              <a href={`/bills/checks?${new URLSearchParams({ payments: one(params.checks)! })}`} className="font-medium underline">
+                Print the checks (PDF)
+              </a>
+            </>
+          ) : null}
+        </p>
+      ) : null}
 
       <section className="overflow-x-auto rounded-lg border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-950">
         <h2 className="px-4 pt-3 font-semibold">How late: what you owe each vendor</h2>
@@ -157,9 +169,14 @@ async function PayBills({ searchParams }: { searchParams: PageProps<"/bills/pay"
                   <span className="font-medium">Payment date</span>
                   <input type="date" name="date" required defaultValue={toDateInput(today)} className={inputClass} />
                 </label>
+                <label>
+                  <span className="font-medium">First check number</span>
+                  <input name="firstCheck" inputMode="numeric" placeholder="Not paying by check" className={`${inputClass} w-44`} />
+                </label>
                 <button className="rounded-md bg-accent px-4 py-2 font-medium text-white hover:opacity-90">Pay selected in full</button>
                 <p className="w-full text-xs text-zinc-500">
                   Each ticked bill is paid in full: one payment entry per bill, all recorded together or not at all. To pay part of a bill, open it.
+                  Paying by check: type the first check number; each vendor gets one check (their bills together), numbered in vendor order, ready to print.
                 </p>
               </div>
             )

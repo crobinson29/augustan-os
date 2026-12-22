@@ -559,7 +559,13 @@ Bills (`/bills`) gained, with pure rules in [bills.ts](src/modules/operations/bi
 - **Pay bills** (`/bills/pay`): aging per vendor (`agingSummary`: not due, 1–30, 31–60, 61–90, 90+ days late), tick bills
   and "Pay selected in full" from one bank account and date (`payBills` in bill-pay-data.ts, all or nothing, one payment
   entry per bill, audited as `BillPaymentBatch`), and a CSV payment list (`/bills/pay/export?entity=`, audited "export").
-  No bank file (ACH/NACHA) or check printing yet.
+  No bank file (ACH/NACHA) for bills yet.
+- **Checks** (migration `check_numbers`, `InvoicePayment.checkNumber`): a bill payment can carry a check number (payment form), and Pay bills
+  takes a **First check number** (one check per vendor, their bills together, numbered in vendor order: `numberChecks`). A number already on
+  this account's check to another vendor is refused (`checkNumberProblem`). `/bills/checks?payments=<ids>` (members, audited "export",
+  `BillChecks`) prints them ([check-pdf.ts](src/modules/operations/check-pdf.ts); rules in [checks.ts](src/modules/operations/checks.ts), tests in
+  `tests/checks.test.ts`: `amountInWords`, `checkAmountText`, `checksFrom`) for check-on-top paper with the bank's MICR line already printed:
+  we never print account or routing numbers. Links: "Print the checks" after paying, "Check #… Print" in a bill's payments.
 - **Recurring bills** (`/bills/recurring`, table `recurring_bills`): vendor, account, shop, amount, day 1–28, start date;
   each due date becomes a draft, or is recorded when "Record straight away" is ticked and bill approval is off
   (`runRecurringBills` in recurring-bills.ts; dates claimed with `updateMany` so two runs can't double up; at most 12

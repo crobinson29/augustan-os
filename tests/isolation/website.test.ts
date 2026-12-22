@@ -193,6 +193,7 @@ describe("downloads", () => {
 
   test.each([
     `/bills/pay/export?entity=${b.entityId}`,
+    `/bills/checks?payments=${b.ids.checkPaymentId}`,
     `/schedule/export?entity=${b.entityId}&shop=${b.locationId}&week=2026-11-09`,
     `/payroll/taxes/export?entity=${b.entityId}&year=2026&quarter=4&file=941`,
     `/customers/1099/export?year=2026`,
@@ -201,6 +202,17 @@ describe("downloads", () => {
     const res = await get(path);
     expect(res.status, `${path} answered ${res.status}`).not.toBe(500);
     expect(leaks(res.body, b, path)).toEqual([]);
+  });
+});
+
+describe("checks", () => {
+  test("Alpha prints its own check, never Bravo's", async () => {
+    const own = await get(`/bills/checks?payments=${a.ids.checkPaymentId}`);
+    expect(own.status).toBe(200);
+    expect(own.body.startsWith("%PDF")).toBe(true);
+    expect((await get(`/bills/checks?payments=${b.ids.checkPaymentId}`)).status).toBe(404);
+    const mixed = await get(`/bills/checks?payments=${a.ids.checkPaymentId},${b.ids.checkPaymentId}`);
+    expect(leaks(mixed.body, b, "mixed checks")).toEqual([]);
   });
 });
 
