@@ -52,6 +52,7 @@ async function Review({ searchParams }: { searchParams: PageProps<"/bookkeeping/
     description: l.description,
     amount: `${l.amount < 0n ? "−" : ""}${fmt(l.amount < 0n ? -l.amount : l.amount)}`,
     out: l.amount < 0n,
+    cents: String(l.amount < 0n ? -l.amount : l.amount),
     statement: accountLabel.get(l.accountId) ?? "",
     accountId: l.suggestion.accountId ?? "",
     locationId: l.suggestion.locationId ?? "",

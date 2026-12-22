@@ -221,3 +221,38 @@ describe("asking the AI", () => {
     expect(readAiReply("not json", lines, accounts, shops).size).toBe(0);
   });
 });
+
+describe("splitting a line", () => {
+  const accounts = [
+    { id: "bank", code: "1010", name: "Checking", type: "ASSET" },
+    { id: "food", code: "5000", name: "Food", type: "COST_OF_SALES" },
+    { id: "supplies", code: "6400", name: "Supplies", type: "EXPENSE" },
+  ];
+  const shops = [{ id: "s1", name: "Downtown", code: "S1" }, { id: "s2", name: "Mall", code: "S2" }];
+  const cents = (t: string) => (/^\d+(\.\d{1,2})?$/.test(t) ? BigInt(Math.round(Number(t) * 100)) : null);
+  const form = (v: Record<string, string>) => (n: string) => v[n] ?? null;
+  test("reads parts that add up to the line", async () => {
+    const { readSplit } = await import("@/modules/bookkeeping/expense-agent");
+    const line = { id: "L", amount: -10000n };
+    const parts = readSplit(form({ split_L_amount_0: "60", split_L_account_0: "food", split_L_shop_0: "s1", split_L_amount_1: "40.00", split_L_account_1: "supplies", split_L_shop_1: "s2" }), line, accounts, shops, cents);
+    expect(parts).toEqual([{ accountId: "food", locationId: "s1", amount: 6000n }, { accountId: "supplies", locationId: "s2", amount: 4000n }]);
+    expect(readSplit(form({ split_L_amount_0: "60", split_L_account_0: "food", split_L_amount_1: "30", split_L_account_1: "supplies" }), line, accounts, shops, cents)).toEqual({ error: "The parts add up to 90.00 but the line is 100.00 (10.00 short)." });
+    expect(readSplit(form({ split_L_amount_0: "100", split_L_account_0: "food" }), line, accounts, shops, cents)).toEqual({ error: "A split needs at least two parts." });
+    expect(readSplit(form({ split_L_amount_0: "50", split_L_account_0: "bank", split_L_amount_1: "50", split_L_account_1: "food" }), line, accounts, shops, cents)).toMatchObject({ error: expect.stringMatching(/transfer/) });
+    expect(readSplit(form({ split_L_amount_0: "50", split_L_account_0: "food", split_L_shop_0: "elsewhere", split_L_amount_1: "50", split_L_account_1: "food" }), line, accounts, shops, cents)).toMatchObject({ error: expect.stringMatching(/shop/) });
+  });
+  test("makes one balanced entry with a line per part", async () => {
+    const { splitEntryFor } = await import("@/modules/bookkeeping/expense-agent");
+    const out = splitEntryFor({ accountId: "bank", amount: -10000n }, [{ accountId: "food", locationId: "s1", amount: 6000n }, { accountId: "supplies", locationId: "s2", amount: 4000n }]);
+    expect(out.kind).toBe("MONEY_OUT");
+    expect(out.lines).toEqual([
+      { accountId: "food", locationId: "s1", debit: 6000n, credit: 0n },
+      { accountId: "bank", locationId: "s1", debit: 0n, credit: 6000n },
+      { accountId: "supplies", locationId: "s2", debit: 4000n, credit: 0n },
+      { accountId: "bank", locationId: "s2", debit: 0n, credit: 4000n },
+    ]);
+    const inn = splitEntryFor({ accountId: "bank", amount: 500n }, [{ accountId: "food", locationId: null, amount: 200n }, { accountId: "supplies", locationId: null, amount: 300n }]);
+    expect(inn.kind).toBe("MONEY_IN");
+    expect(inn.lines[0]).toEqual({ accountId: "bank", locationId: null, debit: 200n, credit: 0n });
+  });
+});

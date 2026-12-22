@@ -11,6 +11,8 @@ import { parseEntryDate } from "@/modules/finance/journal";
 import { PostingError, postEntry, reverseEntry } from "@/modules/finance/post-entry";
 import {
   entryFor,
+  splitEntryFor,
+  type SplitPart,
   isMoneyAccount,
   suggestAll,
   type Decision,
@@ -147,7 +149,7 @@ async function refFor(tx: Parameters<Parameters<typeof db.$transaction>[0]>[0], 
   return used === 0 ? base : `${base}:again-${used + 1}`;
 }
 
-export type Approval = Decision & { ruleId?: string | null };
+export type Approval = Decision & { ruleId?: string | null; parts?: SplitPart[] };
 
 /** Records each approved line as its own entry (one failing line doesn't stop the others) and saves any rules asked for. */
 export async function approveLines(ctx: MemberContext, entityId: string, approvals: readonly Approval[], newRules: readonly RuleInput[]) {
@@ -161,7 +163,7 @@ export async function approveLines(ctx: MemberContext, entityId: string, approva
         const claimed = await tx.importedLine.updateMany({ where: { id: a.lineId, entityId, entity: { organizationId: ctx.organization.id }, status: "PENDING" }, data: { status: "POSTED", decidedById: ctx.user.id, decidedAt: new Date() } });
         if (claimed.count !== 1) throw new PostingError("it was already approved or ignored");
         const line = await tx.importedLine.findUniqueOrThrow({ where: { id: a.lineId } });
-        const entry = entryFor({ accountId: line.accountId, amount: line.amount }, a, choices.accounts);
+        const entry = a.parts ? splitEntryFor({ accountId: line.accountId, amount: line.amount }, a.parts) : entryFor({ accountId: line.accountId, amount: line.amount }, a, choices.accounts);
         const saved = await postEntry(tx, {
           organizationId: ctx.organization.id,
           entityId,
@@ -175,7 +177,7 @@ export async function approveLines(ctx: MemberContext, entityId: string, approva
         });
         await tx.importedLine.update({ where: { id: line.id }, data: { entryId: saved.id } });
         if (a.ruleId) await tx.categoryRule.updateMany({ where: { id: a.ruleId, entityId }, data: { timesUsed: { increment: 1 } } });
-        await recordAudit(tx, { organizationId: ctx.organization.id, actorId: ctx.user.id, action: "approve", objectType: "ImportedLine", objectId: line.id, after: { entry: saved.id, account: a.accountId, location: a.locationId, vendor: a.vendor } });
+        await recordAudit(tx, { organizationId: ctx.organization.id, actorId: ctx.user.id, action: "approve", objectType: "ImportedLine", objectId: line.id, after: { entry: saved.id, account: a.accountId, location: a.locationId, vendor: a.vendor, ...(a.parts ? { split: a.parts.map((p) => ({ account: p.accountId, location: p.locationId, amount: p.amount.toString() })) } : {}) } });
       });
       posted++;
     } catch (error) {

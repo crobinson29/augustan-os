@@ -9,6 +9,8 @@ export type ReviewRow = {
   /** Formatted, with a minus for money out. */
   amount: string;
   out: boolean;
+  /** The line's size in cents, for the split's running total. */
+  cents: string;
   statement: string;
   accountId: string;
   locationId: string;
@@ -38,7 +40,62 @@ function Confidence({ value, source }: { value: number; source: ReviewRow["sourc
   );
 }
 
+const toCents = (t: string) => {
+  const m = /^\s*(\d+)(?:\.(\d{0,2}))?\s*$/.exec(t.replace(/,/g, ""));
+  return m ? BigInt(m[1]) * 100n + BigInt((m[2] ?? "").padEnd(2, "0") || "0") : null;
+};
+const showCents = (c: bigint) => `${c < 0n ? "-" : ""}${(c < 0n ? -c : c) / 100n}.${String((c < 0n ? -c : c) % 100n).padStart(2, "0")}`;
+
+/** Rows of amount, account and shop that must add up to the line; read by readSplit on the server. */
+function SplitRows({ row, accounts, shops }: { row: ReviewRow; accounts: Option[]; shops: Option[] }) {
+  const [count, setCount] = useState(2);
+  const [amounts, setAmounts] = useState<string[]>(["", "", "", "", "", ""]);
+  const total = BigInt(row.cents);
+  const typed = amounts.slice(0, count).reduce((s, a) => s + (toCents(a) ?? 0n), 0n);
+  const left = total - typed;
+  return (
+    <div className="mt-2 flex flex-col gap-1 rounded-md border border-zinc-200 p-2 dark:border-zinc-700">
+      {Array.from({ length: count }, (_, i) => (
+        <div key={i} className="grid grid-cols-[5rem_1fr_1fr] gap-1">
+          <input
+            name={`split_${row.id}_amount_${i}`}
+            value={amounts[i]}
+            onChange={(e) => setAmounts((a) => a.map((v, j) => (j === i ? e.target.value : v)))}
+            inputMode="decimal"
+            placeholder={i === count - 1 && left > 0n ? showCents(left) : "0.00"}
+            className={`${select} text-right tabular-nums`}
+            aria-label={`Part ${i + 1} amount`}
+          />
+          <select name={`split_${row.id}_account_${i}`} defaultValue={i === 0 ? row.accountId : ""} className={select} aria-label={`Part ${i + 1} account`}>
+            <option value="">Account…</option>
+            {accounts.map((a) => (
+              <option key={a.id} value={a.id}>{a.label}</option>
+            ))}
+          </select>
+          <select name={`split_${row.id}_shop_${i}`} defaultValue={row.locationId} className={select} aria-label={`Part ${i + 1} shop`}>
+            <option value="">Whole business</option>
+            {shops.map((s) => (
+              <option key={s.id} value={s.id}>{s.label}</option>
+            ))}
+          </select>
+        </div>
+      ))}
+      <div className="flex flex-wrap items-center gap-2 text-xs">
+        {count < 6 && (
+          <button type="button" onClick={() => setCount((c) => c + 1)} className="text-accent hover:underline">
+            + Part
+          </button>
+        )}
+        <span className={left === 0n ? "text-good" : "text-warn"}>
+          {left === 0n ? "Adds up" : left > 0n ? `${showCents(left)} still to share out` : `${showCents(-left)} too much`}
+        </span>
+      </div>
+    </div>
+  );
+}
+
 function Row({ row, accounts, shops }: { row: ReviewRow; accounts: Option[]; shops: Option[] }) {
+  const [split, setSplit] = useState(false);
   const [accountId, setAccountId] = useState(row.accountId);
   const [locationId, setLocationId] = useState(row.locationId);
   const [vendor, setVendor] = useState(row.vendor);
@@ -89,7 +146,12 @@ function Row({ row, accounts, shops }: { row: ReviewRow; accounts: Option[]; sho
             <option key={s.id} value={s.id}>{s.label}</option>
           ))}
         </select>
-        {offerRule && (
+        <label className="mt-1 flex items-center gap-1 text-xs text-zinc-600 dark:text-zinc-400">
+          <input type="checkbox" name={`split_${row.id}`} checked={split} onChange={(e) => setSplit(e.target.checked)} />
+          Split across accounts or shops
+        </label>
+        {split && <SplitRows row={row} accounts={accounts} shops={shops} />}
+        {offerRule && !split && (
           <label className="mt-1 flex flex-wrap items-center gap-1 text-xs text-zinc-600 dark:text-zinc-400">
             <input type="checkbox" name={`rule_${row.id}`} defaultChecked={changed} />
             Save as a rule: contains
