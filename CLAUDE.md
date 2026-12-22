@@ -1095,13 +1095,6 @@ are what screens show (`maskedTaxId`: •••-••-6789, ••-•••678
 - The Bank page has the bank statement import built in (same `BankImport` and actions as
   Transactions → Import), shown when one company is selected and the user is a member or above.
 
-## Known out-of-date docs (fix when touching them)
-
-- [docs/README.md](docs/README.md) says Auth.js and Recharts are "planned"; we use Better Auth
-  and our own SVG charts.
-- [prisma/README.md](prisma/README.md) and the README folder table say the database is
-  "coming soon"; it exists.
-
 ## Going online (decided 2026-12-19)
 
 [docs/DEPLOY.md](docs/DEPLOY.md) is the guide (rehearsed against an empty database with the
