@@ -8,6 +8,7 @@ import { hasRole } from "@/lib/roles";
 import { requireRole } from "@/lib/session";
 import {
   createLiveDepositFile,
+  createPrenoteFile,
   DirectDepositError,
   directDepositSettings,
   saveAchSettings,
@@ -104,6 +105,20 @@ export async function createDepositFileAction(_prev: DdState, form: FormData): P
     throw e;
   }
   redirect(`/payroll/runs/${runId}/direct-deposit?made=${fileId}`);
+}
+
+/** A real prenote file for accounts that have none (owners, switch on). */
+export async function createPrenoteFileAction(_prev: DdState, form: FormData): Promise<DdState> {
+  const ctx = await requireRole("OWNER");
+  const entityId = text(form, "entityId");
+  let fileId: string;
+  try {
+    fileId = await createPrenoteFile({ organizationId: ctx.organization.id, actorId: ctx.user.id, isOwner: hasRole(ctx.role, "OWNER"), entityId });
+  } catch (e) {
+    if (e instanceof DirectDepositError) return { error: e.message };
+    throw e;
+  }
+  redirect(`/payroll/settings?${new URLSearchParams({ entity: entityId, prenote: fileId })}#prenotes`);
 }
 
 /** Pay stubs by email: only while direct deposit is live, and only once an email service is set up. */

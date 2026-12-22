@@ -197,6 +197,22 @@ describe("NACHA file", () => {
     expect(() => buildAchFile({ ...input(true), entries: [{ ...input(true).entries[0], account: { routing: "123456789", account: "1234", type: "CHECKING" } }] })).toThrow();
   });
 
+  it("makes prenote files: $0 entries with codes 23 and 33", async () => {
+    const { prenoteStatus } = await import("@/modules/payroll/nacha");
+    const base = input(true);
+    const file = buildAchFile({ ...base, prenote: true, entries: base.entries.map((e) => ({ ...e, cents: 0n })) });
+    const entries = file.lines.filter((l) => l[0] === "6");
+    expect(entries.map((l) => l.slice(1, 3))).toEqual(["23", "33", "23"]);
+    expect(entries.every((l) => l.slice(29, 39) === "0000000000")).toBe(true);
+    expect(file.lines[1].slice(53, 63)).toBe("PRENOTE   ");
+    expect(file.totalCents).toBe(0n);
+    expect(file.filename).toBe("prenote-2026-12-22-A.ach");
+    expect(() => buildAchFile({ ...base, prenote: true })).toThrow("Prenotes are always $0.");
+    expect(prenoteStatus(null, "2026-12-22")).toEqual({ kind: "none" });
+    expect(prenoteStatus("2026-12-22", "2026-12-23")).toEqual({ kind: "waiting", clearOn: "2026-12-28" }); // skips Christmas and the weekend
+    expect(prenoteStatus("2026-12-22", "2026-12-28")).toEqual({ kind: "clear" });
+  });
+
   it("gives each same-day file its own modifier, and ENABLE confirms", () => {
     expect(fileIdModifier(0)).toBe("A");
     expect(fileIdModifier(25)).toBe("Z");

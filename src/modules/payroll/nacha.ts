@@ -187,6 +187,8 @@ export type AchFileInput = {
   /** The pay date, shown to employees ("descriptive date"). */
   payDate: string;
   entries: AchEntry[];
+  /** Prenotes: $0 entries (codes 23 / 33) that only check each account; no money moves. */
+  prenote?: boolean;
 };
 
 export type AchFile = { text: string; lines: string[]; entryCount: number; totalCents: bigint; entryHash: string; filename: string };
@@ -212,15 +214,15 @@ export function buildAchFile(input: AchFileInput): AchFile {
   // 5: Batch header (PPD, credits only)
   lines.push(
     "5" + "220" + alpha(c.companyName, 16) + alpha(input.live ? "" : "TEST DO NOT UPLOAD", 20) + alpha(c.companyId, 10) + "PPD" +
-      alpha(input.live ? "PAYROLL" : "TEST ONLY", 10) + yymmdd(input.payDate) + yymmdd(input.effectiveDate) + "   " + "1" + odfi + num(batchNumber, 7),
+      alpha(!input.live ? "TEST ONLY" : input.prenote ? "PRENOTE" : "PAYROLL", 10) + yymmdd(input.payDate) + yymmdd(input.effectiveDate) + "   " + "1" + odfi + num(batchNumber, 7),
   );
   // 6: one entry per deposit
   let hash = 0n;
   let total = 0n;
   input.entries.forEach((e, i) => {
-    if (e.cents <= 0n) throw new Error("Every deposit must be more than $0.");
+    if (input.prenote ? e.cents !== 0n : e.cents <= 0n) throw new Error(input.prenote ? "Prenotes are always $0." : "Every deposit must be more than $0.");
     if (!abaValid(e.account.routing)) throw new Error("An employee's routing number isn't valid.");
-    const code = e.account.type === "SAVINGS" ? "32" : "22";
+    const code = input.prenote ? (e.account.type === "SAVINGS" ? "33" : "23") : e.account.type === "SAVINGS" ? "32" : "22";
     const rdfi = e.account.routing.slice(0, 8);
     hash += BigInt(rdfi);
     total += e.cents;
@@ -240,7 +242,7 @@ export function buildAchFile(input: AchFileInput): AchFile {
   while (lines.length % 10 !== 0) lines.push("9".repeat(94));
   for (const l of lines) if (l.length !== 94) throw new Error(`A line is ${l.length} characters, not 94.`);
 
-  const filename = `${input.live ? "" : "TEST-DO-NOT-UPLOAD-"}payroll-${input.payDate}-${input.fileIdModifier}.ach`;
+  const filename = `${input.live ? "" : "TEST-DO-NOT-UPLOAD-"}${input.prenote ? "prenote" : "payroll"}-${input.prenote ? input.createdDate : input.payDate}-${input.fileIdModifier}.ach`;
   return { text: lines.join("\r\n") + "\r\n", lines, entryCount: count, totalCents: total, entryHash, filename };
 }
 
@@ -295,4 +297,16 @@ export function whyNoLiveFile(p: { switchOn: boolean; isOwner: boolean; runStatu
   if (!p.achReady) return "Enter your bank's ACH details in Payroll → Settings first.";
   if (p.lockedAlready && !p.reissueReason?.trim()) return "A real file was already made for this run. To make another, say why (e.g. a deposit the bank returned).";
   return null;
+}
+
+// ─── Prenotes ────────────────────────────────────────────────────────────────
+
+/** Banking days a prenote should have before the first real deposit to that account (NACHA rule). */
+export const PRENOTE_BANKING_DAYS = 3;
+
+/** Where an account stands: no prenote yet, prenote sent but not yet 3 banking days old, or clear. */
+export function prenoteStatus(sentOn: string | null, today: string): { kind: "none" } | { kind: "waiting"; clearOn: string } | { kind: "clear" } {
+  if (!sentOn) return { kind: "none" };
+  const clearOn = bankingDaysAfter(sentOn, PRENOTE_BANKING_DAYS);
+  return today >= clearOn ? { kind: "clear" } : { kind: "waiting", clearOn };
 }

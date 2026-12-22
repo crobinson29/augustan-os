@@ -3,8 +3,8 @@ import { Suspense } from "react";
 import { PageHeader } from "@/components/page-header";
 import { hasRole } from "@/lib/roles";
 import { requireMember } from "@/lib/session";
-import { directDepositSettings } from "@/modules/payroll/direct-deposit-data";
-import { AchForm, LiveSwitch, TrialBanner } from "../direct-deposit-forms";
+import { directDepositSettings, prenoteOverview } from "@/modules/payroll/direct-deposit-data";
+import { AchForm, LiveSwitch, MakePrenoteFile, TrialBanner } from "../direct-deposit-forms";
 import { stateOptions } from "@/modules/payroll/employees";
 import { minimumWageFor } from "@/modules/payroll/paycheck";
 import { loadPayrollSettings, todayText } from "@/modules/payroll/payroll-data";
@@ -38,7 +38,7 @@ async function SettingsView({ searchParams }: { searchParams: PageProps<"/payrol
     ...stateOptions(rates).map((s) => ({ value: s.code, label: `${s.name} (${perHour(minimumWageFor(s.code, rates))})` })),
   ];
   const bps = settings.stateUnemploymentRateBps;
-  const dd = await directDepositSettings(organization.id, entity.id);
+  const [dd, prenotes] = await Promise.all([directDepositSettings(organization.id, entity.id), prenoteOverview(organization.id, entity.id)]);
   const owner = hasRole(role, "OWNER");
   return (
     <div className="mt-6 flex max-w-3xl flex-col gap-4">
@@ -75,6 +75,52 @@ async function SettingsView({ searchParams }: { searchParams: PageProps<"/payrol
               your bank. {owner ? "" : "Only an owner can change these."}
             </p>
             <AchForm entityId={entity.id} initial={dd.ach} canChange={owner} />
+            <div id="prenotes" className="flex flex-col gap-2 border-t border-line pt-4">
+              <h3 className="text-sm font-semibold text-ink">Prenotes</h3>
+              <p className="text-sm text-muted">
+                A prenote is a $0 entry your bank passes to each employee&apos;s bank to check the account number, so a typo is caught before a
+                real paycheck bounces. Send one for each new account at least 3 banking days before its first real deposit. Optional, but banks
+                recommend it. Changing an account&apos;s number clears its prenote.
+              </p>
+              {one(params.prenote) ? (
+                <p role="status" className="rounded-lg bg-good-soft px-3 py-2 text-sm text-good">
+                  Prenote file made. <a href={`/payroll/prenotes/file?id=${encodeURIComponent(one(params.prenote)!)}`} className="font-medium underline">Download it</a> and upload it to your bank.
+                </p>
+              ) : null}
+              {prenotes.accounts.length === 0 ? (
+                <p className="text-sm text-muted">No working employee has a bank account on file yet.</p>
+              ) : (
+                <ul className="text-sm">
+                  {prenotes.accounts.map((a) => (
+                    <li key={a.id}>
+                      {a.name} · account {a.slot} ••{a.last4} ·{" "}
+                      {a.status.kind === "none" ? (
+                        <span className="text-warn">no prenote yet</span>
+                      ) : a.status.kind === "waiting" ? (
+                        <span className="text-muted">prenote sent, clear from {a.status.clearOn}</span>
+                      ) : (
+                        <span className="text-good">prenote clear</span>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {owner && dd.live ? (
+                <MakePrenoteFile entityId={entity.id} count={prenotes.accounts.filter((a) => a.status.kind === "none").length} />
+              ) : (
+                <p className="text-xs text-muted">{owner ? "Prenote files are real bank files: turn direct deposit on first." : "Only an owner can make prenote files."}</p>
+              )}
+              {owner && prenotes.files.length ? (
+                <ul className="text-xs text-muted">
+                  {prenotes.files.map((f) => (
+                    <li key={f.id}>
+                      {f.createdDate} · {f.entryCount} account{f.entryCount === 1 ? "" : "s"} ·{" "}
+                      <a href={`/payroll/prenotes/file?id=${f.id}`} className="underline">{f.filename}</a>
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+            </div>
           </>
         ) : (
           <p className="text-sm text-muted">Save the settings above first.</p>

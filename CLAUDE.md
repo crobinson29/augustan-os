@@ -934,7 +934,12 @@ ACH/NACHA files for approved pay runs, behind a safety switch. Pure rules in [na
 - **Email pay stubs** shows only while live: `emailPayStubs` (stub-email-data.ts) sends each person in the run their own stub PDF to the
   email on their employee page (outbox kind `pay-stub:<line id>`; already-sent paychecks skipped, so it retries only failures; ~2 a
   second for Resend free; the page has maxDuration 60), audited with counts only.
-- Not done: sending files to the bank automatically (needs the bank's SFTP/API), prenotes, returns (R01…) handling, debits.
+- **Prenotes** (Payroll → Settings → Direct deposit → Prenotes; migration `prenotes`): each working employee's account shows no prenote yet /
+  sent, clear from <date> (`prenoteStatus`, `PRENOTE_BANKING_DAYS` = 3) / clear. **Make prenote file** (owners, switch on, ACH ready;
+  `createPrenoteFile`, same advisory lock and file ID modifiers as deposit files) builds $0 entries with codes 23 / 33 (`buildAchFile` with
+  `prenote: true`, batch "PRENOTE"), saves it sealed in `prenote_files`, marks the accounts (`EmployeeBankAccount.prenoteSentAt`, cleared when
+  the number changes); owners download it at `/payroll/prenotes/file?id=` (audited). Prenotes never block a deposit.
+- Not done: sending files to the bank automatically (needs the bank's SFTP/API), returns (R01…) handling, debits.
 
 ## Email (Resend, 2026-12-22, user choice)
 

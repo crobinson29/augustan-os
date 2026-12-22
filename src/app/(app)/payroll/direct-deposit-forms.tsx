@@ -4,6 +4,7 @@ import { useActionState, useState } from "react";
 import { Field, FormError, inputClass } from "@/components/form";
 import {
   createDepositFileAction,
+  createPrenoteFileAction,
   emailPayStubsAction,
   saveAchSettingsAction,
   saveBankAccountsAction,
@@ -159,6 +160,27 @@ export function BankAccountsForm({ employeeId, first, second }: { employeeId: st
       <div>
         <button type="submit" disabled={pending} className={button}>
           {pending ? "Saving…" : "Save direct deposit"}
+        </button>
+      </div>
+    </form>
+  );
+}
+
+export function MakePrenoteFile({ entityId, count }: { entityId: string; count: number }) {
+  const [state, action, pending] = useActionState<DdState, FormData>(createPrenoteFileAction, {});
+  return (
+    <form
+      action={action}
+      onSubmit={(e) => {
+        if (!confirm(`Make a REAL prenote file for ${count} account${count === 1 ? "" : "s"}? No money moves.`)) e.preventDefault();
+      }}
+      className="flex flex-col gap-2"
+    >
+      <input type="hidden" name="entityId" value={entityId} />
+      <FormError message={state.error} />
+      <div>
+        <button type="submit" disabled={pending || count === 0} className={quiet}>
+          {pending ? "Making…" : `Make prenote file (${count})`}
         </button>
       </div>
     </form>
