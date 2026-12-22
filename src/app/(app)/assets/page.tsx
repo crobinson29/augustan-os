@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Suspense } from "react";
 import { PageHeader } from "@/components/page-header";
+import { AccountTabs } from "../accounts/account-tabs";
 import { db } from "@/lib/db";
 import { formatMoney, money } from "@/lib/money";
 import { hasRole } from "@/lib/roles";
@@ -18,6 +19,9 @@ export default function Page({ searchParams }: PageProps<"/assets">) {
   return (
     <>
       <PageHeader title="Fixed assets" description="Equipment and build-outs, what they're worth today, and each month's depreciation in the books." />
+      <div className="mt-4">
+        <AccountTabs active="assets" />
+      </div>
       <Suspense fallback={<p className="mt-6 text-sm text-zinc-500">Loading…</p>}>
         <Assets searchParams={searchParams} />
       </Suspense>

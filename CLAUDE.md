@@ -863,6 +863,15 @@ bookkeeping/tabs.tsx) and **Rules** (`/bookkeeping/rules`). Pure rules in [expen
   `franchise_fees` tool's answer and the page (which says how to turn them on), and refuses recording missing fees. Nothing
   is deleted; the calculations are unchanged.
 
+## Sidebar consolidated (2026-12-22, user request)
+
+Finance: Dashboard, Ask Augustan, Reports, Chart of accounts, Bank, Sales tax. Bookkeeping: Review queue, Reconcile, Journal
+entries, Month-end close. Business: Customers & vendors, Invoices, Bills, Inventory & purchasing, Documents, Schedule, Payroll.
+Folded-in pages keep their addresses and became tabs, and highlight their parent (`also` in app-sidebar.tsx): Daily flash
+(tab of Dashboard, `GroupTabs group="overview"` in src/components/group-tabs.tsx), Forecast and Calculators (in `ReportTabs`),
+Fixed assets (in `AccountTabs`), Loans (`GroupTabs group="banking"`, Bank's own tab is "Accounts & activity"), Rules (tab of
+Review queue), Purchasing (in `InventoryTabs`).
+
 ## Subscriptions by division (2026-12-21)
 
 Flow: create an account → set up the organization (Owner) → **Choose a plan** (`/plans`) → Stripe Checkout →

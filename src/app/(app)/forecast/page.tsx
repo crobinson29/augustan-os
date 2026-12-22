@@ -5,6 +5,7 @@ import { Suspense } from "react";
 import { GroupedBarChart } from "@/components/charts";
 import { inputClass } from "@/components/form";
 import { PageHeader } from "@/components/page-header";
+import { ReportTabs } from "../reports/report-parts";
 import { formatMoney, money } from "@/lib/money";
 import { hasRole } from "@/lib/roles";
 import { requireMember } from "@/lib/session";
@@ -27,6 +28,9 @@ export default function ForecastPage({ searchParams }: PageProps<"/forecast">) {
   return (
     <>
       <PageHeader title="Forecast" description="The next 12 months from the books' own seasons and trend, the next 13 weeks of cash, and next year's budget." />
+      <div className="mt-4">
+        <ReportTabs active="forecast" query="" />
+      </div>
       <Suspense fallback={<p className="mt-6 text-sm text-muted">Loading…</p>}>
         <Forecast searchParams={searchParams} />
       </Suspense>

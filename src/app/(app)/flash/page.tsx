@@ -5,6 +5,7 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { GroupedBarChart } from "@/components/charts";
 import { PageHeader } from "@/components/page-header";
+import { GroupTabs } from "@/components/group-tabs";
 import { db } from "@/lib/db";
 import { formatMoney, money } from "@/lib/money";
 import { requireMember } from "@/lib/session";
@@ -20,6 +21,7 @@ export default function FlashPage({ searchParams }: PageProps<"/flash">) {
   return (
     <>
       <PageHeader title="Daily flash" description="One day's sales by shop, against last week, last year and the budget." />
+      <GroupTabs group="overview" active="flash" />
       <Suspense fallback={<p className="mt-6 text-sm text-muted">Loading…</p>}>
         <Flash searchParams={searchParams} />
       </Suspense>

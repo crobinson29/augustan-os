@@ -3,6 +3,7 @@ import { Suspense } from "react";
 import { BarList } from "@/components/charts";
 import { inputClass } from "@/components/form";
 import { PageHeader } from "@/components/page-header";
+import { GroupTabs } from "@/components/group-tabs";
 import { db } from "@/lib/db";
 import { formatMoney, money } from "@/lib/money";
 import { hasRole } from "@/lib/roles";
@@ -36,6 +37,7 @@ export default function BankPage({ searchParams }: PageProps<"/bank">) {
   return (
     <>
       <PageHeader title="Bank" description="Your bank accounts and cards, and every dollar in and out." />
+      <GroupTabs group="banking" active="bank" />
       <Suspense fallback={<p className="mt-6 text-sm text-muted">Loading…</p>}>
         <BankView searchParams={searchParams} />
       </Suspense>

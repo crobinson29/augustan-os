@@ -6,13 +6,16 @@ import { formatMoney, money } from "@/lib/money";
 import type { ReportScope } from "@/modules/finance/report-data";
 import type { Period } from "@/modules/finance/reports";
 
-export type ReportTab = "pl" | "bs" | "cf" | "budget";
+export type ReportTab = "pl" | "bs" | "cf" | "budget" | "forecast" | "tools";
 
 const tabs: { key: ReportTab; label: string; href: string }[] = [
   { key: "pl", label: "Profit & loss", href: "/reports" },
   { key: "bs", label: "Balance sheet", href: "/reports/balance-sheet" },
   { key: "cf", label: "Cash flow", href: "/reports/cash-flow" },
   { key: "budget", label: "Budget vs actual", href: "/reports/budget" },
+  // Their own pages (no report dates in the address), shown with Reports in the sidebar.
+  { key: "forecast", label: "Forecast", href: "/forecast" },
+  { key: "tools", label: "Calculators", href: "/tools" },
 ];
 
 export function ReportTabs({ active, query }: { active: ReportTab; query: string }) {
@@ -21,7 +24,7 @@ export function ReportTabs({ active, query }: { active: ReportTab; query: string
       {tabs.map((t) => (
         <Link
           key={t.key}
-          href={`${t.href}?${query}`}
+          href={t.key === "forecast" || t.key === "tools" || !query ? t.href : `${t.href}?${query}`}
           aria-current={t.key === active ? "page" : undefined}
           className={
             t.key === active

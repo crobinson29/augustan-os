@@ -6,31 +6,26 @@ import { Suspense } from "react";
 import { Wordmark } from "@/components/brand";
 import { activeHref } from "@/lib/nav";
 
-type NavItem = { href: string; label: string };
+/** `also`: pages shown as tabs of this item (same addresses as before), which highlight it. */
+type NavItem = { href: string; label: string; also?: string[] };
 
 const sections: { title: string; items: NavItem[] }[] = [
   {
     title: "Finance",
     items: [
-      { href: "/", label: "Dashboard" },
-      { href: "/flash", label: "Daily flash" },
+      { href: "/", label: "Dashboard", also: ["/flash"] },
       { href: "/command", label: "Ask Augustan" },
-      { href: "/accounts", label: "Chart of accounts" },
-      { href: "/bank", label: "Bank" },
-      { href: "/loans", label: "Loans" },
+      { href: "/reports", label: "Reports", also: ["/forecast", "/tools"] },
+      { href: "/accounts", label: "Chart of accounts", also: ["/assets"] },
+      { href: "/bank", label: "Bank", also: ["/loans"] },
       { href: "/sales-tax", label: "Sales tax" },
-      { href: "/assets", label: "Fixed assets" },
-      { href: "/reports", label: "Reports" },
-      { href: "/forecast", label: "Forecast" },
-      { href: "/tools", label: "Calculators" },
     ],
   },
   {
     // The same pages as before at the same addresses, grouped for day-to-day bookkeeping.
     title: "Bookkeeping",
     items: [
-      { href: "/bookkeeping/review", label: "Review queue" },
-      { href: "/bookkeeping/rules", label: "Rules" },
+      { href: "/bookkeeping/review", label: "Review queue", also: ["/bookkeeping/rules"] },
       { href: "/bank/reconcile", label: "Reconcile" },
       { href: "/transactions", label: "Journal entries" },
       { href: "/accounts/month-end", label: "Month-end close" },
@@ -42,8 +37,7 @@ const sections: { title: string; items: NavItem[] }[] = [
       { href: "/customers", label: "Customers & vendors" },
       { href: "/invoices", label: "Invoices" },
       { href: "/bills", label: "Bills" },
-      { href: "/inventory", label: "Inventory & recipes" },
-      { href: "/purchasing", label: "Purchasing" },
+      { href: "/inventory", label: "Inventory & purchasing", also: ["/purchasing"] },
       { href: "/documents", label: "Documents" },
       { href: "/schedule", label: "Schedule" },
       { href: "/payroll", label: "Payroll" },
@@ -55,7 +49,9 @@ const sections: { title: string; items: NavItem[] }[] = [
   },
 ];
 
-const allHrefs = sections.flatMap((s) => s.items.map((i) => i.href));
+/** Every address that highlights an item, and the item it highlights. */
+const owners = new Map(sections.flatMap((s) => s.items.flatMap((i) => [i.href, ...(i.also ?? [])].map((h) => [h, i.href] as const))));
+const allHrefs = [...owners.keys()];
 
 /** The navy sidebar: name, a way back to the divisions, the menu, and who is signed in. */
 export function AppSidebar({ footer }: { footer?: React.ReactNode }) {
@@ -90,7 +86,8 @@ function ActiveNavMenu() {
 
 /** The menu: a column on wide screens, one scrolling row on phones. */
 function NavMenu({ pathname }: { pathname: string | null }) {
-  const current = activeHref(pathname, allHrefs);
+  const match = activeHref(pathname, allHrefs);
+  const current = match === null ? null : owners.get(match);
   return (
     <nav
       aria-label="Main"
