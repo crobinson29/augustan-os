@@ -73,7 +73,7 @@ async function seedOrg(label: "Alpha" | "Bravo", saleCents: bigint, ssn: string,
         name: `${label} Owner`,
         email: `owner@${lower}.isolation.test`,
       });
-      const org = await tx.organization.create({ data: { name: `${label} Test Group`, slug: `${lower}-isolation-test` } });
+      const org = await tx.organization.create({ data: { name: `${label} Test Group`, slug: `${lower}-isolation-test`, staffAppEnabled: true } });
       await tx.membership.create({ data: { userId: user.id, organizationId: org.id, role: "OWNER" } });
       const entity = await tx.entity.create({ data: { organizationId: org.id, name: `${label} Foods LLC` } });
       const location = await tx.location.create({ data: { entityId: entity.id, name: `${label} Main`, code: "S1" } });
@@ -159,6 +159,7 @@ async function seedOrg(label: "Alpha" | "Bravo", saleCents: bigint, ssn: string,
       });
       const timeOff = await tx.employeeTimeOff.create({ data: { employeeId: employee.id, fromDate: day("2027-01-04"), toDate: day("2027-01-05"), note: `${label} trip` } });
       const swap = await tx.shiftSwap.create({ data: { entityId: entity.id, locationId: location.id, date: day("2027-01-06"), startMinute: 600, endMinute: 900, fromEmployeeId: employee.id, toEmployeeId: employee.id, status: "TAKEN" } });
+      await tx.staffSession.create({ data: { employeeId: employee.id, digest: `${lower}-staff-session-digest`, expiresAt: new Date("2099-01-01T00:00:00Z") } });
       await tx.employeeAvailability.create({ data: { employeeId: employee.id, weekday: 1, startMinute: 540, endMinute: 1020 } });
       await tx.timeClockPin.create({ data: { entityId: entity.id, employeeId: employee.id, digest: pinDigest(pin, appKey("time-clock-pin"), entity.id) } });
       const payRun = await tx.payRun.create({

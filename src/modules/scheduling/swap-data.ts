@@ -21,6 +21,25 @@ async function publishedWeeks(locationIds: string[], from: string, to: string): 
   return new Set(weeks.map((w) => `${w.locationId}|${dayText(w.weekStart)}`));
 }
 
+/** Who is acting on swaps: a person at the tablet (PIN) or signed in to the staff app. */
+export type SwapActor = {
+  organizationId: string;
+  entityId: string;
+  /** The shop whose open offers they see and can take. */
+  locationId: string;
+  timeZone: string;
+  person: { id: string; firstName: string };
+  /** Recorded in the audit: the time clock used, or "staff-app". */
+  via: Record<string, string>;
+};
+
+async function actorFromTablet(token: string, typed: string, now: Date): Promise<{ error: string } | SwapActor> {
+  const who = await tabletPerson(token, typed, now);
+  if ("error" in who) return who;
+  const { clock, person } = who;
+  return { organizationId: clock.entity.organizationId, entityId: clock.entityId, locationId: clock.locationId, timeZone: clock.timeZone, person, via: { timeClockId: clock.id } };
+}
+
 export type TabletSchedule = {
   shifts: { id: string; label: string; shop: string; offered: boolean; canOffer: boolean }[];
   mine: { id: string; label: string; status: string; with: string | null; canWithdraw: boolean }[];
@@ -29,24 +48,28 @@ export type TabletSchedule = {
 
 /** What the tablet shows after a PIN: their published shifts for two weeks, their swaps, and shifts coworkers offer at this shop. */
 export async function tabletSchedule(token: string, typed: string, now = new Date()): Promise<{ error: string } | TabletSchedule> {
-  const who = await tabletPerson(token, typed, now);
-  if ("error" in who) return who;
-  const { clock, person } = who;
-  const { date: today, minute } = localTime(now, clock.timeZone);
-  const until = addDays(today, SWAP_DAYS_AHEAD);
+  const actor = await actorFromTablet(token, typed, now);
+  return "error" in actor ? actor : swapView(actor, now);
+}
+
+/** The person's published shifts for the next days, their open swaps, and shifts coworkers offer at their shop. */
+export async function swapView(actor: SwapActor, now = new Date(), daysAhead = SWAP_DAYS_AHEAD): Promise<TabletSchedule> {
+  const { person } = actor;
+  const { date: today, minute } = localTime(now, actor.timeZone);
+  const until = addDays(today, daysAhead);
   const [own, swaps, open, me] = await Promise.all([
     db.shift.findMany({
-      where: { employeeId: person.id, entityId: clock.entityId, kind: "SCHEDULED", date: { gte: day(today), lte: day(until) } },
+      where: { employeeId: person.id, entityId: actor.entityId, kind: "SCHEDULED", date: { gte: day(today), lte: day(until) } },
       orderBy: [{ date: "asc" }, { startMinute: "asc" }],
       include: { location: { select: { name: true } } },
     }),
     db.shiftSwap.findMany({
-      where: { entityId: clock.entityId, OR: [{ fromEmployeeId: person.id }, { toEmployeeId: person.id }], status: { in: ["OFFERED", "TAKEN"] } },
+      where: { entityId: actor.entityId, OR: [{ fromEmployeeId: person.id }, { toEmployeeId: person.id }], status: { in: ["OFFERED", "TAKEN"] } },
       orderBy: { date: "asc" },
       include: { fromEmployee: { select: { firstName: true } }, toEmployee: { select: { firstName: true } } },
     }),
     db.shiftSwap.findMany({
-      where: { locationId: clock.locationId, status: "OFFERED", fromEmployeeId: { not: person.id }, date: { gte: day(today) } },
+      where: { locationId: actor.locationId, status: "OFFERED", fromEmployeeId: { not: person.id }, date: { gte: day(today) } },
       orderBy: [{ date: "asc" }, { startMinute: "asc" }],
       include: { fromEmployee: { select: { firstName: true } } },
     }),
@@ -83,13 +106,16 @@ export async function tabletSchedule(token: string, typed: string, now = new Dat
 
 /** Offers one of the person's own upcoming shifts (published week). */
 export async function offerShift(token: string, typed: string, shiftId: string, now = new Date()): Promise<{ error: string } | { message: string }> {
-  const who = await tabletPerson(token, typed, now);
-  if ("error" in who) return who;
-  const { clock, person } = who;
-  const { date: today, minute } = localTime(now, clock.timeZone);
+  const actor = await actorFromTablet(token, typed, now);
+  return "error" in actor ? actor : offerAs(actor, shiftId, now);
+}
+
+export async function offerAs(actor: SwapActor, shiftId: string, now = new Date()): Promise<{ error: string } | { message: string }> {
+  const { person } = actor;
+  const { date: today, minute } = localTime(now, actor.timeZone);
   return db.$transaction(async (tx) => {
-    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`swap:${clock.entityId}`}))`;
-    const s = await tx.shift.findFirst({ where: { id: shiftId, employeeId: person.id, entityId: clock.entityId, kind: "SCHEDULED" } });
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`swap:${actor.entityId}`}))`;
+    const s = await tx.shift.findFirst({ where: { id: shiftId, employeeId: person.id, entityId: actor.entityId, kind: "SCHEDULED" } });
     if (!s) return { error: "That shift wasn't found. Enter your PIN again." };
     const d = datedOf(s);
     const week = await tx.scheduleWeek.findUnique({ where: { locationId_weekStart: { locationId: s.locationId, weekStart: day(weekStart(d.date)) } }, select: { publishedAt: true } });
@@ -98,49 +124,55 @@ export async function offerShift(token: string, typed: string, shiftId: string, 
     const already = await tx.shiftSwap.findFirst({ where: { fromEmployeeId: person.id, locationId: s.locationId, date: s.date, startMinute: s.startMinute, status: { in: ["OFFERED", "TAKEN"] } } });
     if (already) return { error: "You've already offered that shift." };
     const swap = await tx.shiftSwap.create({
-      data: { entityId: clock.entityId, locationId: s.locationId, date: s.date, startMinute: s.startMinute, endMinute: s.endMinute, breakMinutes: s.breakMinutes, fromEmployeeId: person.id },
+      data: { entityId: actor.entityId, locationId: s.locationId, date: s.date, startMinute: s.startMinute, endMinute: s.endMinute, breakMinutes: s.breakMinutes, fromEmployeeId: person.id },
     });
-    await recordAudit(tx, { organizationId: clock.entity.organizationId, actorId: null, action: "create", objectType: "ShiftSwap", objectId: swap.id, after: { from: person.id, date: d.date, start: d.start, end: d.end, timeClockId: clock.id } });
-    return { message: `Offered: ${shiftLabel(d)}. A coworker can take it here; a manager approves before it changes.` };
+    await recordAudit(tx, { organizationId: actor.organizationId, actorId: null, action: "create", objectType: "ShiftSwap", objectId: swap.id, after: { from: person.id, date: d.date, start: d.start, end: d.end, ...actor.via } });
+    return { message: `Offered: ${shiftLabel(d)}. A coworker can take it; a manager approves before it changes.` };
   });
 }
 
 /** Takes a shift a coworker offered at this shop. */
 export async function takeOffer(token: string, typed: string, swapId: string, now = new Date()): Promise<{ error: string } | { message: string }> {
-  const who = await tabletPerson(token, typed, now);
-  if ("error" in who) return who;
-  const { clock, person } = who;
-  const { date: today, minute } = localTime(now, clock.timeZone);
+  const actor = await actorFromTablet(token, typed, now);
+  return "error" in actor ? actor : takeAs(actor, swapId, now);
+}
+
+export async function takeAs(actor: SwapActor, swapId: string, now = new Date()): Promise<{ error: string } | { message: string }> {
+  const { person } = actor;
+  const { date: today, minute } = localTime(now, actor.timeZone);
   return db.$transaction(async (tx) => {
-    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`swap:${clock.entityId}`}))`;
-    const swap = await tx.shiftSwap.findFirst({ where: { id: swapId, locationId: clock.locationId, status: "OFFERED" } });
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`swap:${actor.entityId}`}))`;
+    const swap = await tx.shiftSwap.findFirst({ where: { id: swapId, locationId: actor.locationId, status: "OFFERED" } });
     if (!swap) return { error: "That shift isn't on offer any more." };
     const d = datedOf(swap);
     const [me, mine] = await Promise.all([
-      tx.employee.findFirst({ where: { id: person.id, entityId: clock.entityId }, select: { hiredOn: true, terminatedOn: true } }),
+      tx.employee.findFirst({ where: { id: person.id, entityId: actor.entityId }, select: { hiredOn: true, terminatedOn: true } }),
       tx.shift.findMany({ where: { employeeId: person.id, kind: "SCHEDULED", date: { gte: day(addDays(d.date, -1)), lte: day(addDays(d.date, 1)) } } }),
     ]);
     const employed = !!me && employedDuring({ hiredOn: dayText(me.hiredOn), terminatedOn: me.terminatedOn ? dayText(me.terminatedOn) : null }, d.date, d.date);
     const problem = takeProblem({ offer: d, offeredBy: swap.fromEmployeeId, taker: person.id, employed, takerShifts: mine.map(datedOf), today, nowMinute: minute });
     if (problem) return { error: problem };
     await tx.shiftSwap.update({ where: { id: swap.id }, data: { status: "TAKEN", toEmployeeId: person.id, takenAt: now } });
-    await recordAudit(tx, { organizationId: clock.entity.organizationId, actorId: null, action: "update", objectType: "ShiftSwap", objectId: swap.id, after: { takenBy: person.id, timeClockId: clock.id } });
+    await recordAudit(tx, { organizationId: actor.organizationId, actorId: null, action: "update", objectType: "ShiftSwap", objectId: swap.id, after: { takenBy: person.id, ...actor.via } });
     return { message: `You took ${shiftLabel(d)}. It's yours once a manager approves.` };
   });
 }
 
 /** Withdraws: the person who offered takes it back, or the person who took it lets it go (back on offer). */
 export async function withdrawSwap(token: string, typed: string, swapId: string, now = new Date()): Promise<{ error: string } | { message: string }> {
-  const who = await tabletPerson(token, typed, now);
-  if ("error" in who) return who;
-  const { clock, person } = who;
+  const actor = await actorFromTablet(token, typed, now);
+  return "error" in actor ? actor : withdrawAs(actor, swapId);
+}
+
+export async function withdrawAs(actor: SwapActor, swapId: string): Promise<{ error: string } | { message: string }> {
+  const { person } = actor;
   return db.$transaction(async (tx) => {
-    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`swap:${clock.entityId}`}))`;
-    const swap = await tx.shiftSwap.findFirst({ where: { id: swapId, entityId: clock.entityId, status: { in: ["OFFERED", "TAKEN"] }, OR: [{ fromEmployeeId: person.id }, { toEmployeeId: person.id }] } });
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`swap:${actor.entityId}`}))`;
+    const swap = await tx.shiftSwap.findFirst({ where: { id: swapId, entityId: actor.entityId, status: { in: ["OFFERED", "TAKEN"] }, OR: [{ fromEmployeeId: person.id }, { toEmployeeId: person.id }] } });
     if (!swap) return { error: "That swap wasn't found." };
     const offeredByMe = swap.fromEmployeeId === person.id;
     await tx.shiftSwap.update({ where: { id: swap.id }, data: offeredByMe ? { status: "WITHDRAWN" } : { status: "OFFERED", toEmployeeId: null, takenAt: null } });
-    await recordAudit(tx, { organizationId: clock.entity.organizationId, actorId: null, action: "update", objectType: "ShiftSwap", objectId: swap.id, after: { withdrawnBy: person.id, timeClockId: clock.id } });
+    await recordAudit(tx, { organizationId: actor.organizationId, actorId: null, action: "update", objectType: "ShiftSwap", objectId: swap.id, after: { withdrawnBy: person.id, ...actor.via } });
     return { message: offeredByMe ? "Your offer is withdrawn: the shift stays yours." : "You let it go: it's on offer again." };
   });
 }

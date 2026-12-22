@@ -9,7 +9,7 @@ import { join, relative } from "node:path";
 import { describe, expect, it } from "vitest";
 
 const root = join(process.cwd(), "src", "app");
-const CHECK = /\b(requireMember|requireRole|requireUser|requirePlatformAdmin)\(/;
+const CHECK = /\b(requireMember|requireRole|requireUser|requirePlatformAdmin|requireStaff)\(/;
 
 function files(dir: string, out: string[] = []): string[] {
   for (const name of readdirSync(dir)) {
@@ -45,6 +45,10 @@ const EXEMPT: Record<string, string> = {
   "src/app/(auth)/sign-in/actions.ts#signInAsDemo": "Signs in the demo account; refused in production.",
   "src/app/clock/[token]/actions.ts#clockAction":
     "The time clock tablet: no one signs in there. It checks the clock link code (only its SHA-256 is stored) and the employee PIN at that clock company instead, and can only clock that person in or out.",
+  "src/app/staff/actions.ts#requestLinkAction":
+    "The staff app's sign-in page: emails a one-time link to the address on an employee page. Same answer whether or not anyone matched; at most 3 links an hour per person.",
+  "src/app/staff/actions.ts#redeemLinkAction":
+    "Uses a one-time sign-in link (only its SHA-256 is stored, 30 minutes, claimed once) to start a staff session.",
 };
 
 describe("access checks", () => {
@@ -107,5 +111,20 @@ describe("access checks", () => {
       if (risky.length > 0 || (!usesLoader && !readsNothing)) missing.push(rel(file));
     }
     expect(missing).toEqual([]);
+  });
+
+  it("staff app pages check the staff session and never use member sign-in or business loaders", () => {
+    const staffFiles = all.filter((f) => rel(f).startsWith("src/app/staff/"));
+    expect(staffFiles.length).toBeGreaterThan(0);
+    const allowed = ["@/lib/staff-session", "@/modules/scheduling/staff-view-data", "@/modules/scheduling/staff-auth-data", "@/modules/scheduling/swap-data"];
+    const problems: string[] = [];
+    for (const file of staffFiles) {
+      const source = read(file);
+      const imports = [...source.matchAll(/from\s+["']([^"']+)["']/g)].map((m) => m[1]);
+      for (const i of imports) if ((i === "@/lib/db" || i === "@/lib/session" || /-data$/.test(i)) && !allowed.includes(i)) problems.push(`${rel(file)} imports ${i}`);
+      const open = /\/(sign-in|link\/\[token\])\/page\.tsx$|layout\.tsx$|staff-forms\.tsx$|actions\.ts$/.test(rel(file));
+      if (/page\.tsx$/.test(file) && !open && !/\brequireStaff\(/.test(source)) problems.push(`${rel(file)} has no requireStaff()`);
+    }
+    expect(problems).toEqual([]);
   });
 });

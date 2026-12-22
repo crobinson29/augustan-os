@@ -706,8 +706,21 @@ Bills (`/bills`) gained, with pure rules in [bills.ts](src/modules/operations/bi
   `clockAction` (no new public action). The swap keeps a copy of the shift. Schedule page → **Shift swaps**: members Approve (the matching shift
   moves to the taker, the week counts as changed since published; cancelled if the shift is gone, refused if the taker now overlaps) or Decline.
   Audited (ShiftSwap; tablet changes with no actor).
-- Not done: photos at clock-in, location checks (the tablet stays at the shop), staff seeing schedules from home (would need staff accounts), texting
-  the schedule (needs a paid service).
+- **Staff app on phones** (user choice 2026-12-22, replacing "tablet only"): `/staff` (own layout, phone-first, add to home screen via
+  public/staff/manifest.webmanifest). Staff have **no password and no Better Auth account**: `/staff/sign-in` emails a one-time link (30 min,
+  used once, at most 3 an hour per person, same answer whether or not the email matched) to the email on their employee page; `/staff/link/<code>`
+  only signs in on a button tap (email scanners open links), then a 60-day session of their own (tables `staff_login_tokens`, `staff_sessions`,
+  only SHA-256 digests stored; cookie `augustan_staff`, httpOnly, path /staff). `Organization.staffAppEnabled` (default off, migration `staff_app`).
+  Every /staff page and action starts with `requireStaff()` ([staff-session.ts](src/lib/staff-session.ts); `connection()` first), which refuses
+  expired sessions, people no longer employed and organizations with the app off; a staff session never opens any other page (proxy lists /staff
+  as public; access-checks.test.ts accepts requireStaff and checks staff pages import no member session or business loaders). They see their own
+  shifts in **published** weeks for 27 days (all shops), who works with them (first name + last initial, same shop, overlapping, `workingWith`),
+  and swaps (offer / take at their home shop / withdraw: the swap functions take a `SwapActor` (`offerAs`, `takeAs`, `withdrawAs`, `swapView`
+  in swap-data.ts; the tablet builds one from the PIN). Never pay. Time zone: the home shop's time clock, else the POS connection, else UTC.
+  Rules in [staff-app.ts](src/modules/scheduling/staff-app.ts) (tests in `tests/staff-app.test.ts`), data in staff-auth-data.ts and staff-view-data.ts.
+  **Schedule → Staff app** tab (`/schedule/staff-app`): admins turn it on/off (audited StaffApp), email links to one person or everyone
+  (outbox kind `staff-link:<employee>`, link never kept), and sign a person's phones out; everyone sees who has an email and phones signed in.
+- Not done: photos at clock-in, location checks (the tablet stays at the shop), push notifications, texting the schedule (needs a paid service).
 
 ## Module 7: forecasting (2026-12-21)
 

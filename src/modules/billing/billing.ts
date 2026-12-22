@@ -6,7 +6,7 @@ import type { DivisionStatus, SubscriptionStatus } from "@/generated/prisma/enum
 
 /** Addresses anyone signed in may open whatever their subscriptions: choosing and paying for a
  *  plan, billing, their password, and the pages around signing in. */
-const OPEN_PATHS = ["/os", "/divisions", "/plans", "/platform", "/settings/billing", "/billing", "/account", "/onboarding", "/sign-in", "/sign-up", "/clock", "/record-not-found", "/api/"];
+const OPEN_PATHS = ["/os", "/divisions", "/plans", "/platform", "/settings/billing", "/billing", "/account", "/onboarding", "/sign-in", "/sign-up", "/clock", "/staff", "/record-not-found", "/api/"];
 
 /** The division a signed-in page belongs to, or null when it needs none. Every other signed-in
  *  page is Finance for now; later divisions add their own prefixes here. */

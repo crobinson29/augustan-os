@@ -1,4 +1,4 @@
-// The tabs of Schedule: the plan, Availability (when people can work), Timecards (the hours actually worked) and the Time clock.
+// The tabs of Schedule: the plan, Availability (when people can work), Timecards (the hours actually worked), the Time clock and the Staff app (schedules on phones).
 import Link from "next/link";
 
 const tabs = [
@@ -6,6 +6,7 @@ const tabs = [
   { key: "availability", label: "Availability", href: "/schedule/availability" },
   { key: "timecards", label: "Timecards", href: "/schedule/timecards" },
   { key: "clock", label: "Time clock", href: "/schedule/time-clock" },
+  { key: "staff", label: "Staff app", href: "/schedule/staff-app" },
 ] as const;
 
 export function ScheduleTabs({ active, query }: { active: (typeof tabs)[number]["key"]; query: Record<string, string> }) {

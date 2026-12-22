@@ -1,0 +1,10 @@
+{
+  "name": "My schedule",
+  "short_name": "Schedule",
+  "start_url": "/staff",
+  "scope": "/staff",
+  "display": "standalone",
+  "background_color": "#f5f6f8",
+  "theme_color": "#0b1220",
+  "icons": [{ "src": "/staff/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
+}
