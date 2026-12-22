@@ -33,7 +33,7 @@ export async function queueChoices(organizationId: string, entityId: string) {
       name: true,
       currency: true,
       accounts: { where: { archivedAt: null }, select: { id: true, code: true, name: true, type: true }, orderBy: { code: "asc" } },
-      locations: { select: { id: true, name: true, code: true }, orderBy: [{ code: "asc" }, { name: "asc" }] },
+      locations: { where: { archivedAt: null }, select: { id: true, name: true, code: true }, orderBy: [{ code: "asc" }, { name: "asc" }] },
     },
   });
   if (!entity) return null;

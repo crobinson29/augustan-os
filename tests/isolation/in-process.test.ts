@@ -186,6 +186,7 @@ describe("server actions handed Bravo's IDs", () => {
     const accounts = await r("@/app/(app)/accounts/actions");
     const closed = await r("@/app/(app)/settings/closed-days/actions");
     const settings = await r("@/app/(app)/settings/actions");
+    const orgSettings = await r("@/app/(app)/settings/organization-actions");
     const pos = await r("@/app/(app)/settings/connections/toast-actions");
     const schedule = await r("@/app/(app)/schedule/actions");
     const timecards = await r("@/app/(app)/schedule/timecards/actions");
@@ -231,6 +232,12 @@ describe("server actions handed Bravo's IDs", () => {
       ["closed weekdays for Bravo's shop", closed.closedWeekdaysAction, { locationId: b.locationId, weekday: ["0", "1"] }],
       ["add Bravo's owner as a member", settings.addMember, { email: b.email, name: "Someone", role: "VIEWER" }],
       ["email a password link to Bravo's member", settings.emailPasswordLink, { membershipId: bravoMembership }],
+      ["change the role of Bravo's member", orgSettings.changeMember, { membershipId: bravoMembership, role: "VIEWER" }],
+      ["remove Bravo's member", orgSettings.changeMember, { membershipId: bravoMembership, role: "remove" }],
+      ["rename Bravo's company", orgSettings.saveCompany, { id: b.entityId, name: "Taken over" }],
+      ["add a shop to Bravo's company", orgSettings.saveShop, { entityId: b.entityId, name: "Taken over" }],
+      ["rename Bravo's shop", orgSettings.saveShop, { entityId: a.entityId, id: b.locationId, name: "Taken over" }],
+      ["archive Bravo's shop", orgSettings.setShopArchived, { id: b.locationId, archive: "1" }],
       ["link POS IDs in Bravo's company", pos.saveToastShops, { entityId: b.entityId }],
       ["schedule target in Bravo's company", schedule.targetLaborAction, { entity: b.entityId, shop: b.locationId, week: "2026-11-09", target: "50" }],
       ["save timecards in Bravo's shop", timecards.saveTimecardsAction, { entity: b.entityId, shop: b.locationId, week: "2026-11-09" }],
