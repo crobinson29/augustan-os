@@ -274,6 +274,21 @@ export async function scheduledLaborOn(entityId: string, date: string, kind: Shi
   return out;
 }
 
+/** Scheduled minutes and wages per day and shop ("date|locationId") over a date range (overtime over each Monday week). */
+export async function scheduledLaborRange(entityId: string, from: string, to: string): Promise<Map<string, { minutes: number; wages: bigint }>> {
+  const first = addDays(from, -((new Date(`${from}T00:00:00Z`).getUTCDay() + 6) % 7));
+  const rows = await db.shift.findMany({ where: { entityId, kind: "SCHEDULED", date: { gte: day(first), lte: day(to) } } });
+  const info = await peopleInfo([...new Set(rows.map((r) => r.employeeId))]);
+  const out = new Map<string, { minutes: number; wages: bigint }>();
+  for (const c of costShifts(rows.map(planned), [...info.values()])) {
+    if (c.date < from || c.date > to) continue;
+    const k = `${c.date}|${c.locationId}`;
+    const t = out.get(k) ?? { minutes: 0, wages: 0n };
+    out.set(k, { minutes: t.minutes + c.minutes, wages: t.wages + c.wages });
+  }
+  return out;
+}
+
 /** Each person's shifts (all shops) in a date range, for filling a pay run's hours. */
 export async function shiftsByEmployee(entityId: string, from: string, to: string, kind: ShiftKind = "SCHEDULED"): Promise<Map<string, PlannedShift[]>> {
   const rows = await db.shift.findMany({ where: { entityId, kind, date: { gte: day(from), lte: day(to) } } });

@@ -15,6 +15,8 @@ import { budgetYears, cashLow, changeText, describeScenario, forecastMonths, for
 import { listScenarios } from "@/modules/finance/forecast-scenarios-data";
 import { lastFinishedDay, loadCashForecast, loadForecast } from "@/modules/finance/forecast-data";
 import { loadScope } from "@/modules/finance/report-data";
+import { loadDailyForecast } from "@/modules/finance/daily-forecast-data";
+import { canSeePayroll } from "../payroll/shared";
 import { deleteScenarioAction, saveAsBudgetAction, saveScenarioAction } from "./actions";
 
 const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?? "";
@@ -63,10 +65,12 @@ async function Forecast({ searchParams }: { searchParams: PageProps<"/forecast">
 
   const today = new Date().toISOString().slice(0, 10);
   const targets = forecastMonths(today);
-  const [{ rows, budget, monthsOfHistory }, cash, scenarios] = await Promise.all([
+  const showWages = canSeePayroll(role);
+  const [{ rows, budget, monthsOfHistory }, cash, scenarios, days] = await Promise.all([
     loadForecast(scope, shop?.id ?? null, today, targets, changes),
     shop ? Promise.resolve(null) : loadCashForecast(scope, today, changes),
     listScenarios(organization.id),
+    scope.entityIds.length === 1 ? loadDailyForecast(organization.id, scope.entityIds[0], shop?.id ?? null, today, showWages) : Promise.resolve(null),
   ]);
   const fmt = (c: bigint) => formatMoney(money(c, scope.currency));
   const whole = (c: bigint) => fmt(c).replace(/\.\d\d$/, "");
@@ -313,6 +317,55 @@ async function Forecast({ searchParams }: { searchParams: PageProps<"/forecast">
           average over the last 12 months (a yearly bill is spread out). A forecast is a guide, not a promise: check it against what you know is coming.
         </p>
       </section>
+
+      {days && days.shops.length > 0 ? (
+        <section id="days" className={`${card} overflow-x-auto`}>
+          <h2 className="text-sm font-semibold">Next 14 days{shop ? `: ${shop.name}` : ""}</h2>
+          <p className="mb-3 text-xs text-muted">
+            Expected net sales: the same weekday last year × each shop&apos;s last 4 weeks against a year earlier
+            {days.shops.some((s) => s.trendBp !== 0)
+              ? ` (${days.shops.map((s) => `${s.name} ${s.trendBp >= 0 ? "+" : "−"}${formatBps(Math.abs(s.trendBp))}`).join(", ")})`
+              : " (not enough sales in the last 4 weeks for a trend, so last year as it was)"}
+            ; the budget when last year has nothing, else the same weekday in recent weeks.
+            Hours{showWages ? ", wages and labor %" : ""} come from the{" "}
+            <Link href="/schedule" className="text-accent hover:underline">schedule</Link>
+            {showWages ? " (pay rate of the day, overtime over 40 hours a week; no employer taxes or tips)" : ""}.
+          </p>
+          <table className="w-full text-sm tabular-nums">
+            <thead>
+              <tr className="border-b border-line text-left text-xs text-muted">
+                <th className="py-1.5 pr-3 font-medium">Day</th>
+                <th className="py-1.5 pr-3 text-right font-medium">Expected sales</th>
+                <th className="py-1.5 pr-3 text-right font-medium">Scheduled hours</th>
+                {showWages ? <th className="py-1.5 pr-3 text-right font-medium">Wages</th> : null}
+                {showWages ? <th className="py-1.5 pr-3 text-right font-medium">Labor %</th> : null}
+                <th className="py-1.5 font-medium">Note</th>
+              </tr>
+            </thead>
+            <tbody>
+              {days.rows.map((r) => {
+                const note = days.notes.find((n) => n.date === r.date);
+                const bases = [...new Set([...r.shops.values()].flatMap((c) => (c.sales ? [c.sales.basis] : [])))];
+                const over = days.targetBp !== null && r.laborBp !== null && r.laborBp > days.targetBp;
+                return (
+                  <tr key={r.date} className="border-b border-line/60">
+                    <td className="py-1.5 pr-3">{new Date(`${r.date}T00:00:00Z`).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" })}</td>
+                    <td className="py-1.5 pr-3 text-right" title={bases.length ? `From ${bases.join(", ")}` : undefined}>
+                      {r.sales > 0n ? whole(r.sales) : "–"}
+                      {r.unknownShops > 0 && r.sales > 0n ? <span className="text-xs text-muted"> ({r.unknownShops} shop{r.unknownShops === 1 ? "" : "s"} unknown)</span> : null}
+                    </td>
+                    <td className="py-1.5 pr-3 text-right">{r.minutes ? (r.minutes / 60).toFixed(1) : "–"}</td>
+                    {showWages ? <td className="py-1.5 pr-3 text-right">{r.wages ? whole(r.wages) : "–"}</td> : null}
+                    {showWages ? <td className={`py-1.5 pr-3 text-right ${over ? "text-bad" : ""}`}>{r.laborBp === null || !r.wages ? "–" : formatBps(r.laborBp)}</td> : null}
+                    <td className={`py-1.5 text-xs ${note?.tone === "bad" ? "text-bad" : "text-warn"}`}>{note?.text ?? ""}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+          {showWages && days.targetBp !== null ? <p className="mt-2 text-xs text-muted">Labor target {formatBps(days.targetBp)} (set on the Schedule page).</p> : null}
+        </section>
+      ) : null}
 
       {cash ? (
         <section id="cash" className={`${card} overflow-x-auto`}>
