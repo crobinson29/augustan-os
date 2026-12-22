@@ -4,7 +4,9 @@ import { redirect } from "next/navigation";
 import { requireRole } from "@/lib/session";
 import { parseEntryDate } from "@/modules/finance/journal";
 import { PostingError } from "@/modules/finance/post-entry";
-import { readCost, readItem, readQuantity, readTargetPercent, type ItemText } from "@/modules/inventory/inventory";
+import { readCost, readItem, readMovement, readQuantity, readTargetPercent, type ItemText } from "@/modules/inventory/inventory";
+import { recordMovement, undoMovement } from "@/modules/inventory/movement-data";
+import { hasRole } from "@/lib/roles";
 import {
   createItem,
   deleteDraftCount,
@@ -177,5 +179,32 @@ export async function targetAction(form: FormData): Promise<void> {
     }
     await setTargetFoodCost(ctx.organization.id, ctx.user.id, entity, bp);
     return { path: `/inventory/recipes?entity=${entity}`, message: bp ? "Target saved." : "Target removed." };
+  });
+}
+
+/** Logs waste at a shop, or moves stock between shops (members). */
+export async function movementAction(form: FormData): Promise<void> {
+  const ctx = await requireRole("MEMBER");
+  const entity = text(form, "entityId");
+  const back = `/inventory/movements?entity=${entity}`;
+  await attempt(back, async () => {
+    const date = parseEntryDate(text(form, "date"));
+    if (!date) throw new PostingError("Enter the date.");
+    if (date > today()) throw new PostingError("The date can't be in the future.");
+    const r = readMovement({ kind: text(form, "kind"), itemId: text(form, "itemId"), from: text(form, "from"), to: text(form, "to"), quantity: text(form, "quantity"), reason: text(form, "reason") });
+    if ("error" in r) throw new PostingError(r.error);
+    const done = await recordMovement(ctx.organization.id, ctx.user.id, entity, date, r.values);
+    return { path: back, message: r.values.kind === "WASTE" ? `Waste of ${done.item} logged.` : `Transfer of ${done.item} recorded${done.entryId ? ", and its cost moved between the shops" : ""}.` };
+  });
+}
+
+/** Undoes a waste line (members) or a transfer (admins: it reverses an entry). */
+export async function undoMovementAction(form: FormData): Promise<void> {
+  const ctx = await requireRole("MEMBER");
+  const entity = text(form, "entityId");
+  const back = `/inventory/movements?entity=${entity}`;
+  await attempt(back, async () => {
+    await undoMovement(ctx.organization.id, ctx.user.id, text(form, "id"), today(), hasRole(ctx.role, "ADMIN"));
+    return { path: back, message: "Undone." };
   });
 }

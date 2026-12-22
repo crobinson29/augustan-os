@@ -14,6 +14,7 @@ import {
   makesLoop,
   readQuantity,
   usageBetweenCounts,
+  wasteByShop,
   whyNotFinish,
   type CostItem,
   type CostRecipe,
@@ -256,7 +257,7 @@ export async function usageSincePrevious(count: { id: string; entityId: string; 
   const accountIds = [...new Set(items.map((i) => i.accountId!))];
   const after = new Date(prev.date.getTime() + 86_400_000);
   const window = { date: { gte: after, lte: count.date }, kind: { notIn: ["INVENTORY", "YEAR_END_CLOSE"] as ("INVENTORY" | "YEAR_END_CLOSE")[] } };
-  const [bought, sold] = await Promise.all([
+  const [bought, sold, wasted] = await Promise.all([
     accountIds.length
       ? db.journalLine.aggregate({ where: { accountId: { in: accountIds }, locationId: count.locationId, entry: window }, _sum: { debit: true, credit: true } })
       : null,
@@ -264,10 +265,15 @@ export async function usageSincePrevious(count: { id: string; entityId: string; 
       where: { locationId: count.locationId, account: { group: { in: ["REVENUE", "CONTRA_REVENUE"] } }, entry: window },
       _sum: { debit: true, credit: true },
     }),
+    db.inventoryMovement.findMany({
+      where: { locationId: count.locationId, kind: "WASTE", undoneAt: null, date: { gte: after, lte: count.date } },
+      select: { kind: true, locationId: true, quantityMilli: true, unitCost: true, undoneAt: true },
+    }),
   ]);
+  const waste = wasteByShop(wasted).get(count.locationId) ?? 0n;
   const purchases = (bought?._sum.debit ?? 0n) - (bought?._sum.credit ?? 0n);
   const sales = (sold._sum.credit ?? 0n) - (sold._sum.debit ?? 0n);
-  return { previous: prev, purchases, sales, accounts: accountIds, ...usageBetweenCounts({ start: prev.value, purchases, end: count.value, sales }) };
+  return { previous: prev, purchases, sales, waste, accounts: accountIds, ...usageBetweenCounts({ start: prev.value, purchases, end: count.value, sales }) };
 }
 
 // ─── Recipes ────────────────────────────────────────────────────────────────

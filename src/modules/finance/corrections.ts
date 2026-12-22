@@ -9,7 +9,7 @@ import { MoneyError, parseMoney } from "@/lib/money";
 import type { LineDraft } from "./journal";
 
 /** Entries that are edited elsewhere (or not at all) and so can't be edited here. */
-export const notEditableKinds: readonly EntryKind[] = ["REVERSAL", "OPENING_BALANCE", "YEAR_END_CLOSE", "INVOICE", "BILL", "PAYMENT", "PAYROLL", "INVENTORY", "LOAN_PAYMENT", "SALES_TAX_PAYMENT", "DEPRECIATION", "ASSET_DISPOSAL"];
+export const notEditableKinds: readonly EntryKind[] = ["REVERSAL", "OPENING_BALANCE", "YEAR_END_CLOSE", "INVOICE", "BILL", "PAYMENT", "PAYROLL", "INVENTORY", "LOAN_PAYMENT", "SALES_TAX_PAYMENT", "DEPRECIATION", "ASSET_DISPOSAL", "STOCK_TRANSFER"];
 
 /** Why an entry can't be edited, or null when it can. */
 export function whyNotEditable(entry: { kind: EntryKind; reversed: boolean; corrected: boolean }): string | null {
@@ -36,6 +36,8 @@ export function whyNotEditable(entry: { kind: EntryKind; reversed: boolean; corr
       return "This records depreciation. To undo it, use Undo on Fixed assets (Finance → Fixed assets).";
     case "ASSET_DISPOSAL":
       return "This records selling or scrapping an asset. To undo it, use Undo on the asset (Finance → Fixed assets).";
+    case "STOCK_TRANSFER":
+      return "This records stock moved between shops. To undo it, use Undo on Inventory → Waste & transfers.";
     case "SALES_TAX_PAYMENT":
       return "This records a sales tax payment. To undo it, use Undo on Sales tax (Finance → Sales tax).";
     default:

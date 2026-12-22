@@ -137,3 +137,37 @@ describe("recipeCost", () => {
     expect(readTargetPercent("0")).toHaveProperty("error");
   });
 });
+
+describe("waste and transfers", () => {
+  const base = { kind: "WASTE", itemId: "i", from: "a", to: "", quantity: "1.5", reason: "  dropped   tub " };
+  it("reads waste", async () => {
+    const { readMovement } = await import("@/modules/inventory/inventory");
+    expect(readMovement(base)).toEqual({ values: { kind: "WASTE", itemId: "i", from: "a", to: null, quantityMilli: 1500n, reason: "dropped tub" } });
+  });
+  it("refuses bad lines", async () => {
+    const { readMovement } = await import("@/modules/inventory/inventory");
+    expect(readMovement({ ...base, quantity: "0" })).toHaveProperty("error");
+    expect(readMovement({ ...base, kind: "TRANSFER" })).toEqual({ error: "Choose the shop it went to." });
+    expect(readMovement({ ...base, kind: "TRANSFER", to: "a" })).toEqual({ error: "A transfer goes to a different shop." });
+    expect(readMovement({ ...base, kind: "x" })).toHaveProperty("error");
+  });
+  it("a transfer moves the cost between shops", async () => {
+    const { transferEntryLines } = await import("@/modules/inventory/inventory");
+    const lines = transferEntryLines({ accountId: "food", from: "a", to: "b", value: 4200n, memo: "m" });
+    expect(lines).toEqual([
+      { accountId: "food", locationId: "b", debit: 4200n, credit: 0n, memo: "m" },
+      { accountId: "food", locationId: "a", debit: 0n, credit: 4200n, memo: "m" },
+    ]);
+    expect(transferEntryLines({ accountId: "food", from: "a", to: "b", value: 0n, memo: "m" })).toEqual([]);
+  });
+  it("adds waste per shop, leaving out transfers and undone lines", async () => {
+    const { wasteByShop } = await import("@/modules/inventory/inventory");
+    const m = wasteByShop([
+      { kind: "WASTE", locationId: "a", quantityMilli: 2000n, unitCost: 1000n, undoneAt: null },
+      { kind: "WASTE", locationId: "a", quantityMilli: 500n, unitCost: 1000n, undoneAt: null },
+      { kind: "WASTE", locationId: "a", quantityMilli: 500n, unitCost: 1000n, undoneAt: new Date() },
+      { kind: "TRANSFER", locationId: "a", quantityMilli: 500n, unitCost: 1000n, undoneAt: null },
+    ]);
+    expect(m.get("a")).toBe(2500n);
+  });
+});

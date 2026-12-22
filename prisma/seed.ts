@@ -374,6 +374,8 @@ async function deleteDemoOrganization() {
     db.purchaseOrder.deleteMany({ where: { entity: { organizationId: org.id } } }),
     // Counts point at shops, recipe lines at items: both go before the company.
     db.inventoryCount.deleteMany({ where: { entity: { organizationId: org.id } } }),
+    // Waste and transfers point at items and shops.
+    db.inventoryMovement.deleteMany({ where: { entity: { organizationId: org.id } } }),
     db.recipeLine.deleteMany({ where: { recipe: { entity: { organizationId: org.id } } } }),
     db.recipe.deleteMany({ where: { entity: { organizationId: org.id } } }),
     db.inventoryItem.deleteMany({ where: { entity: { organizationId: org.id } } }),
