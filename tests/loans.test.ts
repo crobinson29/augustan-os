@@ -174,3 +174,48 @@ describe("the loan form", () => {
     expect(fixed).not.toHaveProperty("error");
   });
 });
+
+describe("extra payments", () => {
+  const level = { kind: "LEVEL" as const, principal: 1_200_000n, rateMilli: 6000, firstPaymentDate: "2026-01-15", termMonths: 12, payment: null };
+  it("an extra payment ends a level loan sooner with less interest", async () => {
+    const { loanSchedule, scheduleTotals } = await import("@/modules/finance/loans");
+    const base = loanSchedule(level);
+    const extra = loanSchedule(level, [{ date: "2026-03-01", amount: 300_000n }]);
+    if ("error" in base || "error" in extra) throw new Error("schedule");
+    expect(extra.rows.length).toBeLessThan(base.rows.length);
+    // The first two payments don't change; the same level payment continues.
+    expect(extra.rows.slice(0, 2)).toEqual(base.rows.slice(0, 2));
+    expect(extra.rows[2].payment).toBe(base.rows[2].payment);
+    expect(scheduleTotals(extra.rows).interest).toBeLessThan(scheduleTotals(base.rows).interest);
+    // Principal from the schedule plus the extra pays exactly what was borrowed.
+    expect(scheduleTotals(extra.rows).principal + 300_000n).toBe(1_200_000n);
+    expect(extra.rows.at(-1)!.balance).toBe(0n);
+  });
+  it("an extra on a payment's own date counts after that payment", async () => {
+    const { loanSchedule } = await import("@/modules/finance/loans");
+    const a = loanSchedule(level, [{ date: "2026-01-15", amount: 100_000n }]);
+    const b = loanSchedule(level);
+    if ("error" in a || "error" in b) throw new Error("schedule");
+    expect(a.rows[0]).toEqual(b.rows[0]);
+    expect(a.rows[1].interest).toBeLessThan(b.rows[1].interest);
+  });
+  it("an extra paying off everything stops the schedule", async () => {
+    const { loanSchedule } = await import("@/modules/finance/loans");
+    const s = loanSchedule({ kind: "FIXED_PRINCIPAL", principal: 300_000n, rateMilli: 0, firstPaymentDate: "2026-01-01", termMonths: null, payment: 100_000n }, [{ date: "2026-01-10", amount: 200_000n }]);
+    if ("error" in s) throw new Error("schedule");
+    expect(s.rows).toHaveLength(1);
+  });
+  it("checks when an extra can be recorded or undone", async () => {
+    const { extraPaymentProblem, undoExtraProblem, balanceAfter } = await import("@/modules/finance/loans");
+    const ok = { amount: 100n, date: "2026-03-01", owed: 1_000n, lastPaidDate: "2026-02-15", today: "2026-03-05" };
+    expect(extraPaymentProblem(ok)).toBeNull();
+    expect(extraPaymentProblem({ ...ok, amount: 0n })).toMatch(/Enter/);
+    expect(extraPaymentProblem({ ...ok, amount: 2_000n })).toMatch(/more than/);
+    expect(extraPaymentProblem({ ...ok, date: "2026-02-01" })).toMatch(/already in the books/);
+    expect(extraPaymentProblem({ ...ok, date: "2026-04-01" })).toMatch(/future/);
+    const rows = [{ number: 1, date: "2026-02-15", payment: 0n, interest: 0n, principal: 10n, balance: 0n }, { number: 2, date: "2026-03-15", payment: 0n, interest: 0n, principal: 10n, balance: 0n }];
+    expect(undoExtraProblem("2026-03-01", rows, new Set([1]))).toBeNull();
+    expect(undoExtraProblem("2026-03-01", rows, new Set([1, 2]))).toMatch(/#2/);
+    expect(balanceAfter(100n, rows, new Set([1]), 30n)).toBe(60n);
+  });
+});

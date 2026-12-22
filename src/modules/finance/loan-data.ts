@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import "server-only";
 import type { Prisma } from "@/generated/prisma/client";
 import { recordAudit } from "@/lib/audit";
@@ -5,6 +6,8 @@ import { db } from "@/lib/db";
 import type { MemberContext } from "@/lib/session";
 import {
   balanceAfter,
+  extraPaymentProblem,
+  undoExtraProblem,
   interestMoveLines,
   loanSchedule,
   nextToRecord,
@@ -40,11 +43,20 @@ export function termsOf(loan: LoanRow): LoanTerms {
   };
 }
 
-/** The schedule of a saved loan (its terms were checked when saved). */
-export function scheduleOf(loan: LoanRow): ScheduleRow[] {
-  const s = loanSchedule(termsOf(loan));
+type Extras = { extraPayments?: { date: Date; amount: bigint }[] };
+
+/** The schedule of a saved loan (its terms were checked when saved), with its extra payments. */
+export function scheduleOf(loan: LoanRow & Extras): ScheduleRow[] {
+  const s = loanSchedule(termsOf(loan), (loan.extraPayments ?? []).map((e) => ({ date: dayText(e.date), amount: e.amount })));
   return "error" in s ? [] : s.rows;
 }
+
+/** Extra principal paid on a loan, in total. */
+export function extraPaidOf(loan: Extras): bigint {
+  return (loan.extraPayments ?? []).reduce((t, e) => t + e.amount, 0n);
+}
+
+const extrasSelect = { extraPayments: { select: { date: true, amount: true } } } as const;
 
 /** Accounts a loan can use, for the form: liabilities, expenses (interest) and bank/cash accounts. */
 export async function loanAccountChoices(entityId: string) {
@@ -216,14 +228,14 @@ export async function loanList(organizationId: string, entityId: string, today: 
   const loans = await db.loan.findMany({
     where: { entityId, entity: { organizationId } },
     orderBy: [{ archivedAt: { sort: "asc", nulls: "first" } }, { name: "asc" }],
-    include: { payments: { select: { number: true } }, loanAccount: { select: { id: true, code: true, name: true } } },
+    include: { payments: { select: { number: true } }, ...extrasSelect, loanAccount: { select: { id: true, code: true, name: true } } },
   });
   return loans.map((loan) => {
     const rows = scheduleOf(loan);
     const paid = new Set(loan.payments.map((p) => p.number));
     const next = nextToRecord(rows, paid);
     const late = rows.filter((r) => !paid.has(r.number) && r.date < today).length;
-    return { loan, rows, paid, owed: balanceAfter(loan.principal, rows, paid), next, late };
+    return { loan, rows, paid, owed: balanceAfter(loan.principal, rows, paid, extraPaidOf(loan)), next, late };
   });
 }
 
@@ -240,6 +252,7 @@ export async function loadLoan(organizationId: string, loanId: string, today: st
         orderBy: { number: "asc" },
         include: { entry: { select: { id: true, number: true } }, interestMoveEntry: { select: { id: true, number: true } } },
       },
+      extraPayments: { orderBy: { date: "asc" }, include: { entry: { select: { id: true, number: true } } } },
     },
   });
   if (!loan) return null;
@@ -252,16 +265,16 @@ export async function loadLoan(organizationId: string, loanId: string, today: st
   // Other loans on the same account: the books' balance covers all of them.
   const sameAccount = await db.loan.findMany({
     where: { entityId: loan.entityId, loanAccountId: loan.loanAccountId, archivedAt: null, NOT: { id: loan.id } },
-    include: { payments: { select: { number: true } } },
+    include: { payments: { select: { number: true } }, ...extrasSelect },
   });
-  const othersOwed = sameAccount.reduce((s, l) => s + balanceAfter(l.principal, scheduleOf(l), new Set(l.payments.map((p) => p.number))), 0n);
+  const othersOwed = sameAccount.reduce((s, l) => s + balanceAfter(l.principal, scheduleOf(l), new Set(l.payments.map((p) => p.number)), extraPaidOf(l)), 0n);
   return {
     loan,
     rows,
     paid,
     next,
     matches: matches.map((m) => ({ ...m, entryNumber: booked.get(m.id)!.number, memo: booked.get(m.id)!.memo })),
-    owed: balanceAfter(loan.principal, rows, paid),
+    owed: balanceAfter(loan.principal, rows, paid, extraPaidOf(loan)),
     othersOwed,
     othersCount: sameAccount.length,
     books: await booksBalance(loan.entityId, loan.loanAccountId, today),
@@ -271,7 +284,7 @@ export async function loadLoan(organizationId: string, loanId: string, today: st
 async function loanFor(tx: Prisma.TransactionClient, organizationId: string, loanId: string) {
   // One change to a loan's payments at a time.
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`loan:${loanId}`}))`;
-  const loan = await tx.loan.findFirst({ where: { id: loanId, entity: { organizationId } }, include: { payments: { select: { number: true } } } });
+  const loan = await tx.loan.findFirst({ where: { id: loanId, entity: { organizationId } }, include: { payments: { select: { number: true } }, ...extrasSelect } });
   if (!loan) throw new PostingError("That loan wasn't found.");
   if (loan.archivedAt) throw new PostingError("This loan is archived. Restore it first.");
   return loan;
@@ -326,7 +339,7 @@ export async function matchLoanPayment(ctx: MemberContext, loanId: string, numbe
     const loan = await loanFor(tx, ctx.organization.id, loanId);
     const row = checkNext(scheduleOf(loan), new Set(loan.payments.map((p) => p.number)), number);
     const entry = await tx.journalEntry.findFirst({
-      where: { id: entryId, entityId: loan.entityId, reversedBy: null, reversesId: null, loanPayment: null, loanInterestMove: null, lines: { some: { accountId: loan.loanAccountId } } },
+      where: { id: entryId, entityId: loan.entityId, reversedBy: null, reversesId: null, loanPayment: null, loanInterestMove: null, loanExtraPayment: null, lines: { some: { accountId: loan.loanAccountId } } },
       select: { id: true, number: true, date: true },
     });
     if (!entry) throw new PostingError("That transaction can't be this payment (it isn't on the loan's account, was reversed, or is already a payment).");
@@ -389,6 +402,51 @@ export async function undoLoanPayment(ctx: MemberContext, loanId: string, today:
 
 /** Principal of scheduled payments not yet in the books, from `from` to `to`, across a company's loans (cash forecast). */
 export async function loanPrincipalDue(entityId: string, from: string, to: string): Promise<{ due: string; amount: bigint }[]> {
-  const loans = await db.loan.findMany({ where: { entityId, archivedAt: null }, include: { payments: { select: { number: true } } } });
+  const loans = await db.loan.findMany({ where: { entityId, archivedAt: null }, include: { payments: { select: { number: true } }, ...extrasSelect } });
   return loans.flatMap((l) => principalDue(scheduleOf(l), new Set(l.payments.map((p) => p.number)), from, to));
+}
+
+/** Records extra principal paid: Dr the loan account, Cr the bank. Later payments are worked out again. */
+export async function recordExtraPayment(ctx: MemberContext, loanId: string, date: string, amount: bigint, paidFromAccountId: string, today: string) {
+  return db.$transaction(async (tx) => {
+    const loan = await loanFor(tx, ctx.organization.id, loanId);
+    const rows = scheduleOf(loan);
+    const paid = new Set(loan.payments.map((p) => p.number));
+    const lastPaid = [...rows].reverse().find((r) => paid.has(r.number));
+    const problem = extraPaymentProblem({ amount, date, owed: balanceAfter(loan.principal, rows, paid, extraPaidOf(loan)), lastPaidDate: lastPaid?.date ?? null, today });
+    if (problem) throw new PostingError(problem);
+    const bank = await tx.ledgerAccount.findFirst({ where: { id: paidFromAccountId, entityId: loan.entityId, archivedAt: null, type: "ASSET" }, select: { id: true } });
+    if (!bank) throw new PostingError("Choose the bank account the payment came from.");
+    const memo = `${loan.name}: extra principal payment`;
+    const entry = await postEntry(tx, {
+      organizationId: ctx.organization.id,
+      entityId: loan.entityId,
+      date: day(date),
+      memo,
+      kind: "LOAN_PAYMENT",
+      lines: [
+        { accountId: loan.loanAccountId, debit: amount, credit: 0n, memo, locationId: null },
+        { accountId: bank.id, debit: 0n, credit: amount, memo, locationId: null },
+      ],
+      actorId: ctx.user.id,
+      externalRef: `loan-extra:${loan.id}:${date}:${randomUUID().slice(0, 8)}`,
+    });
+    const saved = await tx.loanExtraPayment.create({ data: { loanId: loan.id, date: day(date), amount, entryId: entry.id, createdById: ctx.user.id } });
+    await recordAudit(tx, { organizationId: ctx.organization.id, actorId: ctx.user.id, action: "create", objectType: "LoanExtraPayment", objectId: saved.id, after: { loan: loan.id, date, amount: amount.toString(), entry: entry.id } });
+    return { entryNumber: entry.number };
+  });
+}
+
+/** Undoes an extra payment (none of the loan's later scheduled payments may be in the books yet). */
+export async function undoExtraPayment(ctx: MemberContext, loanId: string, extraId: string, today: string) {
+  return db.$transaction(async (tx) => {
+    const loan = await loanFor(tx, ctx.organization.id, loanId);
+    const extra = await tx.loanExtraPayment.findFirst({ where: { id: extraId, loanId: loan.id } });
+    if (!extra) throw new PostingError("That extra payment wasn't found.");
+    const problem = undoExtraProblem(dayText(extra.date), scheduleOf(loan), new Set(loan.payments.map((p) => p.number)));
+    if (problem) throw new PostingError(problem);
+    await tx.loanExtraPayment.delete({ where: { id: extra.id } });
+    const r = await reverseEntry(tx, { organizationId: ctx.organization.id, entryId: extra.entryId, date: day(dayText(extra.date) > today ? dayText(extra.date) : today), actorId: ctx.user.id, allowDocument: true });
+    await recordAudit(tx, { organizationId: ctx.organization.id, actorId: ctx.user.id, action: "void", objectType: "LoanExtraPayment", objectId: extra.id, after: { reversal: r.id } });
+  });
 }
