@@ -2,6 +2,11 @@ import { describe, expect, test } from "vitest";
 import {
   addMonths,
   disposalLines,
+  lifeAmounts,
+  methodLabel,
+  readShare,
+  splitAsset,
+  transferLines,
   dueForRun,
   monthAmount,
   monthEnd,
@@ -110,7 +115,7 @@ describe("reading forms", () => {
   test("a new asset", () => {
     expect(readAsset(form, "USD")).toEqual({
       name: "Walk-in freezer",
-      terms: { cost: 1_200_000n, salvage: 0n, lifeMonths: 84, inServiceMonth: "2026-03", startMonth: "2026-03", before: 0n },
+      terms: { cost: 1_200_000n, salvage: 0n, lifeMonths: 84, inServiceMonth: "2026-03", startMonth: "2026-03", before: 0n, method: "STRAIGHT_LINE", factorBp: 20000 },
     });
   });
 
@@ -127,5 +132,63 @@ describe("reading forms", () => {
     expect(readAsset({ ...form, lifeYears: "51" }, "USD")).toHaveProperty("error");
     expect(readDisposal({ date: "2026-12-30", proceeds: "100" }, "USD", "2026-12-21")).toHaveProperty("error");
     expect(readDisposal({ date: "2026-12-01", proceeds: "" }, "USD", "2026-12-21")).toEqual({ date: "2026-12-01", proceeds: 0n });
+  });
+});
+
+describe("declining balance", () => {
+  const oven: AssetTerms = { cost: 1_000_000n, salvage: 100_000n, lifeMonths: 60, inServiceMonth: "2026-01", startMonth: "2026-01", before: 0n, disposedMonth: null, method: "DECLINING_BALANCE", factorBp: 20000 };
+  test("double declining: book value × 2 / life, adding up to cost less salvage", () => {
+    const a = lifeAmounts(oven);
+    expect(a).toHaveLength(60);
+    expect(a[0]).toBe(33_333n); // $10,000 × 2 / 60
+    expect(a[1]).toBe(32_222n); // ($10,000 − $333.33) × 2 / 60, rounded
+    expect(a.reduce((s, x) => s + x, 0n)).toBe(900_000n);
+    expect(a.every((x) => x >= 0n)).toBe(true);
+    expect(scheduledThrough(oven, "2040-01")).toBe(900_000n);
+  });
+  test("front-loads, then switches to straight line so it ends on salvage", () => {
+    const a = lifeAmounts(oven);
+    expect(a[0] > a[30]).toBe(true);
+    const tail = a.slice(50, 59);
+    expect(new Set(tail.map(String)).size <= 2).toBe(true); // straight line at the end (cents rounding)
+    expect(lifeAmounts({ ...oven, factorBp: 15000 })[0]).toBe(25_000n);
+  });
+  test("labels and the form", () => {
+    expect(methodLabel(oven)).toBe("Double declining balance");
+    expect(methodLabel({ method: "DECLINING_BALANCE", factorBp: 15000 })).toBe("150% declining balance");
+    expect(methodLabel({})).toBe("Straight line");
+    const r = readAsset({ name: "Oven", cost: "10000", salvage: "1000", lifeYears: "5", lifeMonths: "", inService: "2026-01", start: "", before: "", method: "DB150" }, "USD");
+    expect("terms" in r && r.terms.method === "DECLINING_BALANCE" && r.terms.factorBp === 15000).toBe(true);
+    expect(readAsset({ name: "Oven", cost: "10000", salvage: "", lifeYears: "5", lifeMonths: "", inService: "2026-01", start: "", before: "", method: "MACRS" }, "USD")).toEqual({ error: "Choose how it depreciates." });
+  });
+});
+
+describe("moving between shops", () => {
+  test("cost and accumulated depreciation move; nothing hits profit", () => {
+    const lines = transferLines({ cost: 500_000n, accumulated: 120_000n, from: "S1", to: "S2" }, { asset: "1500", accum: "1590" });
+    expect(lines).toEqual([
+      { accountId: "1500", locationId: "S2", debit: 500_000n, credit: 0n },
+      { accountId: "1500", locationId: "S1", debit: 0n, credit: 500_000n },
+      { accountId: "1590", locationId: "S1", debit: 120_000n, credit: 0n },
+      { accountId: "1590", locationId: "S2", debit: 0n, credit: 120_000n },
+    ]);
+    expect(transferLines({ cost: 1n, accumulated: 0n, from: "S1", to: "S1" }, { asset: "a", accum: "b" })).toEqual({ error: "Choose a different shop to move it to." });
+  });
+});
+
+describe("selling part of an asset", () => {
+  test("shares read as percentages", () => {
+    expect(readShare("25")).toBe(2500);
+    expect(readShare("12.5%")).toBe(1250);
+    expect(readShare("0")).toBeNull();
+    expect(readShare("100")).toBeNull();
+  });
+  test("the part and the rest add back up to the whole", () => {
+    const { part, rest } = splitAsset({ cost: 1_000_001n, salvage: 100_001n, before: 33_333n }, 250_001n, 2500);
+    expect(part).toEqual({ cost: 250_000n, salvage: 25_000n, before: 8_333n, carried: 62_500n });
+    expect(part.cost + rest.cost).toBe(1_000_001n);
+    expect(part.salvage + rest.salvage).toBe(100_001n);
+    expect(part.before + rest.before).toBe(33_333n);
+    expect(part.carried + rest.carried).toBe(0n);
   });
 });

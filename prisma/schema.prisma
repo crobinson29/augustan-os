@@ -307,6 +307,8 @@ model Location {
   closedDays      ShopClosedDay[]
   taxRates        ShopTaxRate[]
   fixedAssets     FixedAsset[]
+  assetsMovedFrom AssetTransfer[]     @relation("AssetTransferFrom")
+  assetsMovedTo   AssetTransfer[]     @relation("AssetTransferTo")
   movementsFrom   InventoryMovement[] @relation("MovementFrom")
   movementsTo     InventoryMovement[] @relation("MovementTo")
   importedLinesAi ImportedLine[]      @relation("ImportedLineAiLocation")
@@ -425,6 +427,8 @@ enum EntryKind {
   SALES_TAX_PAYMENT
   DEPRECIATION
   ASSET_DISPOSAL
+  /// A fixed asset moved to another shop: its cost and accumulated depreciation move with it.
+  ASSET_TRANSFER
   /// Stock moved between shops: the item's cost leaves one shop and goes to the other (Inventory → Waste & transfers).
   STOCK_TRANSFER
 }
@@ -484,6 +488,7 @@ model JournalEntry {
   depreciationMatched DepreciationRun?    @relation("DepreciationRunMatched")
   importedLine        ImportedLine?       @relation("ImportedLineEntry")
   assetDisposal       FixedAsset?         @relation("AssetDisposalEntry")
+  assetTransfer       AssetTransfer?
   loanExtraPayment    LoanExtraPayment?   @relation("LoanExtraPaymentEntry")
   creditLineActivity  CreditLineActivity? @relation("CreditLineEntry")
 
@@ -2030,29 +2035,36 @@ model ShopClosedDay {
 
 /// Equipment, build-outs and the like, depreciated straight-line by month (rules in assets.ts).
 model FixedAsset {
-  id               String    @id @default(uuid(7)) @db.Uuid
-  entityId         String    @map("entity_id") @db.Uuid
-  locationId       String?   @map("location_id") @db.Uuid
+  id               String             @id @default(uuid(7)) @db.Uuid
+  entityId         String             @map("entity_id") @db.Uuid
+  locationId       String?            @map("location_id") @db.Uuid
   name             String
   /// Cents.
   cost             BigInt
-  salvage          BigInt    @default(0)
-  lifeMonths       Int       @map("life_months")
+  salvage          BigInt             @default(0)
+  lifeMonths       Int                @map("life_months")
   /// First day of the month placed in service.
-  inServiceMonth   DateTime  @map("in_service_month") @db.Date
+  inServiceMonth   DateTime           @map("in_service_month") @db.Date
   /// First day of the first month depreciated here (later than in service when `before` was taken elsewhere).
-  startMonth       DateTime  @map("start_month") @db.Date
+  startMonth       DateTime           @map("start_month") @db.Date
   /// Depreciation taken before startMonth, in cents.
-  before           BigInt    @default(0)
-  assetAccountId   String    @map("asset_account_id") @db.Uuid
-  accumAccountId   String    @map("accum_account_id") @db.Uuid
-  expenseAccountId String    @map("expense_account_id") @db.Uuid
-  note             String    @default("")
-  disposedOn       DateTime? @map("disposed_on") @db.Date
-  disposalProceeds BigInt?   @map("disposal_proceeds")
-  disposalEntryId  String?   @unique @map("disposal_entry_id") @db.Uuid
-  createdAt        DateTime  @default(now()) @map("created_at")
-  updatedAt        DateTime  @updatedAt @map("updated_at")
+  before           BigInt             @default(0)
+  assetAccountId   String             @map("asset_account_id") @db.Uuid
+  accumAccountId   String             @map("accum_account_id") @db.Uuid
+  expenseAccountId String             @map("expense_account_id") @db.Uuid
+  note             String             @default("")
+  disposedOn       DateTime?          @map("disposed_on") @db.Date
+  disposalProceeds BigInt?            @map("disposal_proceeds")
+  disposalEntryId  String?            @unique @map("disposal_entry_id") @db.Uuid
+  method           DepreciationMethod @default(STRAIGHT_LINE)
+  /// Declining balance factor in basis points (15000 = 150%, 20000 = 200%).
+  factorBp         Int                @default(20000) @map("factor_bp")
+  /// The asset this part was split from when part of it was sold.
+  splitFromId      String?            @map("split_from_id") @db.Uuid
+  /// Recorded depreciation moved by a split (positive on the part sold, negative on the rest), cents.
+  carriedAccum     BigInt             @default(0) @map("carried_accum")
+  createdAt        DateTime           @default(now()) @map("created_at")
+  updatedAt        DateTime           @updatedAt @map("updated_at")
 
   entity         Entity                @relation(fields: [entityId], references: [id], onDelete: Cascade)
   location       Location?             @relation(fields: [locationId], references: [id])
@@ -2061,9 +2073,37 @@ model FixedAsset {
   expenseAccount LedgerAccount         @relation("AssetExpenseAccount", fields: [expenseAccountId], references: [id])
   disposalEntry  JournalEntry?         @relation("AssetDisposalEntry", fields: [disposalEntryId], references: [id])
   runLines       DepreciationRunLine[]
+  splitFrom      FixedAsset?           @relation("AssetSplit", fields: [splitFromId], references: [id])
+  parts          FixedAsset[]          @relation("AssetSplit")
+  transfers      AssetTransfer[]
 
   @@index([entityId])
   @@map("fixed_assets")
+}
+
+enum DepreciationMethod {
+  STRAIGHT_LINE
+  DECLINING_BALANCE
+}
+
+/// A fixed asset moved from one shop to another (entry kind ASSET_TRANSFER).
+model AssetTransfer {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  assetId        String   @map("asset_id") @db.Uuid
+  date           DateTime @db.Date
+  fromLocationId String?  @map("from_location_id") @db.Uuid
+  toLocationId   String?  @map("to_location_id") @db.Uuid
+  entryId        String   @unique @map("entry_id") @db.Uuid
+  createdById    String?  @map("created_by_id") @db.Uuid
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  asset        FixedAsset   @relation(fields: [assetId], references: [id], onDelete: Cascade)
+  fromLocation Location?    @relation("AssetTransferFrom", fields: [fromLocationId], references: [id])
+  toLocation   Location?    @relation("AssetTransferTo", fields: [toLocationId], references: [id])
+  entry        JournalEntry @relation(fields: [entryId], references: [id])
+
+  @@index([assetId, date])
+  @@map("asset_transfers")
 }
 
 /// One month's depreciation for a company: recorded here (entryId) or an entry already in the books (matchedEntryId).

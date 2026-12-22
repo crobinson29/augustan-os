@@ -460,7 +460,7 @@ export const assetsTool: Tool = {
       title: "Fixed assets",
       answer: `${inUse.length} asset${inUse.length === 1 ? "" : "s"} in use cost ${fmt(cost)} and are worth ${fmt(worth)} on the books; depreciation is about ${fmt(monthly)} a month.${behind}`,
       figures: inUse.map((r) => ({ label: r.asset.name, value: fmt(r.bookValue), detail: `cost ${fmt(r.asset.cost)}, ${fmt(usualMonthly(r.terms))} a month`, href: `/assets/${r.asset.id}`, tone: undefined })),
-      method: "Straight line: cost less salvage shared over the useful life by month. Worth on the books = cost less depreciation taken before tracking and every month recorded.",
+      method: "Straight line (cost less salvage shared over the useful life by month) or declining balance, as set on each asset. Worth on the books = cost less depreciation taken before tracking and every month recorded.",
       sources,
     };
   },

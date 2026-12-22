@@ -18,7 +18,7 @@ export type AssetFormProps = {
 };
 
 const label = "flex flex-col gap-1 text-sm";
-const terms = ["cost", "salvage", "lifeYears", "lifeMonths", "inService", "start", "before", "assetAccountId", "accumAccountId", "expenseAccountId", "location"];
+const terms = ["cost", "salvage", "lifeYears", "lifeMonths", "inService", "start", "before", "assetAccountId", "accumAccountId", "expenseAccountId", "location", "method"];
 
 export function AssetForm({ entityId, assetId, values, accounts, shops, locked }: AssetFormProps) {
   const [state, action, pending] = useActionState<AssetFormState, FormData>(saveAssetAction, {});
@@ -82,6 +82,15 @@ export function AssetForm({ entityId, assetId, values, accounts, shops, locked }
           </div>
           <span className="text-xs text-muted">Your accountant can tell you what they use (equipment is often 5 or 7 years).</span>
         </div>
+        <label className={label}>
+          Method
+          <select name="method" defaultValue={v.method || "SL"} className={inputClass}>
+            <option value="SL">Straight line (the same each month)</option>
+            <option value="DB200">Double declining balance (more in the early years)</option>
+            <option value="DB150">150% declining balance</option>
+          </select>
+          <span className="text-xs text-muted">Declining balance switches to straight line once that is bigger and stops at salvage.</span>
+        </label>
         <label className={label}>
           Placed in service
           <input name="inService" type="month" defaultValue={v.inService} className={inputClass} />

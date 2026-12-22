@@ -8,6 +8,10 @@
  * floor(base·i/life)), so the months add up exactly. Depreciation taken before tracking here (e.g.
  * by an accountant) is entered as one amount; the schedule then runs from `startMonth`, never past
  * the depreciable amount, and stops the month an asset is sold or scrapped.
+ *
+ * Declining balance (150% or 200% "double declining"): each month takes the book value (cost less
+ * depreciation so far) × factor / life in months, switching to straight line over the months left
+ * once that is bigger, never going below salvage; the last month of the life brings it to salvage.
  */
 import { MoneyError, parseMoney } from "@/lib/money";
 
@@ -23,7 +27,20 @@ export type AssetTerms = {
   before: bigint;
   /** Month sold or scrapped: no depreciation from this month on. */
   disposedMonth: string | null;
+  /** Straight line unless set. */
+  method?: DepreciationMethod;
+  /** Declining balance factor in basis points: 15000 = 150%, 20000 = 200% (double declining). */
+  factorBp?: number;
 };
+
+export type DepreciationMethod = "STRAIGHT_LINE" | "DECLINING_BALANCE";
+export const DB_FACTORS = [15000, 20000] as const;
+
+/** "Straight line", "Double declining balance", "150% declining balance". */
+export function methodLabel(t: Pick<AssetTerms, "method" | "factorBp">): string {
+  if (t.method !== "DECLINING_BALANCE") return "Straight line";
+  return t.factorBp === 20000 ? "Double declining balance" : `${(t.factorBp ?? 20000) / 100}% declining balance`;
+}
 
 export const MAX_LIFE_MONTHS = 600;
 
@@ -37,13 +54,40 @@ export const monthLabel = (m: string) => new Date(`${m}-01T00:00:00Z`).toLocaleD
 /** What may be depreciated in all: cost less salvage (never below zero). */
 export const depreciable = (t: Pick<AssetTerms, "cost" | "salvage">) => (t.cost > t.salvage ? t.cost - t.salvage : 0n);
 
-/** The straight-line amount for one month of the asset's life (0 outside it). */
+/** Each month of the life's amount, from the month placed in service (adds up to cost less salvage). */
+export function lifeAmounts(t: Pick<AssetTerms, "cost" | "salvage" | "lifeMonths" | "method" | "factorBp">): bigint[] {
+  const base = depreciable(t);
+  const life = BigInt(t.lifeMonths);
+  const out: bigint[] = [];
+  if (t.method !== "DECLINING_BALANCE") {
+    for (let i = 0; i < t.lifeMonths; i++) out.push((base * BigInt(i + 1)) / life - (base * BigInt(i)) / life);
+    return out;
+  }
+  const factor = BigInt(t.factorBp ?? 20000);
+  let taken = 0n;
+  for (let i = 0; i < t.lifeMonths; i++) {
+    const left = base - taken;
+    if (i === t.lifeMonths - 1) {
+      out.push(left);
+      break;
+    }
+    const book = t.cost - taken;
+    const declining = (book * factor + 5000n * life) / (10000n * life);
+    const months = BigInt(t.lifeMonths - i);
+    const straight = (left + months - 1n) / months;
+    let amount = declining > straight ? declining : straight;
+    if (amount > left) amount = left;
+    out.push(amount);
+    taken += amount;
+  }
+  return out;
+}
+
+/** The amount for one month of the asset's life (0 outside it). */
 export function monthAmount(t: AssetTerms, month: string): bigint {
   const i = monthsBetween(t.inServiceMonth, month);
   if (i < 0 || i >= t.lifeMonths) return 0n;
-  const base = depreciable(t);
-  const life = BigInt(t.lifeMonths);
-  return (base * BigInt(i + 1)) / life - (base * BigInt(i)) / life;
+  return lifeAmounts(t)[i];
 }
 
 /** Depreciation due here from startMonth through `month`: capped so the total never passes the depreciable amount. */
@@ -51,9 +95,12 @@ export function scheduledThrough(t: AssetTerms, month: string): bigint {
   const room = depreciable(t) - t.before;
   if (room <= 0n) return 0n;
   const last = t.disposedMonth && monthsBetween(t.disposedMonth, month) >= 0 ? addMonths(t.disposedMonth, -1) : month;
+  const amounts = lifeAmounts(t);
   let total = 0n;
   for (let m = t.startMonth; monthsBetween(m, last) >= 0; m = addMonths(m, 1)) {
-    total += monthAmount(t, m);
+    const i = monthsBetween(t.inServiceMonth, m);
+    if (i >= t.lifeMonths) break;
+    if (i >= 0) total += amounts[i];
     if (total >= room) return room;
   }
   return total;
@@ -65,9 +112,10 @@ export function dueForRun(t: AssetTerms, month: string, recorded: bigint): bigin
   return due > 0n ? due : 0n;
 }
 
-/** The usual monthly amount, for showing (the first full month's share). */
-export function usualMonthly(t: Pick<AssetTerms, "cost" | "salvage" | "lifeMonths">): bigint {
-  return t.lifeMonths > 0 ? depreciable(t) / BigInt(t.lifeMonths) : 0n;
+/** The usual monthly amount, for showing (straight line: the monthly share; declining balance: the first month's). */
+export function usualMonthly(t: Pick<AssetTerms, "cost" | "salvage" | "lifeMonths" | "method" | "factorBp">): bigint {
+  if (t.lifeMonths <= 0) return 0n;
+  return t.method === "DECLINING_BALANCE" ? (lifeAmounts(t)[0] ?? 0n) : depreciable(t) / BigInt(t.lifeMonths);
 }
 
 /** The month after the life ends (the asset is then fully depreciated). */
@@ -149,6 +197,8 @@ export type AssetForm = {
   inService: string;
   start: string;
   before: string;
+  /** "SL" (default), "DB150" or "DB200". */
+  method?: string;
 };
 
 function readAmount(text: string, what: string, currency: string, required: boolean): bigint | { error: string } {
@@ -187,7 +237,11 @@ export function readAsset(form: AssetForm, currency: string): { name: string; te
   if (typeof before === "object") return before;
   if (before > cost - salvage) return { error: "The depreciation already taken can't be more than the cost less salvage." };
   if (startMonth === inServiceMonth && before > 0n) return { error: "Depreciation already taken needs a later month to start depreciating here." };
-  return { name, terms: { cost, salvage, lifeMonths, inServiceMonth, startMonth, before } };
+  const m = (form.method ?? "SL").trim() || "SL";
+  if (!["SL", "DB150", "DB200"].includes(m)) return { error: "Choose how it depreciates." };
+  const method: DepreciationMethod = m === "SL" ? "STRAIGHT_LINE" : "DECLINING_BALANCE";
+  const factorBp = m === "DB150" ? 15000 : 20000;
+  return { name, terms: { cost, salvage, lifeMonths, inServiceMonth, startMonth, before, method, factorBp } };
 }
 
 export function readDisposal(form: { date: string; proceeds: string }, currency: string, today: string): { date: string; proceeds: bigint } | { error: string } {
@@ -197,4 +251,49 @@ export function readDisposal(form: { date: string; proceeds: string }, currency:
   const proceeds = readAmount(form.proceeds, "the amount received", currency, false);
   if (typeof proceeds === "object") return proceeds;
   return { date: d, proceeds };
+}
+
+/** The form value for a method: "SL", "DB150" or "DB200". */
+export const methodValue = (t: Pick<AssetTerms, "method" | "factorBp">) => (t.method !== "DECLINING_BALANCE" ? "SL" : t.factorBp === 15000 ? "DB150" : "DB200");
+
+/**
+ * Moving an asset to another shop: its cost and accumulated depreciation leave the old shop and
+ * arrive at the new one (same accounts), so each shop's balance sheet stays right. Book value moves
+ * with it; nothing hits profit.
+ */
+export function transferLines(
+  input: { cost: bigint; accumulated: bigint; from: string | null; to: string | null },
+  accounts: { asset: string; accum: string },
+): EntryLine[] | { error: string } {
+  if ((input.from ?? "") === (input.to ?? "")) return { error: "Choose a different shop to move it to." };
+  const lines: EntryLine[] = [
+    { accountId: accounts.asset, locationId: input.to, debit: input.cost, credit: 0n },
+    { accountId: accounts.asset, locationId: input.from, debit: 0n, credit: input.cost },
+  ];
+  if (input.accumulated > 0n) {
+    lines.push({ accountId: accounts.accum, locationId: input.from, debit: input.accumulated, credit: 0n });
+    lines.push({ accountId: accounts.accum, locationId: input.to, debit: 0n, credit: input.accumulated });
+  }
+  return lines;
+}
+
+/** Reads a share of an asset as a percentage ("25", "25%", "12.5"): basis points from 1 to 9999. */
+export function readShare(text: string): number | null {
+  const m = /^(\d{1,2})(?:\.(\d{1,2}))?\s*%?$/.exec(text.trim());
+  if (!m) return null;
+  const bp = Number(m[1]) * 100 + Number((m[2] ?? "").padEnd(2, "0"));
+  return bp >= 1 && bp <= 9999 ? bp : null;
+}
+
+const shareOf = (n: bigint, bp: number) => (n * BigInt(bp) + 5000n) / 10000n;
+
+/**
+ * Selling part of an asset: the part becomes its own asset (cost, salvage, depreciation taken before
+ * tracking and the depreciation recorded here, each × the share, rounded half up) and is then sold;
+ * the rest stays with the original. `carried` is recorded depreciation that moves with the part.
+ */
+export function splitAsset(t: Pick<AssetTerms, "cost" | "salvage" | "before">, recorded: bigint, shareBp: number) {
+  const part = { cost: shareOf(t.cost, shareBp), salvage: shareOf(t.salvage, shareBp), before: shareOf(t.before, shareBp), carried: shareOf(recorded, shareBp) };
+  const rest = { cost: t.cost - part.cost, salvage: t.salvage - part.salvage, before: t.before - part.before, carried: -part.carried };
+  return { part, rest };
 }

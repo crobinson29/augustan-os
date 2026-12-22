@@ -195,6 +195,9 @@ export async function reverseEntry(
   if (original.kind === "ASSET_DISPOSAL" && !input.allowDocument) {
     throw new PostingError("This records selling or scrapping an asset. To undo it, use Undo on the asset (Finance → Fixed assets).");
   }
+  if (original.kind === "ASSET_TRANSFER" && !input.allowDocument) {
+    throw new PostingError("This records an asset moved between shops. To undo it, use Undo on the asset (Finance → Fixed assets).");
+  }
   if (original.kind === "SALES_TAX_PAYMENT" && !input.allowDocument) {
     throw new PostingError("This records a sales tax payment. To undo it, use Undo on Sales tax (Finance → Sales tax).");
   }

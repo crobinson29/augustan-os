@@ -3,8 +3,8 @@
 import { redirect } from "next/navigation";
 import { db } from "@/lib/db";
 import { requireRole } from "@/lib/session";
-import { readAsset, readDisposal } from "@/modules/finance/assets";
-import { createAsset, deleteAsset, disposeAsset, matchRun, recordRun, undoDisposal, undoRun, updateAsset } from "@/modules/finance/asset-data";
+import { readAsset, readDisposal, readShare } from "@/modules/finance/assets";
+import { createAsset, deleteAsset, disposeAsset, disposePart, matchRun, recordRun, transferAsset, undoDisposal, undoRun, undoTransfer, updateAsset } from "@/modules/finance/asset-data";
 import { PostingError } from "@/modules/finance/post-entry";
 
 // Fixed assets: admins and owners add, change, sell and undo; members and above record each
@@ -16,7 +16,7 @@ const je = (n: number) => `JE-${String(n).padStart(4, "0")}`;
 
 export type AssetFormState = { error?: string; values?: Record<string, string> };
 
-const fields = ["name", "cost", "salvage", "lifeYears", "lifeMonths", "inService", "start", "before", "note", "location", "assetAccountId", "accumAccountId", "expenseAccountId", "entity"] as const;
+const fields = ["name", "cost", "salvage", "lifeYears", "lifeMonths", "inService", "start", "before", "note", "location", "assetAccountId", "accumAccountId", "expenseAccountId", "entity", "method"] as const;
 
 export async function saveAssetAction(_prev: AssetFormState, form: FormData): Promise<AssetFormState> {
   const ctx = await requireRole("ADMIN");
@@ -26,7 +26,7 @@ export async function saveAssetAction(_prev: AssetFormState, form: FormData): Pr
   const entity = await db.entity.findFirst({ where: { id: entityId, organizationId: ctx.organization.id }, select: { currency: true } });
   if (!entity) return { error: "That company wasn't found.", values };
   const read = readAsset(
-    { name: values.name, cost: values.cost, salvage: values.salvage, lifeYears: values.lifeYears, lifeMonths: values.lifeMonths, inService: values.inService, start: values.start, before: values.before },
+    { name: values.name, cost: values.cost, salvage: values.salvage, lifeYears: values.lifeYears, lifeMonths: values.lifeMonths, inService: values.inService, start: values.start, before: values.before, method: values.method },
     entity.currency,
   );
   if ("error" in read) return { error: read.error, values };
@@ -81,15 +81,40 @@ export async function disposeAssetAction(form: FormData) {
   if (!asset) back("/assets", "error", "That asset wasn't found.");
   const read = readDisposal({ date: text(form, "date"), proceeds: text(form, "proceeds") }, asset.entity.currency, today());
   if ("error" in read) back(path, "error", read.error);
+  const share = text(form, "share");
+  if (share && share !== "100" && share !== "100%") {
+    const shareBp = readShare(share);
+    if (shareBp === null) back(path, "error", "Give the share sold as a percentage above 0 and below 100, like 25.");
+    const p = await attempt(path, () => disposePart(ctx, id, { ...read, shareBp, bankAccountId: text(form, "bank") || null, gainLossAccountId: text(form, "gainLoss") }));
+    back(path, "done", `${share.replace(/%$/, "")}% taken off the books as ${je(p.entryNumber)}; the rest carries on.`);
+  }
   const r = await attempt(path, () => disposeAsset(ctx, id, { ...read, bankAccountId: text(form, "bank") || null, gainLossAccountId: text(form, "gainLoss") }));
   back(path, "done", `Taken off the books as ${je(r.entryNumber)}.`);
+}
+
+/** Moves an asset to another shop (admins): cost and accumulated depreciation follow. */
+export async function transferAssetAction(form: FormData) {
+  const ctx = await requireRole("ADMIN");
+  const id = text(form, "asset");
+  const path = `/assets/${encodeURIComponent(id)}`;
+  const r = await attempt(path, () => transferAsset(ctx, id, { date: text(form, "date"), toLocationId: text(form, "to") || null }, today()));
+  back(path, "done", `Moved, recorded as ${je(r.entryNumber)}. Depreciation from that month on is charged to the new shop.`);
+}
+
+export async function undoTransferAction(form: FormData) {
+  const ctx = await requireRole("ADMIN");
+  const id = text(form, "asset");
+  const path = `/assets/${encodeURIComponent(id)}`;
+  await attempt(path, () => undoTransfer(ctx, id, today()));
+  back(path, "done", "The move is undone.");
 }
 
 export async function undoDisposalAction(form: FormData) {
   const ctx = await requireRole("ADMIN");
   const id = text(form, "asset");
   const path = `/assets/${encodeURIComponent(id)}`;
-  await attempt(path, () => undoDisposal(ctx, id, today()));
+  const r = await attempt(path, () => undoDisposal(ctx, id, today()));
+  if (r.assetId !== id) back(`/assets/${encodeURIComponent(r.assetId)}`, "done", "The sale is undone: that part is back in this asset.");
   back(path, "done", "The sale is undone: the asset is back on the books.");
 }
 

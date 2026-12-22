@@ -15,6 +15,8 @@ import {
   runLines,
   runMatches,
   scheduledThrough,
+  splitAsset,
+  transferLines,
   type AssetTerms,
 } from "./assets";
 import { PostingError, postEntry, reverseEntry } from "./post-entry";
@@ -37,6 +39,8 @@ export function termsOf(a: AssetRow): AssetTerms {
     startMonth: monthOf(a.startMonth),
     before: a.before,
     disposedMonth: a.disposedOn ? monthOf(a.disposedOn) : null,
+    method: a.method,
+    factorBp: a.factorBp,
   };
 }
 
@@ -100,6 +104,8 @@ const dataOf = (input: AssetInput) => ({
   assetAccountId: input.assetAccountId,
   accumAccountId: input.accumAccountId,
   expenseAccountId: input.expenseAccountId,
+  method: input.terms.method ?? "STRAIGHT_LINE",
+  factorBp: input.terms.factorBp ?? 20000,
 });
 
 const auditOf = (input: AssetInput) => ({ ...dataOf(input), cost: input.terms.cost.toString(), salvage: input.terms.salvage.toString(), before: input.terms.before.toString(), inServiceMonth: input.terms.inServiceMonth, startMonth: input.terms.startMonth });
@@ -128,9 +134,10 @@ export async function updateAsset(ctx: MemberContext, assetId: string, input: As
     const same =
       t.cost === input.terms.cost && t.salvage === input.terms.salvage && t.lifeMonths === input.terms.lifeMonths && t.inServiceMonth === input.terms.inServiceMonth &&
       t.startMonth === input.terms.startMonth && t.before === input.terms.before && before.assetAccountId === input.assetAccountId &&
-      before.accumAccountId === input.accumAccountId && before.expenseAccountId === input.expenseAccountId;
+      before.accumAccountId === input.accumAccountId && before.expenseAccountId === input.expenseAccountId &&
+      before.method === (input.terms.method ?? "STRAIGHT_LINE") && (before.method === "STRAIGHT_LINE" || before.factorBp === (input.terms.factorBp ?? 20000));
     if (!same) return { error: "Depreciation is recorded for this asset: only its name, shop and note can change." };
-    if (before.locationId !== input.locationId) return { error: "Depreciation is recorded for this asset at its shop: its shop can't change." };
+    if (before.locationId !== input.locationId) return { error: "Depreciation is recorded for this asset at its shop: use Move to another shop instead." };
   }
   return db.$transaction(async (tx) => {
     await tx.fixedAsset.update({ where: { id: before.id }, data: dataOf(input) });
@@ -141,9 +148,9 @@ export async function updateAsset(ctx: MemberContext, assetId: string, input: As
 
 /** Deletes an asset that has no depreciation recorded and isn't sold (a mistake). */
 export async function deleteAsset(ctx: MemberContext, assetId: string): Promise<{ error: string } | { entityId: string }> {
-  const a = await db.fixedAsset.findFirst({ where: { id: assetId, entity: { organizationId: ctx.organization.id } }, include: { _count: { select: { runLines: true } } } });
+  const a = await db.fixedAsset.findFirst({ where: { id: assetId, entity: { organizationId: ctx.organization.id } }, include: { _count: { select: { runLines: true, parts: true, transfers: true } } } });
   if (!a) return { error: "That asset wasn't found." };
-  if (a._count.runLines > 0 || a.disposedOn) return { error: "Depreciation is recorded for this asset, so it stays. Sell or scrap it instead." };
+  if (a._count.runLines > 0 || a._count.parts > 0 || a._count.transfers > 0 || a.disposedOn) return { error: "Depreciation is recorded for this asset, so it stays. Sell or scrap it instead." };
   await db.$transaction(async (tx) => {
     await tx.fixedAsset.delete({ where: { id: a.id } });
     await recordAudit(tx, { organizationId: ctx.organization.id, actorId: ctx.user.id, action: "delete", objectType: "FixedAsset", objectId: a.id, before: { name: a.name, cost: a.cost.toString() } });
@@ -163,7 +170,7 @@ function runItems(assets: AssetRow[], month: string, recorded: Map<string, bigin
     .map((a) => ({
       assetId: a.id,
       name: a.name,
-      amount: dueForRun(termsOf(a), month, recorded.get(a.id) ?? 0n),
+      amount: dueForRun(termsOf(a), month, (recorded.get(a.id) ?? 0n) + a.carriedAccum),
       expenseAccountId: a.expenseAccountId,
       accumAccountId: a.accumAccountId,
       locationId: a.locationId,
@@ -218,7 +225,7 @@ export async function loadAssets(organizationId: string, entityId: string, today
   const behind = next ? monthsBetween(next, lastDone) + 1 : 0;
   const rows = assets.map((a) => {
     const t = termsOf(a);
-    const rec = recorded.get(a.id) ?? 0n;
+    const rec = (recorded.get(a.id) ?? 0n) + a.carriedAccum;
     const accumulated = a.before + rec;
     return { asset: a, terms: t, recorded: rec, accumulated, bookValue: a.disposedOn ? 0n : a.cost - accumulated, scheduledToDate: scheduledThrough(t, lastDone) };
   });
@@ -254,11 +261,14 @@ export async function loadAsset(organizationId: string, assetId: string, today: 
       expenseAccount: { select: { code: true, name: true } },
       disposalEntry: { select: { id: true, number: true } },
       runLines: { include: { run: { select: { month: true, entryId: true, matchedEntryId: true } } }, orderBy: { run: { month: "asc" } } },
+      transfers: { orderBy: { date: "asc" }, include: { fromLocation: { select: { name: true } }, toLocation: { select: { name: true } }, entry: { select: { id: true, number: true } } } },
+      parts: { orderBy: { createdAt: "asc" }, select: { id: true, name: true, cost: true, disposedOn: true, disposalProceeds: true } },
+      splitFrom: { select: { id: true, name: true } },
     },
   });
   if (!asset) return null;
   const t = termsOf(asset);
-  const recorded = asset.runLines.reduce((s, l) => s + l.amount, 0n);
+  const recorded = asset.runLines.reduce((s, l) => s + l.amount, 0n) + asset.carriedAccum;
   const byMonth = new Map(asset.runLines.map((l) => [monthOf(l.run.month), l]));
   // The schedule from startMonth to the end of the life (or the disposal), at most 600 rows.
   const rows: { month: string; amount: bigint; accumulated: bigint; recorded: bigint | null; entryId: string | null }[] = [];
@@ -361,6 +371,10 @@ export async function undoRun(ctx: MemberContext, entityId: string, today: strin
     const month = monthOf(last.month);
     const disposedAfter = await tx.fixedAsset.count({ where: { entityId, disposedOn: { gt: last.month }, runLines: { some: { runId: last.id } } } });
     if (disposedAfter > 0) throw new PostingError("An asset in this month was sold or scrapped later: undo that first.");
+    const afterMonth = day(`${addMonths(month, 1)}-01`);
+    const movedAfter = await tx.assetTransfer.count({ where: { date: { gte: afterMonth }, asset: { runLines: { some: { runId: last.id } } } } });
+    const partAfter = await tx.fixedAsset.count({ where: { disposedOn: { gte: afterMonth }, splitFrom: { runLines: { some: { runId: last.id } } } } });
+    if (movedAfter > 0 || partAfter > 0) throw new PostingError("An asset in this month was moved or partly sold later: undo that first.");
     await tx.depreciationRun.delete({ where: { id: last.id } });
     let reversed: string | null = null;
     if (last.entryId && last.entry) {
@@ -373,6 +387,144 @@ export async function undoRun(ctx: MemberContext, entityId: string, today: strin
 }
 
 // ─── Selling or scrapping ────────────────────────────────────────────────────
+
+/**
+ * Before an asset is sold, split or moved on `date`: depreciation recorded through the month before
+ * (that month itself is charged after the change), no month on or after it recorded with the asset,
+ * and no change dated after it. Returns the depreciation recorded here (with any carried by a split).
+ */
+async function readyToTakeOff(tx: Prisma.TransactionClient, a: AssetRow, date: string): Promise<bigint> {
+  const month = date.slice(0, 7);
+  if (monthsBetween(monthOf(a.inServiceMonth), month) < 0) throw new PostingError("That's before it was placed in service.");
+  const recordedRows = await tx.depreciationRunLine.findMany({ where: { assetId: a.id }, select: { amount: true } });
+  const recorded = recordedRows.reduce((t, r) => t + r.amount, 0n) + a.carriedAccum;
+  const t = { ...termsOf(a), disposedMonth: month };
+  const due = scheduledThrough(t, addMonths(month, -1)) - recorded;
+  if (due > 0n) throw new PostingError(`Record depreciation through ${monthLabel(addMonths(month, -1))} first (${due} cents still to record for this asset).`);
+  const laterRun = await tx.depreciationRunLine.findFirst({ where: { assetId: a.id, run: { month: { gte: day(`${month}-01`) } } }, select: { id: true } });
+  if (laterRun) throw new PostingError(`Depreciation for ${monthLabel(month)} or later already includes this asset: undo those months first, or use a later date.`);
+  const laterChange = await tx.assetTransfer.findFirst({ where: { assetId: a.id, date: { gt: day(date) } }, select: { id: true } });
+  const laterPart = await tx.fixedAsset.findFirst({ where: { splitFromId: a.id, disposedOn: { gt: day(date) } }, select: { id: true } });
+  if (laterChange || laterPart) throw new PostingError("This asset was moved or partly sold after that date: use a later date.");
+  return recorded;
+}
+
+async function checkAccount(tx: Prisma.TransactionClient, entityId: string, id: string | null, where: Prisma.LedgerAccountWhereInput) {
+  return id ? tx.ledgerAccount.findFirst({ where: { id, entityId, archivedAt: null, ...where }, select: { id: true } }) : null;
+}
+
+/** Moves an asset to another shop: its cost and accumulated depreciation follow (entry kind ASSET_TRANSFER). */
+export async function transferAsset(ctx: MemberContext, assetId: string, input: { date: string; toLocationId: string | null }, today: string) {
+  return db.$transaction(async (tx) => {
+    const a = await tx.fixedAsset.findFirst({ where: { id: assetId, entity: { organizationId: ctx.organization.id } } });
+    if (!a) throw new PostingError("That asset wasn't found.");
+    await lockRuns(tx, ctx.organization.id, a.entityId);
+    if (a.disposedOn) throw new PostingError("This asset is sold or scrapped.");
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(input.date) || input.date > today) throw new PostingError("Give the date it moved (not in the future).");
+    const to = input.toLocationId ? await tx.location.findFirst({ where: { id: input.toLocationId, entityId: a.entityId, archivedAt: null }, select: { id: true, name: true } }) : null;
+    if (input.toLocationId && !to) throw new PostingError("That shop wasn't found.");
+    const recorded = await readyToTakeOff(tx, a, input.date);
+    const lines = transferLines({ cost: a.cost, accumulated: a.before + recorded, from: a.locationId, to: to?.id ?? null }, { asset: a.assetAccountId, accum: a.accumAccountId });
+    if ("error" in lines) throw new PostingError(lines.error);
+    const entry = await postEntry(tx, {
+      organizationId: ctx.organization.id,
+      entityId: a.entityId,
+      date: day(input.date),
+      memo: `Moved: ${a.name}${to ? ` to ${to.name}` : " to the whole company"}`,
+      kind: "ASSET_TRANSFER",
+      lines,
+      actorId: ctx.user.id,
+      externalRef: `asset-transfer:${a.id}:${input.date}:${Date.now().toString(36)}`,
+    });
+    const moved = await tx.assetTransfer.create({ data: { assetId: a.id, date: day(input.date), fromLocationId: a.locationId, toLocationId: to?.id ?? null, entryId: entry.id, createdById: ctx.user.id } });
+    await tx.fixedAsset.update({ where: { id: a.id }, data: { locationId: to?.id ?? null } });
+    await recordAudit(tx, { organizationId: ctx.organization.id, actorId: ctx.user.id, action: "create", objectType: "AssetTransfer", objectId: moved.id, after: { asset: a.id, date: input.date, from: a.locationId, to: to?.id ?? null, entry: entry.id } });
+    return { entryNumber: entry.number };
+  });
+}
+
+/** Undoes the newest move of an asset (no depreciation recorded with it since, not sold since). */
+export async function undoTransfer(ctx: MemberContext, assetId: string, today: string) {
+  return db.$transaction(async (tx) => {
+    const a = await tx.fixedAsset.findFirst({ where: { id: assetId, entity: { organizationId: ctx.organization.id } } });
+    if (!a) throw new PostingError("That asset wasn't found.");
+    await lockRuns(tx, ctx.organization.id, a.entityId);
+    const last = await tx.assetTransfer.findFirst({ where: { assetId: a.id }, orderBy: [{ date: "desc" }, { createdAt: "desc" }], include: { entry: { select: { date: true } } } });
+    if (!last) throw new PostingError("This asset hasn't been moved.");
+    if (a.disposedOn) throw new PostingError("This asset was sold or scrapped after the move: undo that first.");
+    const later = await tx.depreciationRunLine.findFirst({ where: { assetId: a.id, run: { month: { gte: day(`${monthOf(last.date)}-01`) } } }, select: { id: true } });
+    if (later) throw new PostingError("Depreciation since the move is recorded at the new shop: undo those months first.");
+    const part = await tx.fixedAsset.findFirst({ where: { splitFromId: a.id, disposedOn: { gte: last.date } }, select: { id: true } });
+    if (part) throw new PostingError("Part of it was sold after the move: undo that sale first.");
+    const date = dayText(last.entry.date) > today ? last.entry.date : day(today);
+    const r = await reverseEntry(tx, { organizationId: ctx.organization.id, entryId: last.entryId, date, actorId: ctx.user.id, allowDocument: true });
+    await tx.assetTransfer.delete({ where: { id: last.id } });
+    await tx.fixedAsset.update({ where: { id: a.id }, data: { locationId: last.fromLocationId } });
+    await recordAudit(tx, { organizationId: ctx.organization.id, actorId: ctx.user.id, action: "void", objectType: "AssetTransfer", objectId: last.id, after: { reversal: r.id } });
+  });
+}
+
+/**
+ * Sells part of an asset (a share of it, e.g. 2 of 8 freezers): the part becomes its own asset with
+ * its share of cost, salvage and depreciation, and is sold; the rest carries on with the original.
+ */
+export async function disposePart(
+  ctx: MemberContext,
+  assetId: string,
+  input: { date: string; shareBp: number; proceeds: bigint; bankAccountId: string | null; gainLossAccountId: string },
+) {
+  return db.$transaction(async (tx) => {
+    const a = await tx.fixedAsset.findFirst({ where: { id: assetId, entity: { organizationId: ctx.organization.id } } });
+    if (!a) throw new PostingError("That asset wasn't found.");
+    await lockRuns(tx, ctx.organization.id, a.entityId);
+    if (a.disposedOn) throw new PostingError("This asset is already sold or scrapped.");
+    if (!Number.isInteger(input.shareBp) || input.shareBp < 1 || input.shareBp > 9999) throw new PostingError("Give the share sold, more than 0% and less than 100%.");
+    const recorded = await readyToTakeOff(tx, a, input.date);
+    const { part, rest } = splitAsset(termsOf(a), recorded, input.shareBp);
+    if (part.cost <= 0n || rest.cost <= 0n) throw new PostingError("That share is too small or too big for this asset's cost.");
+    const bank = await checkAccount(tx, a.entityId, input.bankAccountId, { type: "ASSET" });
+    const gainLoss = await checkAccount(tx, a.entityId, input.gainLossAccountId, { type: { in: ["INCOME", "EXPENSE"] } });
+    if (!gainLoss) throw new PostingError("Choose the account for the gain or loss.");
+    const pct = `${input.shareBp / 100}%`;
+    const child = await tx.fixedAsset.create({
+      data: {
+        entityId: a.entityId,
+        locationId: a.locationId,
+        name: `${a.name} (${pct} sold)`.slice(0, 80),
+        note: `Split from ${a.name} when ${pct} of it was ${input.proceeds > 0n ? "sold" : "scrapped"}.`,
+        cost: part.cost,
+        salvage: part.salvage,
+        lifeMonths: a.lifeMonths,
+        inServiceMonth: a.inServiceMonth,
+        startMonth: a.startMonth,
+        before: part.before,
+        assetAccountId: a.assetAccountId,
+        accumAccountId: a.accumAccountId,
+        expenseAccountId: a.expenseAccountId,
+        method: a.method,
+        factorBp: a.factorBp,
+        splitFromId: a.id,
+        carriedAccum: part.carried,
+      },
+    });
+    await tx.fixedAsset.update({ where: { id: a.id }, data: { cost: rest.cost, salvage: rest.salvage, before: rest.before, carriedAccum: a.carriedAccum + rest.carried } });
+    const lines = disposalLines({ cost: part.cost, accumulated: part.before + part.carried, proceeds: input.proceeds, locationId: a.locationId }, { asset: a.assetAccountId, accum: a.accumAccountId, bank: bank?.id ?? null, gainLoss: gainLoss.id });
+    if ("error" in lines) throw new PostingError(lines.error);
+    const entry = await postEntry(tx, {
+      organizationId: ctx.organization.id,
+      entityId: a.entityId,
+      date: day(input.date),
+      memo: `${input.proceeds > 0n ? "Sold" : "Scrapped"} ${pct} of ${a.name}`,
+      kind: "ASSET_DISPOSAL",
+      lines,
+      actorId: ctx.user.id,
+      externalRef: `asset-disposal:${child.id}`,
+    });
+    await tx.fixedAsset.update({ where: { id: child.id }, data: { disposedOn: day(input.date), disposalProceeds: input.proceeds, disposalEntryId: entry.id } });
+    await recordAudit(tx, { organizationId: ctx.organization.id, actorId: ctx.user.id, action: "update", objectType: "FixedAsset", objectId: a.id, after: { partSold: child.id, shareBp: input.shareBp, date: input.date, proceeds: input.proceeds.toString(), cost: rest.cost.toString(), entry: entry.id } });
+    return { entryNumber: entry.number, partId: child.id };
+  });
+}
 
 /**
  * Takes an asset off the books. Depreciation must be recorded through the month before (the
@@ -390,14 +542,7 @@ export async function disposeAsset(
     if (a.disposedOn) throw new PostingError("This asset is already sold or scrapped.");
     const month = input.date.slice(0, 7);
     if (monthsBetween(monthOf(a.inServiceMonth), month) < 0) throw new PostingError("It can't be sold before it was placed in service.");
-    const recordedRows = await tx.depreciationRunLine.findMany({ where: { assetId: a.id }, select: { amount: true } });
-    const recorded = recordedRows.reduce((t, r) => t + r.amount, 0n);
-    // Everything due before the disposal month must be in the books first.
-    const t = { ...termsOf(a), disposedMonth: month };
-    const due = scheduledThrough(t, addMonths(month, -1)) - recorded;
-    if (due > 0n) throw new PostingError(`Record depreciation through ${monthLabel(addMonths(month, -1))} first (${due} cents still to record for this asset).`);
-    const laterRun = await tx.depreciationRunLine.findFirst({ where: { assetId: a.id, run: { month: { gte: day(`${month}-01`) } } }, select: { id: true } });
-    if (laterRun) throw new PostingError(`Depreciation for ${monthLabel(month)} or later already includes this asset: undo those months first, or use a later date.`);
+    const recorded = await readyToTakeOff(tx, a, input.date);
     const check = async (id: string | null, where: Prisma.LedgerAccountWhereInput) => (id ? tx.ledgerAccount.findFirst({ where: { id, entityId: a.entityId, archivedAt: null, ...where }, select: { id: true } }) : null);
     const bank = await check(input.bankAccountId, { type: "ASSET" });
     const gainLoss = await check(input.gainLossAccountId, { type: { in: ["INCOME", "EXPENSE"] } });
@@ -428,9 +573,25 @@ export async function undoDisposal(ctx: MemberContext, assetId: string, today: s
     await lockRuns(tx, ctx.organization.id, a.entityId);
     if (!a.disposedOn || !a.disposalEntryId || !a.disposalEntry) throw new PostingError("This asset isn't sold or scrapped.");
     const date = dayText(a.disposalEntry.date) > today ? a.disposalEntry.date : day(today);
+    if (a.splitFromId) {
+      // Part of an asset: the sale is undone and the part goes back into the asset it came from.
+      const parent = await tx.fixedAsset.findFirst({ where: { id: a.splitFromId, entityId: a.entityId } });
+      if (!parent) throw new PostingError("The asset this part came from wasn't found.");
+      if (parent.disposedOn) throw new PostingError(`${parent.name} was sold or scrapped since: undo that first.`);
+      const later = await tx.depreciationRunLine.findFirst({ where: { assetId: parent.id, run: { month: { gte: day(`${monthOf(a.disposedOn)}-01`) } } }, select: { id: true } });
+      if (later) throw new PostingError(`Depreciation since the sale is recorded for ${parent.name}: undo those months first.`);
+      const newer = await tx.fixedAsset.findFirst({ where: { splitFromId: parent.id, createdAt: { gt: a.createdAt } }, select: { id: true } });
+      const moved = await tx.assetTransfer.findFirst({ where: { assetId: parent.id, date: { gte: a.disposedOn } }, select: { id: true } });
+      if (newer || moved) throw new PostingError(`${parent.name} was moved or partly sold again since: undo that first.`);
+      const r = await reverseEntry(tx, { organizationId: ctx.organization.id, entryId: a.disposalEntryId, date, actorId: ctx.user.id, allowDocument: true });
+      await tx.fixedAsset.update({ where: { id: parent.id }, data: { cost: parent.cost + a.cost, salvage: parent.salvage + a.salvage, before: parent.before + a.before, carriedAccum: parent.carriedAccum + a.carriedAccum } });
+      await tx.fixedAsset.delete({ where: { id: a.id } });
+      await recordAudit(tx, { organizationId: ctx.organization.id, actorId: ctx.user.id, action: "reopen", objectType: "FixedAsset", objectId: parent.id, after: { partSaleUndone: a.id, reversed: r.id, cost: (parent.cost + a.cost).toString() } });
+      return { done: true, assetId: parent.id };
+    }
     const r = await reverseEntry(tx, { organizationId: ctx.organization.id, entryId: a.disposalEntryId, date, actorId: ctx.user.id, allowDocument: true });
     await tx.fixedAsset.update({ where: { id: a.id }, data: { disposedOn: null, disposalProceeds: null, disposalEntryId: null } });
     await recordAudit(tx, { organizationId: ctx.organization.id, actorId: ctx.user.id, action: "reopen", objectType: "FixedAsset", objectId: a.id, after: { reversed: r.id } });
-    return { done: true };
+    return { done: true, assetId: a.id };
   });
 }

@@ -857,7 +857,17 @@ Eight more read-only tools in [tools-business.ts](src/modules/finance/tools-busi
 - Demo (`demoAssets`): "<shop> shop equipment" per shop, $45,000, salvage $2,200, 80 months from May 2024, $3,580 taken before
   December 2024; its 24 months are matched to the demo's existing "Depreciation, <Month>" entries, so the books are unchanged.
   Deleting a company must delete its depreciation runs and assets first (the demo reset does).
-- Not done: other methods (declining balance, MACRS / tax depreciation), partial disposals, asset transfers between shops, impairment.
+- **Declining balance** (migration `asset_methods`; `FixedAsset.method` STRAIGHT_LINE / DECLINING_BALANCE, `factorBp` 15000 or 20000; form "Method"):
+  `lifeAmounts` gives each month of the life: book value × factor / life months (half up), switching to straight line over the months left
+  once bigger, never below salvage, the last month bringing it to salvage. Locked like other terms once a run includes the asset.
+- **Move to another shop** (admins; table `asset_transfers`): entry kind **ASSET_TRANSFER** (ref `asset-transfer:<id>:<date>:…`): cost and
+  accumulated depreciation leave the old shop and arrive at the new one (`transferLines`); later runs charge the new shop. Needs depreciation
+  through the month before and no run on/after it including the asset (`readyToTakeOff`, shared with selling). Undo the newest move. Locked in Transactions.
+- **Selling part** (Share (%) on Sold or scrapped, `readShare`): `splitAsset` makes the part its own asset (`splitFromId`, its share of cost,
+  salvage, before and recorded depreciation, which it carries as `carriedAccum`; the rest gets the negative) and sells it. Recorded depreciation
+  everywhere = run lines + `carriedAccum`. "Undo the sale" on the part merges it back (refused once later runs, moves or part sales exist).
+  Undoing a month is refused when an asset in it was moved or partly sold later.
+- Not done: MACRS / tax depreciation, impairment.
 
 ## Expense agent: review queue and rules (2026-12-21)
 

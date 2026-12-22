@@ -6,6 +6,7 @@ import { money, toDecimalString } from "@/lib/money";
 import { requireRole } from "@/lib/session";
 import { assetChoices, loadAsset } from "@/modules/finance/asset-data";
 import { AssetForm } from "../../asset-form";
+import { methodValue } from "@/modules/finance/assets";
 
 export default function Page({ params }: PageProps<"/assets/[id]/edit">) {
   return (
@@ -50,6 +51,7 @@ async function EditAsset({ params }: { params: PageProps<"/assets/[id]/edit">["p
           assetAccountId: asset.assetAccountId,
           accumAccountId: asset.accumAccountId,
           expenseAccountId: asset.expenseAccountId,
+          method: methodValue(terms),
         }}
         accounts={{ fixed: c.fixed, expenses: c.expenses }}
         shops={c.shops}
