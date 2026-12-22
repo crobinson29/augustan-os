@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { conversationTitle, financeBasics, isFinanceTopic, matchBasic, readDocDetails, readDollars } from "@/modules/os/finance-basics";
+import { conversationTitle, financeBasics, isDefinitionQuestion, isFinanceTopic, matchBasic, readDocDetails, readDollars } from "@/modules/os/finance-basics";
 
 describe("finance basics", () => {
   it("finds the explanation for a term", () => {
@@ -55,5 +55,23 @@ describe("previous conversation titles", () => {
     expect(long.length).toBeLessThanOrEqual(61);
     expect(long.endsWith("…")).toBe(true);
     expect(long).toBe("How did labor at Lakeside compare with the other shops over…");
+  });
+});
+
+describe("definition questions", () => {
+  const shops = ["Lakeside", "Mall"];
+  it("asks what a term means", () => {
+    expect(isDefinitionQuestion("What is prime cost?", shops)).toBe(true);
+    expect(isDefinitionQuestion("what's EBITDA", shops)).toBe(true);
+    expect(isDefinitionQuestion("Define gross margin", shops)).toBe(true);
+    expect(isDefinitionQuestion("Explain break-even", shops)).toBe(true);
+    expect(isDefinitionQuestion("What does markup mean?", shops)).toBe(true);
+  });
+  it("is about the books when a shop, period or number is named", () => {
+    expect(isDefinitionQuestion("What is prime cost at Lakeside?", shops)).toBe(false);
+    expect(isDefinitionQuestion("What is prime cost in July?", shops)).toBe(false);
+    expect(isDefinitionQuestion("What was our food cost last month?", shops)).toBe(false);
+    expect(isDefinitionQuestion("What is break-even if prices go up 5%?", shops)).toBe(false);
+    expect(isDefinitionQuestion("Prime cost at the Mall", shops)).toBe(false);
   });
 });
