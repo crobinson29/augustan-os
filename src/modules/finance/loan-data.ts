@@ -8,6 +8,8 @@ import {
   balanceAfter,
   extraPaymentProblem,
   undoExtraProblem,
+  rateChangeProblem,
+  removeRateProblem,
   interestMoveLines,
   loanSchedule,
   nextToRecord,
@@ -43,11 +45,15 @@ export function termsOf(loan: LoanRow): LoanTerms {
   };
 }
 
-type Extras = { extraPayments?: { date: Date; amount: bigint }[] };
+type Extras = { extraPayments?: { date: Date; amount: bigint }[]; rateChanges?: { fromDate: Date; rateMilli: number }[] };
 
-/** The schedule of a saved loan (its terms were checked when saved), with its extra payments. */
+/** The schedule of a saved loan (its terms were checked when saved), with its extra payments and rate changes. */
 export function scheduleOf(loan: LoanRow & Extras): ScheduleRow[] {
-  const s = loanSchedule(termsOf(loan), (loan.extraPayments ?? []).map((e) => ({ date: dayText(e.date), amount: e.amount })));
+  const s = loanSchedule(
+    termsOf(loan),
+    (loan.extraPayments ?? []).map((e) => ({ date: dayText(e.date), amount: e.amount })),
+    (loan.rateChanges ?? []).map((c) => ({ fromDate: dayText(c.fromDate), rateMilli: c.rateMilli })),
+  );
   return "error" in s ? [] : s.rows;
 }
 
@@ -56,7 +62,7 @@ export function extraPaidOf(loan: Extras): bigint {
   return (loan.extraPayments ?? []).reduce((t, e) => t + e.amount, 0n);
 }
 
-const extrasSelect = { extraPayments: { select: { date: true, amount: true } } } as const;
+const extrasSelect = { extraPayments: { select: { date: true, amount: true } }, rateChanges: { select: { fromDate: true, rateMilli: true } } } as const;
 
 /** Accounts a loan can use, for the form: liabilities, expenses (interest) and bank/cash accounts. */
 export async function loanAccountChoices(entityId: string) {
@@ -253,6 +259,7 @@ export async function loadLoan(organizationId: string, loanId: string, today: st
         include: { entry: { select: { id: true, number: true } }, interestMoveEntry: { select: { id: true, number: true } } },
       },
       extraPayments: { orderBy: { date: "asc" }, include: { entry: { select: { id: true, number: true } } } },
+      rateChanges: { orderBy: { fromDate: "asc" } },
     },
   });
   if (!loan) return null;
@@ -448,5 +455,35 @@ export async function undoExtraPayment(ctx: MemberContext, loanId: string, extra
     await tx.loanExtraPayment.delete({ where: { id: extra.id } });
     const r = await reverseEntry(tx, { organizationId: ctx.organization.id, entryId: extra.entryId, date: day(dayText(extra.date) > today ? dayText(extra.date) : today), actorId: ctx.user.id, allowDocument: true });
     await recordAudit(tx, { organizationId: ctx.organization.id, actorId: ctx.user.id, action: "void", objectType: "LoanExtraPayment", objectId: extra.id, after: { reversal: r.id } });
+  });
+}
+
+/** Adds a variable-rate change from a date. Only payments not yet in the books change; nothing is posted. */
+export async function addRateChange(ctx: MemberContext, loanId: string, fromDate: string, rateMilli: number, note: string | null) {
+  return db.$transaction(async (tx) => {
+    const loan = await loanFor(tx, ctx.organization.id, loanId);
+    const changes = await tx.loanRateChange.findMany({ where: { loanId: loan.id }, select: { fromDate: true, rateMilli: true } });
+    const rows = scheduleOf({ ...loan, rateChanges: changes });
+    const paid = new Set(loan.payments.map((p) => p.number));
+    const lastPaid = [...rows].reverse().find((r) => paid.has(r.number));
+    const problem = rateChangeProblem({ fromDate, rateMilli, lastPaidDate: lastPaid?.date ?? null, existing: changes.map((c) => ({ fromDate: dayText(c.fromDate), rateMilli: c.rateMilli })) });
+    if (problem) throw new PostingError(problem);
+    const after = loanSchedule(termsOf(loan), (loan.extraPayments ?? []).map((e) => ({ date: dayText(e.date), amount: e.amount })), [...changes.map((c) => ({ fromDate: dayText(c.fromDate), rateMilli: c.rateMilli })), { fromDate, rateMilli }]);
+    if ("error" in after) throw new PostingError(after.error);
+    const saved = await tx.loanRateChange.create({ data: { loanId: loan.id, fromDate: day(fromDate), rateMilli, note, createdById: ctx.user.id } });
+    await recordAudit(tx, { organizationId: ctx.organization.id, actorId: ctx.user.id, action: "create", objectType: "LoanRateChange", objectId: saved.id, after: { loan: loan.id, fromDate, rateMilli, note } });
+  });
+}
+
+/** Removes a rate change no recorded payment has used yet. */
+export async function removeRateChange(ctx: MemberContext, loanId: string, changeId: string) {
+  return db.$transaction(async (tx) => {
+    const loan = await loanFor(tx, ctx.organization.id, loanId);
+    const change = await tx.loanRateChange.findFirst({ where: { id: changeId, loanId: loan.id } });
+    if (!change) throw new PostingError("That rate change wasn't found.");
+    const problem = removeRateProblem(dayText(change.fromDate), scheduleOf(loan), new Set(loan.payments.map((p) => p.number)));
+    if (problem) throw new PostingError(problem);
+    await tx.loanRateChange.delete({ where: { id: change.id } });
+    await recordAudit(tx, { organizationId: ctx.organization.id, actorId: ctx.user.id, action: "delete", objectType: "LoanRateChange", objectId: change.id, before: { loan: loan.id, fromDate: dayText(change.fromDate), rateMilli: change.rateMilli } });
   });
 }

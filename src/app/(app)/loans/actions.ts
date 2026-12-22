@@ -2,10 +2,11 @@
 
 import { redirect } from "next/navigation";
 import { requireRole } from "@/lib/session";
-import { createLoan, matchLoanPayment, recordExtraPayment, recordLoanPayment, setLoanArchived, undoExtraPayment, undoLoanPayment, updateLoan, type LoanInput } from "@/modules/finance/loan-data";
+import { addRateChange, createLoan, matchLoanPayment, removeRateChange, recordExtraPayment, recordLoanPayment, setLoanArchived, undoExtraPayment, undoLoanPayment, updateLoan, type LoanInput } from "@/modules/finance/loan-data";
 import { db } from "@/lib/db";
 import { parseMoney } from "@/lib/money";
 import { PostingError } from "@/modules/finance/post-entry";
+import { formatRateMilli, readRate } from "@/modules/finance/loans";
 
 // Loans: admins and owners set them up and undo payments; members and above record payments
 // (like any other transaction).
@@ -103,6 +104,27 @@ export async function undoExtraPaymentAction(form: FormData) {
   const today = new Date().toISOString().slice(0, 10);
   await attempt(loanId, () => undoExtraPayment(ctx, loanId, text(form, "extra"), today));
   back(loanId, "done", "Extra payment undone.");
+}
+
+/** A variable-rate loan's new rate from a date (members): later payments are worked out again; nothing is posted. */
+export async function addRateChangeAction(form: FormData) {
+  const ctx = await requireRole("MEMBER");
+  const loanId = text(form, "loan");
+  const fromDate = text(form, "fromDate");
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(fromDate)) back(loanId, "error", "Give the date the new rate starts.");
+  const rateMilli = readRate(text(form, "rate"));
+  if (rateMilli === null) back(loanId, "error", "Give the yearly interest rate, like 8.25 (up to 3 decimals, at most 40%).");
+  const note = text(form, "note").trim().slice(0, 200) || null;
+  await attempt(loanId, () => addRateChange(ctx, loanId, fromDate, rateMilli!, note));
+  back(loanId, "done", `New rate ${formatRateMilli(rateMilli!)} from ${fromDate}. The payments from then on are worked out again.`);
+}
+
+/** Removes a rate change no recorded payment used (admins). */
+export async function removeRateChangeAction(form: FormData) {
+  const ctx = await requireRole("ADMIN");
+  const loanId = text(form, "loan");
+  await attempt(loanId, () => removeRateChange(ctx, loanId, text(form, "change")));
+  back(loanId, "done", "Rate change removed.");
 }
 
 export async function archiveLoanAction(form: FormData) {

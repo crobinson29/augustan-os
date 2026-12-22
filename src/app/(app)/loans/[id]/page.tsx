@@ -8,9 +8,9 @@ import { formatMoney, money } from "@/lib/money";
 import { hasRole } from "@/lib/roles";
 import { requireMember } from "@/lib/session";
 import { loadLoan } from "@/modules/finance/loan-data";
-import { formatRateMilli, interestInYear, rowStatus, scheduleTotals } from "@/modules/finance/loans";
+import { formatRateMilli, interestInYear, rateOn, rowStatus, scheduleTotals } from "@/modules/finance/loans";
 import { card, Notices, one } from "../../inventory/shared";
-import { archiveLoanAction, extraPaymentAction, matchPaymentAction, recordPaymentAction, undoExtraPaymentAction, undoPaymentAction } from "../actions";
+import { addRateChangeAction, archiveLoanAction, extraPaymentAction, matchPaymentAction, recordPaymentAction, removeRateChangeAction, undoExtraPaymentAction, undoPaymentAction } from "../actions";
 
 const shortDate = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
 const je = (n: number) => `JE-${String(n).padStart(4, "0")}`;
@@ -45,12 +45,16 @@ async function LoanPage({ params, searchParams }: { params: PageProps<"/loans/[i
   const expected = owed + othersOwed;
   const differs = books !== expected;
   const late = rows.filter((r) => rowStatus(r, paid, today) === "late");
+  const changes = loan.rateChanges.map((c) => ({ id: c.id, fromDate: c.fromDate.toISOString().slice(0, 10), rateMilli: c.rateMilli, note: c.note }));
+  const rateNow = rateOn(today, loan.rateMilli, changes);
+  const rateText = rateNow === loan.rateMilli ? formatRateMilli(loan.rateMilli) : `${formatRateMilli(rateNow)} now (started at ${formatRateMilli(loan.rateMilli)})`;
+  const lastPaidDate = [...rows].reverse().find((r) => paid.has(r.number))?.date ?? null;
 
   return (
     <>
       <PageHeader
         title={loan.name}
-        description={`${loan.entity.name}${loan.lender ? ` · ${loan.lender}` : ""} · ${formatRateMilli(loan.rateMilli)} a year · ${loan.kind === "LEVEL" ? "the same payment every month" : "the same principal every month, plus interest"}`}
+        description={`${loan.entity.name}${loan.lender ? ` · ${loan.lender}` : ""} · ${rateText} a year · ${loan.kind === "LEVEL" ? "the same payment every month" : "the same principal every month, plus interest"}`}
       />
       <div className="mt-6 flex flex-col gap-4">
         <p className="text-sm">
@@ -217,6 +221,57 @@ async function LoanPage({ params, searchParams }: { params: PageProps<"/loans/[i
                 <button className={secondary}>Record extra payment</button>
                 <span className="w-full text-xs text-zinc-500">
                   All of it comes off what&apos;s owed. The monthly payment (or monthly principal) stays the same and the loan ends sooner, with less interest; the schedule below is worked out again.
+                </span>
+              </form>
+            ) : null}
+          </section>
+        )}
+
+        {(changes.length > 0 || (next && canRecord)) && (
+          <section className={`${card} p-4`}>
+            <h2 className="font-semibold">Rate changes</h2>
+            <p className="mt-1 text-xs text-zinc-500">For a variable-rate loan: the new rate applies to payments due on or after its date. Payments already in the books never change.</p>
+            {changes.length > 0 ? (
+              <ul className="mt-2 text-sm">
+                {changes.map((c) => (
+                  <li key={c.id} className="flex flex-wrap items-center justify-between gap-3 border-t border-zinc-100 py-1.5 first:border-0 dark:border-zinc-900">
+                    <span>
+                      From {shortDate(c.fromDate)}: {formatRateMilli(c.rateMilli)}
+                      {c.note ? <span className="text-zinc-500"> · {c.note}</span> : null}
+                    </span>
+                    {isAdmin && !loan.archivedAt && !(lastPaidDate && c.fromDate <= lastPaidDate) ? (
+                      <form action={removeRateChangeAction}>
+                        <input type="hidden" name="loan" value={loan.id} />
+                        <input type="hidden" name="change" value={c.id} />
+                        <button className="text-xs underline">Remove</button>
+                      </form>
+                    ) : null}
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+            {next && canRecord ? (
+              <form action={addRateChangeAction} className="mt-3 flex flex-wrap items-end gap-3 text-sm">
+                <input type="hidden" name="loan" value={loan.id} />
+                <label className="flex flex-col gap-1">
+                  New rate from
+                  <input type="date" name="fromDate" required min={lastPaidDate ?? undefined} className={inputClass} />
+                </label>
+                <label className="flex flex-col gap-1">
+                  Yearly rate (%)
+                  <input name="rate" inputMode="decimal" required placeholder="8.25" className={`${inputClass} w-24`} />
+                </label>
+                <label className="flex flex-col gap-1">
+                  Note (optional)
+                  <input name="note" maxLength={200} placeholder="Prime + 1%" className={inputClass} />
+                </label>
+                <button className={secondary}>Add rate change</button>
+                <span className="w-full text-xs text-zinc-500">
+                  {loan.kind === "LEVEL" && loan.payment === null
+                    ? "The monthly payment is worked out again so the loan still ends on time."
+                    : loan.kind === "LEVEL"
+                      ? "The monthly payment stays the same, so the loan ends sooner or later."
+                      : "The monthly principal stays the same; only the interest changes."}
                 </span>
               </form>
             ) : null}
