@@ -119,7 +119,7 @@ Shared test code lives in `tests/support/`.)
 
 ## Status: what's built and what's missing
 
-_Checked 2026-12-21: 919 tests passing, plus 122 organization-isolation tests (`npm run test:isolation`)._
+_Checked 2026-12-21: 942 tests passing, plus 125 organization-isolation tests (`npm run test:isolation`)._
 
 ### 1. Dashboard: mostly built
 
@@ -862,6 +862,39 @@ bookkeeping/tabs.tsx) and **Rules** (`/bookkeeping/rules`). Pure rules in [expen
   (`setFranchiseFeesAction`, audited). Off hides the dashboard tile, the franchise fee findings in Needs attention, the
   `franchise_fees` tool's answer and the page (which says how to turn them on), and refuses recording missing fees. Nothing
   is deleted; the calculations are unchanged.
+
+## Subscriptions by division (2026-12-21)
+
+Flow: create an account → set up the organization (Owner) → **Choose a plan** (`/plans`) → Stripe Checkout →
+`/billing/return` (reads the new subscription from Stripe at once) → **Select a division** (`/divisions`). Pure rules in
+[billing.ts](src/modules/billing/billing.ts) (tests in `tests/billing.test.ts`), Stripe calls over plain fetch in
+[stripe-client.ts](src/modules/billing/stripe-client.ts) (no package), database side in billing-data.ts.
+- Tables `divisions` (slug, name, description, status AVAILABLE / COMING_SOON, home path, order, `priceCents` a month,
+  the Stripe price/product and whether they were made with a live key), `division_subscriptions` (one per organization
+  and division: Stripe subscription id, status, price, period end, cancel at period end) and `stripe_events` (handled
+  webhook ids). `Organization.pilot` and `stripeCustomerId`. Migration `billing`: every existing organization is a
+  **pilot** (free), Finance available at $25/month, "Augustan OS Operations" coming soon. Divisions are rows: add or
+  open one without code (its pages still need code; `divisionForPath` maps addresses to divisions, all Finance for now).
+- **Billing is off until `STRIPE_SECRET_KEY` is set** (`billingOn`): then every available division is open. With it on,
+  `divisionAccess`: coming soon → closed; pilot → open; ACTIVE / TRIALING → open; past due, unpaid, canceled, incomplete,
+  paused → locked. The **proxy** sends a page of a division the organization can't open (and server actions posted to it)
+  to `/divisions?locked=<slug>`; `/divisions`, `/plans`, `/settings/billing`, `/billing/*`, `/account`, sign-in pages and
+  `/api/*` stay open (`OPEN_PATHS`). Open answers are cached 15 s per sign-in cookie, locked ones never. The nightly job
+  skips locked organizations (`organizationHas`).
+- **Checkout** (owners, `subscribeAction`): one Stripe customer per organization (name only; Checkout asks for the email),
+  the division's price made the first time (product + monthly price, again when the key's mode changes), the organization
+  and division in the subscription's metadata. Audited on the organization ("checkoutStarted").
+- **Webhook** `/api/stripe/webhook` (public in proxy.ts): Stripe-Signature checked (`verifyStripeSignature`, HMAC-SHA256 with
+  `STRIPE_WEBHOOK_SECRET`, 5 minutes, constant time; access-checks.test.ts requires it), then the subscription is **read back
+  from Stripe** and saved (`syncSubscription`); repeated events do nothing; an old closed subscription never replaces an open
+  one (`replacesRow`); status changes audited with no actor. Events: checkout.session.completed, customer.subscription.*,
+  invoice.paid, invoice.payment_failed.
+- **Settings → Billing** (`/settings/billing`): pilot note, or each subscription with status, price, renews / ends, a
+  "Stripe test mode" tag, and **Manage billing** (owners) → Stripe's customer portal (`manageBillingAction`).
+- Onboarding goes to `/plans` while billing is on. The demo organization is a pilot (seed). Set-up steps for the user:
+  docs/DEPLOY.md step 5. Locally a fake Stripe can stand in via `STRIPE_API_BASE=http://127.0.0.1:<port>/v1` (refused in
+  production, `stripeApiBase`).
+- Not done: changing price for existing subscribers (Task D: platform admin), trials, coupons, taxes, per-seat pricing.
 
 ## Data completeness badge (2026-12-21)
 

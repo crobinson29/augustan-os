@@ -8,6 +8,7 @@ import { minorDigits } from "@/lib/money";
 import { isChartTemplateId } from "@/modules/finance/chart-templates";
 import { createDefaultChart } from "@/modules/finance/default-chart";
 import { requireUser } from "@/lib/session";
+import { billingOn } from "@/modules/billing/stripe-client";
 
 export type OnboardingState = { error?: string };
 
@@ -88,7 +89,8 @@ export async function createOrganization(
     });
   });
 
-  redirect("/accounts");
+  // With billing on, a new organization chooses its plan first (src/app/plans).
+  redirect(billingOn() ? "/plans" : "/accounts");
 }
 
 /** "Sunny Scoops Group" → "sunny-scoops-group-x7k2qa" (unique, URL-friendly). */

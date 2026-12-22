@@ -113,6 +113,31 @@ doesn't linger. Then on the website:
 3. From then on the nightly fetch adds yesterday by itself (and catches up on up to 14 missed
    days). Vercel → the project → **Settings → Cron Jobs** shows each run.
 
+## 5. Turn on subscriptions (Stripe test mode, when you're ready)
+
+Billing stays **off** until both Stripe variables are set: every division is open, as before.
+Organizations that existed when billing was added (yours, your dad's) are **pilots**: free
+forever, never asked for a card. Stripe test mode costs nothing and moves no real money.
+
+1. Make a free account at stripe.com. Stay in **Test mode** (the toggle at the top).
+2. **Developers → API keys**: copy the **Secret key** (starts with `sk_test_`). Don't paste it in
+   chat or email.
+3. In Vercel: Project → Settings → Environment Variables → add `STRIPE_SECRET_KEY` (Production)
+   with that key.
+4. Stripe: **Developers → Webhooks → Add endpoint**. Address:
+   `https://<your site>/api/stripe/webhook`. Events: `checkout.session.completed`,
+   `customer.subscription.created`, `customer.subscription.updated`,
+   `customer.subscription.deleted`, `invoice.paid`, `invoice.payment_failed`. Copy its
+   **Signing secret** (`whsec_…`) into Vercel as `STRIPE_WEBHOOK_SECRET`.
+5. Stripe: **Settings → Billing → Customer portal**: click **Save** once (this turns on the page
+   "Manage billing" opens).
+6. Redeploy in Vercel (Deployments → ⋯ → Redeploy) so the new variables are read.
+
+Try it with a new account: sign up → set up the organization → **Choose a plan** → Subscribe →
+Stripe's test card `4242 4242 4242 4242`, any future date, any CVC → back on Select a division
+with Finance open. Augustan makes the Stripe product and the $25/month price itself the first time.
+Live keys (`sk_live_`, real money) later: same steps outside Test mode; prices are made again.
+
 ## Day to day
 
 - **Updating the site:** commit, then `git push`. Vercel rebuilds and updates the database by itself.

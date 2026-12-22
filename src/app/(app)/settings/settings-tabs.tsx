@@ -7,6 +7,7 @@ const tabs = [
   { key: "connections", label: "Connections", href: "/settings/connections" },
   { key: "approvals", label: "Approvals", href: "/settings/approvals" },
   { key: "closed", label: "Closed days", href: "/settings/closed-days" },
+  { key: "billing", label: "Billing", href: "/settings/billing" },
 ] as const;
 
 export function SettingsTabs({ active }: { active: (typeof tabs)[number]["key"] }) {

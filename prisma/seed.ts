@@ -515,7 +515,8 @@ async function createDemoOrganization() {
     });
 
     const org = await tx.organization.create({
-      data: { name: "Demo Creamery Group", slug: DEMO_SLUG, baseCurrency: "USD" },
+      // A pilot (free, no subscription) and a franchisee (franchise fees on).
+      data: { name: "Demo Creamery Group", slug: DEMO_SLUG, baseCurrency: "USD", pilot: true, franchiseFeesEnabled: true },
     });
 
     await tx.membership.create({
