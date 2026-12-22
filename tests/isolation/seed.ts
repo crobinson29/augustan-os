@@ -38,6 +38,7 @@ export type SeededOrg = {
     countId: string;
     purchaseOrderId: string;
     employeeId: string;
+    timeOffId: string;
     payRunId: string;
     reconciliationId: string;
     documentId: string;
@@ -155,6 +156,8 @@ async function seedOrg(label: "Alpha" | "Bravo", saleCents: bigint, ssn: string,
       const clock = await tx.timeClock.create({
         data: { entityId: entity.id, locationId: location.id, name: `${label} tablet`, timeZone: "America/Chicago", tokenDigest: tokenDigest(clockToken) },
       });
+      const timeOff = await tx.employeeTimeOff.create({ data: { employeeId: employee.id, fromDate: day("2027-01-04"), toDate: day("2027-01-05"), note: `${label} trip` } });
+      await tx.employeeAvailability.create({ data: { employeeId: employee.id, weekday: 1, startMinute: 540, endMinute: 1020 } });
       await tx.timeClockPin.create({ data: { entityId: entity.id, employeeId: employee.id, digest: pinDigest(pin, appKey("time-clock-pin"), entity.id) } });
       const payRun = await tx.payRun.create({
         data: {
@@ -253,6 +256,7 @@ async function seedOrg(label: "Alpha" | "Bravo", saleCents: bigint, ssn: string,
           countId: count.id,
           purchaseOrderId: order.id,
           employeeId: employee.id,
+          timeOffId: timeOff.id,
           payRunId: payRun.id,
           reconciliationId: reconciliation.id,
           documentId: document.id,

@@ -22,6 +22,8 @@ import {
   type PlannedShift,
 } from "./schedule";
 import { timecardsFromSchedule } from "./timecards";
+import { availabilityProblems } from "./availability";
+import { availabilityFor } from "./availability-data";
 
 const day = (d: string) => new Date(`${d}T00:00:00Z`);
 
@@ -106,10 +108,12 @@ export async function loadWeek(entityId: string, locationId: string, first: stri
   const all = [...shifts, ...elsewhere.map(planned)];
   // Overtime counts all shops together, so cost everything and keep this shop's shifts.
   const costs = costShifts(all, people).filter((c) => c.locationId === locationId);
-  const [week, forecast] = await Promise.all([
+  const [week, forecast, avail] = await Promise.all([
     db.scheduleWeek.findUnique({ where: { locationId_weekStart: { locationId, weekStart: day(first) } } }),
     salesForecast(entityId, locationId, days),
+    kind === "SCHEDULED" ? availabilityFor(people.map((p) => p.id), first, last) : Promise.resolve(null),
   ]);
+  const unavailable = avail ? availabilityProblems(shifts, new Map(people.map((p) => [p.id, p.name])), avail.availability, avail.timeOff) : [];
   return {
     days,
     people,
@@ -118,7 +122,7 @@ export async function loadWeek(entityId: string, locationId: string, first: stri
     costs,
     labor: laborByDay(costs, days),
     forecast,
-    problems: checkSchedule(all, people, first),
+    problems: [...checkSchedule(all, people, first), ...unavailable],
     week: week
       ? {
           savedAt: week.savedAt,

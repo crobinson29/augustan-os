@@ -65,7 +65,7 @@ async function bravoRows(): Promise<string> {
       db.inventoryCount.findMany({ where: entity, orderBy: { id: "asc" }, include: { lines: true } }),
       db.inventoryMovement.findMany({ where: entity, orderBy: { id: "asc" } }),
       db.purchaseOrder.findMany({ where: entity, orderBy: { id: "asc" }, include: { lines: true, receipts: { include: { lines: true } } } }),
-      db.employee.findMany({ where: entity, orderBy: { id: "asc" } }),
+      db.employee.findMany({ where: entity, orderBy: { id: "asc" }, include: { availability: { orderBy: { id: "asc" } }, timeOff: { orderBy: { id: "asc" } } } }),
       db.payRun.findMany({ where: entity, orderBy: { id: "asc" }, include: { lines: true } }),
       db.bankReconciliation.findMany({ where: entity, orderBy: { id: "asc" } }),
       db.document.findMany({ where: org, orderBy: { id: "asc" } }),
@@ -194,6 +194,7 @@ describe("server actions handed Bravo's IDs", () => {
     const orgSettings = await r("@/app/(app)/settings/organization-actions");
     const pos = await r("@/app/(app)/settings/connections/toast-actions");
     const schedule = await r("@/app/(app)/schedule/actions");
+    const availability = await r("@/app/(app)/schedule/availability/actions");
     const timecards = await r("@/app/(app)/schedule/timecards/actions");
     const clock = await r("@/app/(app)/schedule/time-clock/actions");
     const loans = await r("@/app/(app)/loans/actions");
@@ -260,6 +261,10 @@ describe("server actions handed Bravo's IDs", () => {
       ["delete Bravo's forecast scenario", forecast.deleteScenarioAction, { id: b.ids.scenarioId }],
       ["item costs from Bravo's bill", itemCosts.billItemCostsAction, { billId: b.ids.billId, line_x: a.ids.itemId }],
       ["Bravo's item costs from Alpha's bill", itemCosts.billItemCostsAction, { billId: a.ids.billId, line_x: b.ids.itemId }],
+      ["Bravo's availability", availability.saveAvailabilityAction, { entity: b.entityId, shop: b.locationId, [`a_${b.ids.employeeId}_1`]: "off" }],
+      ["Bravo's availability through Alpha's company", availability.saveAvailabilityAction, { entity: a.entityId, shop: b.locationId, [`a_${b.ids.employeeId}_1`]: "off" }],
+      ["time off for Bravo's employee", availability.addTimeOffAction, { entity: a.entityId, shop: a.locationId, employee: b.ids.employeeId, from: "2027-02-01", to: "2027-02-02" }],
+      ["remove Bravo's time off", availability.removeTimeOffAction, { entity: a.entityId, shop: a.locationId, id: b.ids.timeOffId }],
       ["email Bravo's schedule", schedule.emailScheduleAction, { entity: b.entityId, shop: b.locationId, week: "2026-11-09" }],
       ["schedule target in Bravo's company", schedule.targetLaborAction, { entity: b.entityId, shop: b.locationId, week: "2026-11-09", target: "50" }],
       ["save timecards in Bravo's shop", timecards.saveTimecardsAction, { entity: b.entityId, shop: b.locationId, week: "2026-11-09" }],

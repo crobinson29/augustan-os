@@ -693,7 +693,12 @@ Bills (`/bills`) gained, with pure rules in [bills.ts](src/modules/operations/bi
   (every shop, off days, hours, no pay; `staffShiftsEmail`) at the email on their employee page (`emailWeekToStaff` in schedule-email-data.ts;
   outbox kind `schedule:<shop>:<week>:<employee>:<published ms>`, so pressing again only retries failures and publishing again sends the new
   version); people without an email are named. Audited with counts only.
-- Not done: photos at clock-in, location checks (the tablet stays at the shop), staff logins to see their schedule, shift swaps and availability, texting
+- **Availability** (Schedule → **Availability** tab, `/schedule/availability`, members edit; tables `employee_availability` and
+  `employee_time_off`, migration `availability`): per person and weekday a box ("" any time, "off", or times like the grid, `readAvailabilityCell`;
+  no rows = any time, one 0–0 row = off) and time off runs (`readTimeOff`). The schedule grid lists warnings (never blocks) for shifts on time off,
+  on a day off, or outside the times (`availabilityProblems` in [availability.ts](src/modules/scheduling/availability.ts), tests in
+  `tests/availability.test.ts`; data in availability-data.ts, used by `loadWeek` for SCHEDULED weeks). Audited (EmployeeAvailability with counts, EmployeeTimeOff).
+- Not done: photos at clock-in, location checks (the tablet stays at the shop), staff logins to see their schedule, shift swaps (need staff logins), texting
   the schedule (needs a paid service).
 
 ## Module 7: forecasting (2026-12-21)
