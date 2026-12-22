@@ -79,6 +79,7 @@ async function bravoRows(): Promise<string> {
       db.creditLine.findMany({ where: entity, orderBy: { id: "asc" }, include: { activity: true } }),
       db.forecastScenario.findMany({ where: { organizationId: b.organizationId }, orderBy: { id: "asc" } }),
       db.prenoteFile.findMany({ where: entity, orderBy: { id: "asc" } }),
+      db.vendorPrice.findMany({ where: { OR: [{ contact: { organizationId: b.organizationId } }, { item: entity }] }, orderBy: { id: "asc" } }),
       db.salesTaxSettings.findMany({ where: entity }),
       db.shopTaxRate.findMany({ where: { locationId: b.locationId }, orderBy: { id: "asc" } }),
       db.salesTaxFiling.findMany({ where: entity, orderBy: { id: "asc" } }),
@@ -200,6 +201,7 @@ describe("server actions handed Bravo's IDs", () => {
     const itemCosts = await r("@/app/(app)/invoices/item-cost-actions");
     const forecast = await r("@/app/(app)/forecast/actions");
     const deposits = await r("@/app/(app)/payroll/direct-deposit-actions");
+    const prices = await r("@/app/(app)/customers/price-actions");
     const salesTax = await r("@/app/(app)/sales-tax/actions");
     const assets = await r("@/app/(app)/assets/actions");
     const books = await r("@/app/(app)/bookkeeping/actions");
@@ -252,6 +254,8 @@ describe("server actions handed Bravo's IDs", () => {
       ["rename Bravo's shop", orgSettings.saveShop, { entityId: a.entityId, id: b.locationId, name: "Taken over" }],
       ["archive Bravo's shop", orgSettings.setShopArchived, { id: b.locationId, archive: "1" }],
       ["link POS IDs in Bravo's company", pos.saveToastShops, { entityId: b.entityId }],
+      ["price list on Bravo's vendor", prices.savePriceListAction, { contactId: b.ids.contactId, item: a.ids.itemId, [`price_${a.ids.itemId}`]: "1.00" }],
+      ["Bravo's item on Alpha's price list", prices.savePriceListAction, { contactId: a.ids.contactId, item: b.ids.itemId, [`price_${b.ids.itemId}`]: "1.00" }],
       ["prenote file for Bravo's company", deposits.createPrenoteFileAction, { entityId: b.entityId }],
       ["delete Bravo's forecast scenario", forecast.deleteScenarioAction, { id: b.ids.scenarioId }],
       ["item costs from Bravo's bill", itemCosts.billItemCostsAction, { billId: b.ids.billId, line_x: a.ids.itemId }],

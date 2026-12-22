@@ -6,7 +6,8 @@ import { formatMoney, money } from "@/lib/money";
 import { lineValue, readCost, readQuantity } from "@/modules/inventory/inventory";
 import { saveOrderAction, type OrderFormState } from "./actions";
 
-export type FormItem = { id: string; label: string; description: string; cost: string; accountId: string; vendorId: string | null };
+/** prices: each vendor's price-list price (vendor id → amount), used instead of cost when ordering from them. */
+export type FormItem = { id: string; label: string; description: string; cost: string; accountId: string; vendorId: string | null; prices?: Record<string, string> };
 export type OrderFormValues = {
   id: string;
   entityId: string;
@@ -98,7 +99,7 @@ export function OrderForm({
                     aria-label={`Item ${i + 1}`}
                     onChange={(e) => {
                       const it = items.find((x) => x.id === e.target.value);
-                      set(i, it ? { item: it.id, description: it.description, cost: it.cost, account: it.accountId || vendorDefault } : { item: "" });
+                      set(i, it ? { item: it.id, description: it.description, cost: it.prices?.[contactId] ?? it.cost, account: it.accountId || vendorDefault } : { item: "" });
                     }}
                     className={`${inputClass} mt-0 w-48`}
                   >

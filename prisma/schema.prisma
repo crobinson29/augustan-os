@@ -648,6 +648,7 @@ model Contact {
   suppliedItems  InventoryItem[]
   purchaseOrders PurchaseOrder[]
   documents      Document[]
+  prices         VendorPrice[]
   sensitiveId    SensitiveId?
   user           User?           @relation(fields: [userId], references: [id])
   userId         String?         @db.Uuid
@@ -1343,13 +1344,14 @@ model InventoryItem {
   createdAt  DateTime  @default(now()) @map("created_at")
   updatedAt  DateTime  @updatedAt @map("updated_at")
 
-  entity      Entity               @relation(fields: [entityId], references: [id], onDelete: Cascade)
-  costs       InventoryItemCost[]
-  movements   InventoryMovement[]
-  vendor      Contact?             @relation(fields: [vendorId], references: [id], onDelete: SetNull)
-  orderLines  PurchaseOrderLine[]
-  countLines  InventoryCountLine[]
-  recipeLines RecipeLine[]
+  entity       Entity               @relation(fields: [entityId], references: [id], onDelete: Cascade)
+  costs        InventoryItemCost[]
+  movements    InventoryMovement[]
+  vendor       Contact?             @relation(fields: [vendorId], references: [id], onDelete: SetNull)
+  orderLines   PurchaseOrderLine[]
+  vendorPrices VendorPrice[]
+  countLines   InventoryCountLine[]
+  recipeLines  RecipeLine[]
 
   @@unique([entityId, name])
   @@map("inventory_items")
@@ -2507,4 +2509,24 @@ model PrenoteFile {
 
   @@index([entityId, createdDate])
   @@map("prenote_files")
+}
+
+/// A vendor's price for an inventory item (their price list): cents per count unit, with their item number.
+model VendorPrice {
+  id         String   @id @default(uuid(7)) @db.Uuid
+  contactId  String   @map("contact_id") @db.Uuid
+  itemId     String   @map("item_id") @db.Uuid
+  /// Cents per count unit (case, tub).
+  unitCost   BigInt   @map("unit_cost")
+  /// The vendor's own item number, if any.
+  vendorCode String?  @map("vendor_code")
+  updatedAt  DateTime @updatedAt @map("updated_at")
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  contact Contact       @relation(fields: [contactId], references: [id], onDelete: Cascade)
+  item    InventoryItem @relation(fields: [itemId], references: [id], onDelete: Cascade)
+
+  @@unique([contactId, itemId])
+  @@index([itemId])
+  @@map("vendor_prices")
 }
