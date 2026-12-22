@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Suspense } from "react";
 import { Wordmark } from "@/components/brand";
+import { CollapsibleNav } from "@/components/collapsible-nav";
 import { activeHref } from "@/lib/nav";
 
 /** `also`: pages shown as tabs of this item (same addresses as before), which highlight it. */
@@ -56,13 +57,14 @@ const allHrefs = [...owners.keys()];
 /** The navy sidebar: name, a way back to the divisions, the menu, and who is signed in. */
 export function AppSidebar({ footer }: { footer?: React.ReactNode }) {
   return (
-    <aside className="flex w-full shrink-0 flex-col bg-navy text-[#c9d1df] md:sticky md:top-0 md:h-screen md:w-62 md:overflow-y-auto [scrollbar-color:#243049_transparent] [scrollbar-width:thin]">
-      <div className="px-5 pt-5 pb-3">
+    <CollapsibleNav
+      brand={
         <Link href="/" className="block">
           <Wordmark onDark className="text-[17px]" />
           <span className="block text-[12.5px] text-[#8592a8]">Financial intelligence</span>
         </Link>
-      </div>
+      }
+    >
       <Link
         href="/os"
         className="mx-3 mt-1.5 mb-2.5 flex min-h-10 items-center gap-2 rounded-lg border border-[#243049] bg-[#111a2e] px-2.5 py-2 text-[13.5px] font-medium text-[#e6ebf4] hover:border-[#3b5bdb]"
@@ -76,7 +78,7 @@ export function AppSidebar({ footer }: { footer?: React.ReactNode }) {
         <ActiveNavMenu />
       </Suspense>
       {footer}
-    </aside>
+    </CollapsibleNav>
   );
 }
 
@@ -84,21 +86,21 @@ function ActiveNavMenu() {
   return <NavMenu pathname={usePathname()} />;
 }
 
-/** The menu: a column on wide screens, one scrolling row on phones. */
+/** The menu: a column (on phones it opens from the Menu button). */
 function NavMenu({ pathname }: { pathname: string | null }) {
   const match = activeHref(pathname, allHrefs);
   const current = match === null ? null : owners.get(match);
   return (
     <nav
       aria-label="Main"
-      className="flex gap-1 overflow-x-auto px-3 pb-3 md:flex-1 md:flex-col md:gap-0 md:overflow-visible md:pt-1 md:pb-4"
+      className="flex flex-col px-3 pb-4 md:flex-1 md:pt-1"
     >
       {sections.map((section) => (
-        <div key={section.title} className="flex shrink-0 md:block">
-          <p className="mx-2 mt-4 mb-1 hidden text-xs font-semibold text-[#6b7891] md:block">
+        <div key={section.title}>
+          <p className="mx-2 mt-4 mb-1 text-xs font-semibold text-[#6b7891]">
             {section.title}
           </p>
-          <ul className="flex gap-1 md:flex-col md:gap-0.5">
+          <ul className="flex flex-col gap-0.5">
             {section.items.map((item) => {
               const active = item.href === current;
               return (

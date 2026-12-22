@@ -1060,6 +1060,16 @@ Folded-in pages keep their addresses and became tabs, and highlight their parent
 Fixed assets (in `AccountTabs`), Loans (`GroupTabs group="banking"`, Bank's own tab is "Accounts & activity"), Rules (tab of
 Review queue), Purchasing (in `InventoryTabs`).
 
+## Works on phones (2026-12-22, user request)
+
+- Both navy sidebars (Finance, `AppSidebar`; OS home) use `CollapsibleNav` (src/components/collapsible-nav.tsx): on screens under 768px only
+  the name and a **Menu** button show; it opens the whole menu and who is signed in (with Sign out), and choosing a page closes it.
+- Phone rules in globals.css (`@media (max-width: 767px)`): tables in a page scroll sideways on their own (`display: block`,
+  `overflow-x: auto`, `position: relative` so screen-reader labels stay inside, cells on one line), grid cells may shrink, tab and
+  filter rows (`nav.flex`) wrap, text boxes are 16px (no zoom on tap). The layouts' outer box has `min-w-0`.
+- Checked by opening all 82 signed-in pages plus the sign-in pages at 390px wide: nothing wider than the screen. New pages: keep
+  tables as plain `<table>` and rows of links in a `nav.flex` and they follow the same rules.
+
 ## Subscriptions by division (2026-12-21)
 
 Flow: create an account → set up the organization (Owner) → **Choose a plan** (`/plans`) → Stripe Checkout →
