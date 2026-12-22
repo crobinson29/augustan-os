@@ -36,7 +36,7 @@ const routes: [RegExp, RecordKind][] = (
     ["/inventory/counts/{id}", "count"],
     ["/purchasing/{id}(/pdf)?", "purchaseOrder"],
     ["/payroll/employees/{id}", "employee"],
-    ["/payroll/runs/{id}(/stubs)?", "payRun"],
+    ["/payroll/runs/{id}(/stubs|/direct-deposit|/direct-deposit/file)?", "payRun"],
     ["/bank/reconcile/{id}", "reconciliation"],
     ["/documents/{id}(/file)?", "document"],
     ["/loans/{id}(/edit)?", "loan"],

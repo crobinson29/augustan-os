@@ -3,7 +3,10 @@ import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { PageHeader } from "@/components/page-header";
 import { db } from "@/lib/db";
+import { hasRole } from "@/lib/roles";
 import { requireMember } from "@/lib/session";
+import { bankSummary } from "@/modules/payroll/direct-deposit-data";
+import { BankAccountsForm } from "../../direct-deposit-forms";
 import { describePayChange, employmentStatus, filingStatuses, stateOptions, terminationReasons } from "@/modules/payroll/employees";
 import { minimumWageFor } from "@/modules/payroll/paycheck";
 import { isEmptyLine } from "@/modules/payroll/pay-runs";
@@ -45,6 +48,10 @@ async function EmployeeView({ params }: { params: PageProps<"/payroll/employees/
       take: 60,
     })
   ).filter((l) => !isEmptyLine(l));
+  const owner = hasRole(role, "OWNER");
+  const banks = await bankSummary(organization.id, e.id);
+  const bank1 = banks.find((b) => b.slot === 1) ?? null;
+  const bank2 = banks.find((b) => b.slot === 2) ?? null;
 
   return (
     <>
@@ -79,6 +86,31 @@ async function EmployeeView({ params }: { params: PageProps<"/payroll/employees/
                 rateText={perHour(e.hourlyRate)}
                 reasons={terminationReasons}
               />
+            </section>
+
+            <section className="rounded-[10px] border border-line bg-panel p-5">
+              <h2 className="mb-3 text-sm font-semibold text-ink">Direct deposit</h2>
+              {owner ? (
+                <BankAccountsForm
+                  employeeId={e.id}
+                  first={bank1 ? { accountType: bank1.accountType, last4: bank1.last4 } : null}
+                  second={
+                    bank2
+                      ? {
+                          accountType: bank2.accountType,
+                          last4: bank2.last4,
+                          splitKind: bank2.split?.kind ?? "FIXED",
+                          splitValue: bank2.split ? (bank2.split.kind === "FIXED" ? amountText(bank2.split.cents) : String(bank2.split.bp / 100)) : "",
+                        }
+                      : null
+                  }
+                />
+              ) : (
+                <p className="text-sm text-muted">
+                  {bank1 ? `${bank1.accountType === "SAVINGS" ? "Savings" : "Checking"} ••••${bank1.last4}${bank2 ? ` and ••••${bank2.last4}` : ""}` : "No bank account: paper check."}{" "}
+                  Only an owner can see or change bank details.
+                </p>
+              )}
             </section>
 
             <section className="rounded-[10px] border border-line bg-panel">

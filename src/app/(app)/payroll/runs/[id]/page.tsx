@@ -132,6 +132,11 @@ async function PayRunView({ params }: { params: PageProps<"/payroll/runs/[id]">[
             </span>
           ) : null}
           {run.status === "VOID" ? <span className="text-sm text-muted">Voided: {run.voidReason}</span> : null}
+          {run.status === "APPROVED" && totals.people > 0 ? (
+            <Link href={`/payroll/runs/${run.id}/direct-deposit`} className="rounded-lg border border-line bg-panel px-3 py-1.5 text-sm font-medium text-ink hover:bg-page">
+              Direct deposit{run.directDepositLockedAt ? " (file made)" : ""}
+            </Link>
+          ) : null}
           {totals.people > 0 ? (
             <a
               href={`/payroll/runs/${run.id}/stubs`}

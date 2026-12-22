@@ -23,10 +23,10 @@ export const addDays = (date: string, days: number): string => {
 /** 0 = Sunday … 6 = Saturday. */
 export const weekday = (date: string) => new Date(`${date}T00:00:00Z`).getUTCDay();
 
-const ymd = (y: number, m: number, d: number) => `${y}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+export const ymd = (y: number, m: number, d: number) => `${y}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
 
 /** The nth (1-based) given weekday of a month; n = -1 for the last. */
-function nthWeekday(year: number, month: number, day: number, n: number): string {
+export function nthWeekday(year: number, month: number, day: number, n: number): string {
   if (n > 0) {
     const first = weekday(ymd(year, month, 1));
     return ymd(year, month, 1 + ((day - first + 7) % 7) + (n - 1) * 7);
