@@ -9,6 +9,8 @@ import { aiSettings } from "@/modules/finance/ai-chat";
 import { interpretCommand } from "@/modules/finance/command";
 import { loadScope } from "@/modules/finance/report-data";
 import { isToolName, runTool, type ToolInput } from "@/modules/finance/tools";
+import { divisionCards } from "@/modules/billing/billing-data";
+import { isFinanceTopic, matchBasic, OFF_TOPIC } from "@/modules/os/finance-basics";
 
 /** How many earlier questions and answers the AI sees, for follow-ups. */
 const AI_HISTORY = 6;
@@ -25,7 +27,11 @@ const AI_HISTORY = 6;
 export async function ask(form: FormData): Promise<void> {
   const { user, organization } = await requireMember();
   const question = String(form.get("q") ?? "").trim().replace(/\s+/g, " ").slice(0, 300);
-  if (!question) redirect("/command");
+  // The OS home chat posts here too and comes back to itself.
+  const back = form.get("from") === "os" ? "/os" : "/command";
+  if (!question) redirect(back);
+  // Questions about the books need the Finance division open (asked from the OS home, it may not be).
+  const financeOpen = (await divisionCards(organization.id)).cards.find((c) => c.slug === "finance")?.access.state === "open";
 
   const mine = { userId: user.id, organizationId: organization.id };
   const today = new Date();
@@ -36,6 +42,21 @@ export async function ask(form: FormData): Promise<void> {
   const shops = scope?.locations ?? [];
   const previous = last?.tool && isToolName(last.tool) ? { tool: last.tool, input: (last.input ?? {}) as ToolInput } : undefined;
   const command = interpretCommand(question, shops, today, previous);
+  // General finance terms ("what is EBITDA?") get a built-in explanation (free), unless the rules
+  // found a question about the books; anything not about finance or the business is declined.
+  const basic = "tool" in command && financeOpen ? null : matchBasic(question);
+  if (basic && form.get("mode") !== "ai") {
+    await db.chatMessage.create({ data: { ...mine, question, mode: "basics", understood: basic.title, answer: basic.answer } });
+    redirect(back);
+  }
+  if (!("tool" in command) && !isFinanceTopic(question)) {
+    await db.chatMessage.create({ data: { ...mine, question, mode: "basics", answer: OFF_TOPIC } });
+    redirect(back);
+  }
+  if (!financeOpen) {
+    await db.chatMessage.create({ data: { ...mine, question, answer: "Questions about your books need Augustan Finance: open it from Divisions in the sidebar." } });
+    redirect(back);
+  }
 
   let aiProblem: string | null = null;
   const ai = aiSettings(process.env, organization.slug);
@@ -58,7 +79,7 @@ export async function ask(form: FormData): Promise<void> {
           ...usage,
         },
       });
-      redirect("/command");
+      redirect(back);
     }
     aiProblem = reply.error;
     if (usage.inputTokens > 0) console.warn(`AI mode spent ${usage.inputTokens} input / ${usage.outputTokens} output tokens without an answer.`);
@@ -80,12 +101,12 @@ export async function ask(form: FormData): Promise<void> {
   } else {
     await db.chatMessage.create({ data: { ...mine, question, answer: note + command.help } });
   }
-  redirect("/command");
+  redirect(back);
 }
 
 /** Deletes the signed-in person's Ask Augustan history in this organization (nobody else's). */
-export async function clearHistory(): Promise<void> {
+export async function clearHistory(form?: FormData): Promise<void> {
   const { user, organization } = await requireMember();
   await db.chatMessage.deleteMany({ where: { userId: user.id, organizationId: organization.id } });
-  redirect("/command");
+  redirect(form?.get("from") === "os" ? "/os" : "/command");
 }

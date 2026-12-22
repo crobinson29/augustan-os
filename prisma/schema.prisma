@@ -804,8 +804,13 @@ model ChatMessage {
   model          String?
   inputTokens    Int?     @map("input_tokens")
   outputTokens   Int?     @map("output_tokens")
+  /// A photo or scan uploaded in the OS home chat (saved in Documents).
+  documentId     String?  @map("document_id") @db.Uuid
+  /// What was read from it ({kind, vendor, date, total, reference}) and, once sent, the draft bill (billId).
+  docDetails     Json?    @map("doc_details")
   createdAt      DateTime @default(now()) @map("created_at")
 
+  document     Document?    @relation(fields: [documentId], references: [id], onDelete: SetNull)
   user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 
@@ -1787,6 +1792,7 @@ model Document {
   entity       Entity?       @relation(fields: [entityId], references: [id], onDelete: Cascade)
   contact      Contact?      @relation(fields: [contactId], references: [id], onDelete: SetNull)
   invoice      Invoice?      @relation(fields: [invoiceId], references: [id], onDelete: SetNull)
+  chatMessages ChatMessage[]
   file         DocumentFile?
 
   @@index([organizationId, createdAt])

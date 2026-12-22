@@ -891,11 +891,22 @@ ACH/NACHA files for approved pay runs, behind a safety switch. Pure rules in [na
 `/os` (route group `src/app/(os)`, its own layout and navy sidebar: Home, the **Divisions** drop-down from `divisionCards`
 (open → the division's home, else Subscribe / Locked / Coming soon), Settings, Platform admin for admins) is the first
 page after signing in (sign-in page and action), creating an organization (onboarding) and Stripe Checkout (`/billing/return`).
-`/divisions` redirects there (next.config.ts) and the old page is gone; locked divisions send people to `/os?locked=<slug>`.
-The page: "Workflows and AI agents that run everyday tasks across the business", an Ask Augustan box, **Agents & workflows**
-cards with live counts from [home-data.ts](src/modules/os/home-data.ts) (expense agent queue, POS sync, approvals, recurring
-bills, month-end close, Ask Augustan; shown only while Finance is open, since they link into it) and the division cards.
-Migration `os_home` removed the "Augustan OS Operations" coming-soon division (the home is what it described).
+`/divisions` redirects there (next.config.ts); locked divisions send people to `/os?locked=<slug>`.
+**Everything right of the sidebar is a chat** (changed 2026-12-22, user request; the agents cards are gone): messages scroll above,
+a text bar at the bottom (Enter sends, Shift+Enter a new line) with a **+** button. Pure rules in
+[finance-basics.ts](src/modules/os/finance-basics.ts) (tests in `tests/finance-basics.test.ts`).
+- Questions post to Ask Augustan's `ask` action with `from=os` (it returns to /os; same `chat_messages` history). It answers only
+  finance and the business: a question command mode places → its tool (needs Finance open); else a general finance term →
+  `financeBasics` (built-in explanations, mode "basics", label **Finance basics**, with a "general information" note); else not about
+  finance (`isFinanceTopic`) → `OFF_TOPIC`; else AI mode when on, or command mode's help. The AI system prompt now allows brief
+  general finance explanations and declines other topics.
+- **+ uploads** (members, Finance open; `uploadToChat` in (os)/os/actions.ts, data in [chat-documents.ts](src/modules/os/chat-documents.ts)):
+  saved through `uploadDocument` in Documents (kind RECEIPT; same type checks and limits), a chat message with `documentId` and
+  `docDetails` (migration `os_chat`). With AI mode on (allowed organizations only) the AI reads kind, vendor, date, total and number
+  (structured output `docSchema`, checked by `readDocDetails`; PNG/JPEG/WebP/PDF) to fill the card. **Send to Augustan Finance**
+  (`sendToFinance`) saves a DRAFT bill (vendor matched by name or added, one line to the chosen expense account, which sets the company)
+  with the document attached, audited. Nothing reaches the books until someone records the bill.
+- Ask Augustan's page hides upload messages. `AiAnswer` / `callsOf` moved to src/components/ai-answer.tsx.
 
 ## Sidebar consolidated (2026-12-22, user request)
 

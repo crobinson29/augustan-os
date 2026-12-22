@@ -117,7 +117,13 @@ export function ToolResultCard({ result, label }: { result: ToolResult; label?: 
  * Says where an answer came from: "Calculated" (exact calculations on the books, no AI)
  * or "AI answer" (written by the optional AI from tool results).
  */
-export function AnswerLabel({ kind }: { kind: "calculated" | "ai" }) {
+export function AnswerLabel({ kind }: { kind: "calculated" | "ai" | "basics" }) {
+  if (kind === "basics")
+    return (
+      <span className="mb-2 inline-block rounded bg-page px-2 py-0.5 text-xs font-semibold text-muted" title="A short built-in explanation. No AI was used.">
+        Finance basics
+      </span>
+    );
   return kind === "calculated" ? (
     <span
       className="mb-2 inline-block rounded bg-blue-50 px-2 py-0.5 text-xs font-semibold text-blue-700 dark:bg-blue-950 dark:text-blue-300"
