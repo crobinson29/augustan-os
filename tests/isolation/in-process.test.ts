@@ -78,6 +78,8 @@ async function bravoRows(): Promise<string> {
       db.salesTaxSettings.findMany({ where: entity }),
       db.shopTaxRate.findMany({ where: { locationId: b.locationId }, orderBy: { id: "asc" } }),
       db.salesTaxFiling.findMany({ where: entity, orderBy: { id: "asc" } }),
+      db.fixedAsset.findMany({ where: entity, orderBy: { id: "asc" } }),
+      db.depreciationRun.findMany({ where: entity, orderBy: { id: "asc" }, include: { lines: true } }),
       db.chatMessage.findMany({ where: org, orderBy: { id: "asc" } }),
       db.shopClosedDay.findMany({ where: { locationId: b.locationId }, orderBy: { id: "asc" } }),
       db.sensitiveId.findMany({ where: org, orderBy: { id: "asc" } }),
@@ -187,6 +189,7 @@ describe("server actions handed Bravo's IDs", () => {
     const clock = await r("@/app/(app)/schedule/time-clock/actions");
     const loans = await r("@/app/(app)/loans/actions");
     const salesTax = await r("@/app/(app)/sales-tax/actions");
+    const assets = await r("@/app/(app)/assets/actions");
 
     const B = b.ids;
     const attempts: [string, (...args: never[]) => unknown, Record<string, string | string[]>][] = [
@@ -243,6 +246,14 @@ describe("server actions handed Bravo's IDs", () => {
       ["file Bravo's sales tax", salesTax.recordFilingAction, { entity: b.entityId, period: "2026-11-01", paid: "0", paidOn: "2026-12-10", bank: b.ids.accountId }],
       ["match Bravo's sales tax to Bravo's entry", salesTax.matchFilingAction, { entity: b.entityId, period: "2026-11-01", entry: b.ids.saleEntryId }],
       ["undo Bravo's sales tax filing", salesTax.undoFilingAction, { entity: b.entityId }],
+      ["asset in Bravo's company", assets.saveAssetAction, { entity: b.entityId, name: "Taken over", cost: "100", lifeYears: "5", inService: "2026-01", assetAccountId: "", accumAccountId: "", expenseAccountId: "" }],
+      ["change Bravo's asset", assets.saveAssetAction, { id: b.ids.assetId, entity: a.entityId, name: "Taken over", cost: "100", lifeYears: "5", inService: "2026-01" }],
+      ["record Bravo's depreciation", assets.recordRunAction, { entity: b.entityId, month: "2026-09" }],
+      ["match Bravo's depreciation", assets.matchRunAction, { entity: b.entityId, month: "2026-09", entry: b.ids.saleEntryId }],
+      ["undo Bravo's depreciation", assets.undoRunAction, { entity: b.entityId }],
+      ["sell Bravo's asset", assets.disposeAssetAction, { asset: b.ids.assetId, date: "2026-12-01", proceeds: "1", bank: b.ids.accountId, gainLoss: b.ids.accountId }],
+      ["undo sale of Bravo's asset", assets.undoDisposalAction, { asset: b.ids.assetId }],
+      ["delete Bravo's asset", assets.deleteAssetAction, { asset: b.ids.assetId }],
     ];
 
     const results: Record<string, unknown> = {};

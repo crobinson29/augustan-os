@@ -1,0 +1,102 @@
+"use server";
+
+import { redirect } from "next/navigation";
+import { db } from "@/lib/db";
+import { requireRole } from "@/lib/session";
+import { readAsset, readDisposal } from "@/modules/finance/assets";
+import { createAsset, deleteAsset, disposeAsset, matchRun, recordRun, undoDisposal, undoRun, updateAsset } from "@/modules/finance/asset-data";
+import { PostingError } from "@/modules/finance/post-entry";
+
+// Fixed assets: admins and owners add, change, sell and undo; members and above record each
+// month's depreciation (like any other entry).
+
+const text = (form: FormData, k: string) => String(form.get(k) ?? "").trim();
+const today = () => new Date().toISOString().slice(0, 10);
+const je = (n: number) => `JE-${String(n).padStart(4, "0")}`;
+
+export type AssetFormState = { error?: string; values?: Record<string, string> };
+
+const fields = ["name", "cost", "salvage", "lifeYears", "lifeMonths", "inService", "start", "before", "note", "location", "assetAccountId", "accumAccountId", "expenseAccountId", "entity"] as const;
+
+export async function saveAssetAction(_prev: AssetFormState, form: FormData): Promise<AssetFormState> {
+  const ctx = await requireRole("ADMIN");
+  const values = Object.fromEntries(fields.map((k) => [k, text(form, k)]));
+  const id = text(form, "id");
+  const entityId = values.entity;
+  const entity = await db.entity.findFirst({ where: { id: entityId, organizationId: ctx.organization.id }, select: { currency: true } });
+  if (!entity) return { error: "That company wasn't found.", values };
+  const read = readAsset(
+    { name: values.name, cost: values.cost, salvage: values.salvage, lifeYears: values.lifeYears, lifeMonths: values.lifeMonths, inService: values.inService, start: values.start, before: values.before },
+    entity.currency,
+  );
+  if ("error" in read) return { error: read.error, values };
+  const input = { name: read.name, note: values.note, locationId: values.location || null, terms: read.terms, assetAccountId: values.assetAccountId, accumAccountId: values.accumAccountId, expenseAccountId: values.expenseAccountId };
+  const result = id ? await updateAsset(ctx, id, input) : await createAsset(ctx, entityId, input);
+  if ("error" in result) return { error: result.error, values };
+  redirect(`/assets/${result.id}?done=${encodeURIComponent(id ? "Asset saved." : "Asset added.")}`);
+}
+
+function back(path: string, key: "error" | "done", message: string): never {
+  redirect(`${path}${path.includes("?") ? "&" : "?"}${new URLSearchParams({ [key]: message })}`);
+}
+
+async function attempt<T>(path: string, work: () => Promise<T>): Promise<T> {
+  try {
+    return await work();
+  } catch (e) {
+    if (e instanceof PostingError) back(path, "error", e.message);
+    throw e;
+  }
+}
+
+export async function recordRunAction(form: FormData) {
+  const ctx = await requireRole("MEMBER");
+  const entity = text(form, "entity");
+  const path = `/assets?entity=${encodeURIComponent(entity)}`;
+  const r = await attempt(path, () => recordRun(ctx, entity, text(form, "month"), today()));
+  back(path, "done", r.entryNumber ? `${r.label} depreciation recorded as ${je(r.entryNumber)}.` : `${r.label} marked done (nothing to depreciate).`);
+}
+
+export async function matchRunAction(form: FormData) {
+  const ctx = await requireRole("MEMBER");
+  const entity = text(form, "entity");
+  const path = `/assets?entity=${encodeURIComponent(entity)}`;
+  const r = await attempt(path, () => matchRun(ctx, entity, text(form, "month"), text(form, "entry"), today()));
+  back(path, "done", `${r.label} depreciation matched to ${je(r.entryNumber)}.`);
+}
+
+export async function undoRunAction(form: FormData) {
+  const ctx = await requireRole("ADMIN");
+  const entity = text(form, "entity");
+  const path = `/assets?entity=${encodeURIComponent(entity)}`;
+  const r = await attempt(path, () => undoRun(ctx, entity, today()));
+  back(path, "done", `${r.label} depreciation undone.`);
+}
+
+export async function disposeAssetAction(form: FormData) {
+  const ctx = await requireRole("ADMIN");
+  const id = text(form, "asset");
+  const path = `/assets/${encodeURIComponent(id)}`;
+  const asset = await db.fixedAsset.findFirst({ where: { id, entity: { organizationId: ctx.organization.id } }, select: { entity: { select: { currency: true } } } });
+  if (!asset) back("/assets", "error", "That asset wasn't found.");
+  const read = readDisposal({ date: text(form, "date"), proceeds: text(form, "proceeds") }, asset.entity.currency, today());
+  if ("error" in read) back(path, "error", read.error);
+  const r = await attempt(path, () => disposeAsset(ctx, id, { ...read, bankAccountId: text(form, "bank") || null, gainLossAccountId: text(form, "gainLoss") }));
+  back(path, "done", `Taken off the books as ${je(r.entryNumber)}.`);
+}
+
+export async function undoDisposalAction(form: FormData) {
+  const ctx = await requireRole("ADMIN");
+  const id = text(form, "asset");
+  const path = `/assets/${encodeURIComponent(id)}`;
+  await attempt(path, () => undoDisposal(ctx, id, today()));
+  back(path, "done", "The sale is undone: the asset is back on the books.");
+}
+
+export async function deleteAssetAction(form: FormData) {
+  const ctx = await requireRole("ADMIN");
+  const id = text(form, "asset");
+  const r = await deleteAsset(ctx, id);
+  if ("error" in r) back(`/assets/${encodeURIComponent(id)}`, "error", r.error);
+  back(`/assets?entity=${encodeURIComponent(r.entityId)}`, "done", "Asset deleted.");
+}

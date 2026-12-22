@@ -4,8 +4,9 @@ import { costBreakdown, shopRatios } from "@/modules/finance/calculators";
 import { checkBalanced } from "@/modules/finance/journal";
 import type { AccountTotal } from "@/modules/finance/reports";
 import { budgetForPeriod, budgetRows, budgetVsActual } from "@/modules/finance/budgets";
-import { buildDemoBudget, buildDemoYear, DEMO_FIRST_DAY, DEMO_LAST_DAY, demoFindings, demoLoan, demoSalesTaxMemo, DEMO_SALES_TAX_MILLI, type DemoDraft } from "../prisma/demo-data";
+import { buildDemoBudget, buildDemoYear, DEMO_FIRST_DAY, DEMO_LAST_DAY, demoFindings, demoLoan, demoSalesTaxMemo, DEMO_SALES_TAX_MILLI, demoAssets, type DemoDraft } from "../prisma/demo-data";
 import { taxAt } from "@/modules/finance/sales-tax";
+import { addMonths, dueForRun, monthLabel } from "@/modules/finance/assets";
 import { loanSchedule } from "@/modules/finance/loans";
 
 // Account ids are simply the account codes here, so lines are easy to read.
@@ -201,6 +202,22 @@ describe("the 2026 budget", () => {
     // What's left in 2200 at the end is exactly November 2026's tax (the opening $3,100 was paid in December 2024).
     const left = drafts.flatMap((d) => d.lines).filter((l) => l.accountId === "2200").reduce((s, l) => s + l.credit - l.debit, 0n);
     expect(left).toBe(collected.get("2026-11")! - 310_000n);
+  });
+
+  test("the four equipment assets depreciate exactly what the demo books each month", () => {
+    const terms = { ...demoAssets, disposedMonth: null };
+    let recorded = 0n;
+    for (let m = 0; m < 24; m++) {
+      const month = addMonths("2024-12", m);
+      const due = dueForRun(terms, month, recorded);
+      recorded += due;
+      const memo = demoAssets.memo(monthLabel(month));
+      const entry = drafts.find((d) => d.memo === memo);
+      const booked = entry!.lines.filter((l) => l.accountId === "6900").reduce((s, l) => s + l.debit, 0n);
+      expect(due * 4n).toBe(booked);
+    }
+    // 1590 opened at $14,320 = 4 × the $3,580 taken before tracking.
+    expect(demoAssets.before * 4n).toBe(1_432_000n);
   });
 
   test("the loan record's schedule matches the demo's 24 SBA payments to the cent", () => {

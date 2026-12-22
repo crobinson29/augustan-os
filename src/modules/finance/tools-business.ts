@@ -36,6 +36,8 @@ import { loadCashForecast } from "./forecast-data";
 import { loanList } from "./loan-data";
 import { effectiveRate, formatTaxRate } from "./sales-tax";
 import { loadSalesTax } from "./sales-tax-data";
+import { monthLabel, usualMonthly } from "./assets";
+import { loadAssets } from "./asset-data";
 import type { ReportScope } from "./report-data";
 import { isInputError, parsePeriod } from "./tool-inputs";
 import type { Tool, ToolFigure } from "./tools";
@@ -425,5 +427,34 @@ export const salesTaxTool: Tool = {
   },
 };
 
-export const businessTools = [dailySalesTool, billsTool, cashForecastTool, loansTool, salesTaxTool, laborTool, menuCostTool, ordersTool, documentsTool, vendor1099Tool];
+export const assetsTool: Tool = {
+  name: "fixed_assets",
+  title: "Fixed assets",
+  description: "Equipment and other fixed assets: what they cost, what they are worth on the books, monthly depreciation, and months of depreciation not recorded yet.",
+  examples: ["what is our equipment worth", "is depreciation up to date"],
+  params: [],
+  async run({ scope, today, organizationId }) {
+    const not = oneCompany(scope, "fixed assets");
+    if (not) return not;
+    const fmt = money$(scope);
+    const entityId = scope.entityIds[0];
+    const data = await loadAssets(organizationId, entityId, todayText(today));
+    const sources = [{ label: "Fixed assets", href: `/assets?entity=${entityId}` }];
+    const inUse = (data?.rows ?? []).filter((r) => !r.asset.disposedOn);
+    if (!data || inUse.length === 0) return { title: "Fixed assets", answer: "No fixed assets are set up for this company yet (Finance → Fixed assets).", figures: [], method: "", sources };
+    const cost = inUse.reduce((t, r) => t + r.asset.cost, 0n);
+    const worth = inUse.reduce((t, r) => t + r.bookValue, 0n);
+    const monthly = inUse.reduce((t, r) => t + usualMonthly(r.terms), 0n);
+    const behind = data.next ? ` Depreciation isn\u2019t recorded from ${monthLabel(data.next)} (${data.behind} month${data.behind === 1 ? "" : "s"}).` : " Depreciation is recorded through last month.";
+    return {
+      title: "Fixed assets",
+      answer: `${inUse.length} asset${inUse.length === 1 ? "" : "s"} in use cost ${fmt(cost)} and are worth ${fmt(worth)} on the books; depreciation is about ${fmt(monthly)} a month.${behind}`,
+      figures: inUse.map((r) => ({ label: r.asset.name, value: fmt(r.bookValue), detail: `cost ${fmt(r.asset.cost)}, ${fmt(usualMonthly(r.terms))} a month`, href: `/assets/${r.asset.id}`, tone: undefined })),
+      method: "Straight line: cost less salvage shared over the useful life by month. Worth on the books = cost less depreciation taken before tracking and every month recorded.",
+      sources,
+    };
+  },
+};
+
+export const businessTools = [dailySalesTool, billsTool, cashForecastTool, loansTool, salesTaxTool, assetsTool, laborTool, menuCostTool, ordersTool, documentsTool, vendor1099Tool];
 

@@ -30,6 +30,12 @@ export const DEMO_LAST_DAY = "2026-11-30";
 /** Sales tax at every demo shop (thousandths of a percent): 7%, collected on each day's sales and paid on the 20th of the next month. */
 export const DEMO_SALES_TAX_MILLI = 7000;
 /** Memo of the demo's monthly sales tax payments, e.g. "Sales tax payment (July 2026)". */
+/**
+ * Each demo shop's equipment as fixed assets: $45,000 each, $2,200 salvage, 80 months from May 2024,
+ * tracked from December 2024 with $3,580 already depreciated (the opening balance). 4 × $535 = the
+ * $2,140 "Depreciation, <month>" entry the demo books every month, which the seed matches to each run.
+ */
+export const demoAssets = { cost: 4_500_000n, salvage: 220_000n, lifeMonths: 80, inServiceMonth: "2024-05", startMonth: "2024-12", before: 358_000n, memo: (monthLabel: string) => `Depreciation, ${monthLabel}` } as const;
 export const demoSalesTaxMemo = (monthLabel: string) => `Sales tax payment (${monthLabel})`;
 
 export const demoFindings = {

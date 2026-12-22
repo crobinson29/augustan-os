@@ -44,6 +44,7 @@ export type SeededOrg = {
     chatId: string;
     loanId: string;
     taxRateId: string;
+    assetId: string;
   };
 };
 
@@ -179,6 +180,20 @@ async function seedOrg(label: "Alpha" | "Bravo", saleCents: bigint, ssn: string,
       const taxRate = await tx.shopTaxRate.create({ data: { locationId: location.id, fromDate: day("2026-10-01"), rateMilli: 7000 } });
       // October filed with nothing to pay, so undoing it is something an intruder could try.
       await tx.salesTaxFiling.create({ data: { entityId: entity.id, periodStart: day("2026-10-01"), periodEnd: day("2026-10-31"), collected: 0n, paid: 0n, paidOn: day("2026-11-20") } });
+      const fixedAsset = await tx.fixedAsset.create({
+        data: {
+          entityId: entity.id,
+          locationId: location.id,
+          name: `${label} walk-in freezer`,
+          cost: saleCents * 20n,
+          lifeMonths: 60,
+          inServiceMonth: day("2026-09-01"),
+          startMonth: day("2026-09-01"),
+          assetAccountId: acct("1500"),
+          accumAccountId: acct("1590"),
+          expenseAccountId: acct("6900"),
+        },
+      });
       const chat = await tx.chatMessage.create({
         data: { userId: user.id, organizationId: org.id, question: `${label} private question`, answer: `${label} private answer` },
       });
@@ -214,6 +229,7 @@ async function seedOrg(label: "Alpha" | "Bravo", saleCents: bigint, ssn: string,
           chatId: chat.id,
           loanId: loan.id,
           taxRateId: taxRate.id,
+          assetId: fixedAsset.id,
         },
       };
     },

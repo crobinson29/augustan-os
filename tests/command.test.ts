@@ -27,6 +27,11 @@ describe("Module 9: questions about the rest of the business", () => {
     expect(ask("Who needs a 1099 this year?")).toMatchObject({ tool: "vendor_1099", input: { period: "2026-01-01 to 2026-12-18" }, understood: "1099 list · 2026" });
   });
 
+  test("fixed asset questions go to the fixed assets tool", () => {
+    expect(ask("Is depreciation up to date?")).toEqual({ tool: "fixed_assets", input: {}, understood: "Fixed assets" });
+    expect(ask("what is our equipment worth")).toMatchObject({ tool: "fixed_assets" });
+  });
+
   test("sales tax questions go to the sales tax tool", () => {
     expect(ask("When is the sales tax due?")).toEqual({ tool: "sales_tax", input: {}, understood: "Sales tax" });
     expect(ask("how much sales tax do we owe")).toMatchObject({ tool: "sales_tax" });
