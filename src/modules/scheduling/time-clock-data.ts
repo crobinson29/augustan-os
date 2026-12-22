@@ -323,3 +323,12 @@ export async function punch(token: string, typed: string, action: ClockAction, n
     return { message: `Clocked out at ${time}: ${hours} worked. Thanks, ${person.firstName}!` };
   });
 }
+
+/** For other tablet features (shift swaps): the clock a code opens and the person a PIN belongs to, with the same lock rules. */
+export async function tabletPerson(token: string, typed: string, now = new Date()): Promise<{ error: string } | { clock: Clock; person: { id: string; firstName: string } }> {
+  const clock = await clockForToken(token);
+  if (!clock) return { error: GONE };
+  const person = await personFor(clock, typed, now);
+  if ("error" in person) return person;
+  return { clock, person };
+}

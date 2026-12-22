@@ -12,8 +12,9 @@ import { cellText, hoursText, laborPercent } from "@/modules/scheduling/schedule
 import { loadWeek } from "@/modules/scheduling/schedule-data";
 import { canSeePayroll } from "../payroll/shared";
 import { card, Notices, one, primary } from "../inventory/shared";
+import { swapsForShop } from "@/modules/scheduling/swap-data";
 import { emailConfigured } from "@/lib/email";
-import { copyWeekAction, emailScheduleAction, publishWeekAction, saveWeekAction, targetLaborAction } from "./actions";
+import { copyWeekAction, emailScheduleAction, publishWeekAction, saveWeekAction, targetLaborAction, decideSwapAction } from "./actions";
 import { ScheduleTabs } from "./schedule-tabs";
 
 /** Emailing staff their shifts waits about half a second between emails (Resend free plan). */
@@ -65,7 +66,10 @@ async function Schedule({ searchParams }: { searchParams: PageProps<"/schedule">
   const added = addId
     ? await db.employee.findFirst({ where: { id: addId, entityId: entity.id, terminatedOn: null }, select: { id: true } })
     : null;
-  const week = await loadWeek(entity.id, shop.id, first, added ? [added.id] : []);
+  const [week, swaps] = await Promise.all([
+    loadWeek(entity.id, shop.id, first, added ? [added.id] : []),
+    swapsForShop(organization.id, shop.id, new Date().toISOString().slice(0, 10)),
+  ]);
   const people = week.people;
   const others = await db.employee.findMany({
     where: { entityId: entity.id, locationId: { not: shop.id }, terminatedOn: null, id: { notIn: people.map((p) => p.id) } },
@@ -103,6 +107,32 @@ async function Schedule({ searchParams }: { searchParams: PageProps<"/schedule">
     <div className="mt-6 flex flex-col gap-4">
       <ScheduleTabs active="schedule" query={{ entity: entity.id, shop: shop.id, week: first }} />
       <Notices error={one(params.error)} done={one(params.done)} />
+      {swaps.length > 0 && (
+        <section className={`${card} p-4 text-sm`}>
+          <h2 className="font-semibold">Shift swaps</h2>
+          <p className="mt-1 text-xs text-zinc-500">Arranged by staff on the time clock tablet. Nothing changes until you approve.</p>
+          <ul className="mt-2">
+            {swaps.map((s) => (
+              <li key={s.id} className="flex flex-wrap items-center justify-between gap-3 border-t border-zinc-100 py-1.5 first:border-0 dark:border-zinc-900">
+                <span>
+                  {s.label}: {s.from}
+                  {s.to ? <> → <b>{s.to}</b></> : <span className="text-zinc-500"> offered it, nobody has taken it yet</span>}
+                </span>
+                {canEdit ? (
+                  <form action={decideSwapAction} className="flex gap-2">
+                    <input type="hidden" name="entity" value={entity.id} />
+                    <input type="hidden" name="shop" value={shop.id} />
+                    <input type="hidden" name="week" value={first} />
+                    <input type="hidden" name="swap" value={s.id} />
+                    {s.status === "TAKEN" ? <button name="decision" value="approve" className={primary}>Approve</button> : null}
+                    <button name="decision" value="decline" className="rounded-md border border-zinc-300 px-3 py-1.5 text-sm dark:border-zinc-700">Decline</button>
+                  </form>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       <div className="flex flex-wrap items-center gap-3">
         {entities.length > 1 ? (
