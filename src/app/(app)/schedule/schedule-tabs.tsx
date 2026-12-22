@@ -1,8 +1,9 @@
-// The tabs of Schedule: the plan, Timecards (the hours actually worked) and the Time clock.
+// The tabs of Schedule: the plan, Availability (when people can work), Timecards (the hours actually worked) and the Time clock.
 import Link from "next/link";
 
 const tabs = [
   { key: "schedule", label: "Schedule", href: "/schedule" },
+  { key: "availability", label: "Availability", href: "/schedule/availability" },
   { key: "timecards", label: "Timecards", href: "/schedule/timecards" },
   { key: "clock", label: "Time clock", href: "/schedule/time-clock" },
 ] as const;

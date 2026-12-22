@@ -1033,8 +1033,8 @@ model Employee {
   createdAt         DateTime     @default(now()) @map("created_at")
   updatedAt         DateTime     @updatedAt @map("updated_at")
 
-  entity       Entity                @relation(fields: [entityId], references: [id], onDelete: Cascade)
-  location     Location              @relation(fields: [locationId], references: [id], onDelete: NoAction)
+  entity       Entity                 @relation(fields: [entityId], references: [id], onDelete: Cascade)
+  location     Location               @relation(fields: [locationId], references: [id], onDelete: NoAction)
   payChanges   EmployeePayChange[]
   sensitiveId  SensitiveId?
   payLines     PayRunLine[]
@@ -1042,6 +1042,8 @@ model Employee {
   clockPin     TimeClockPin?
   timePunches  TimePunch[]
   bankAccounts EmployeeBankAccount[]
+  availability EmployeeAvailability[]
+  timeOff      EmployeeTimeOff[]
 
   @@index([entityId, terminatedOn])
   @@map("employees")
@@ -2586,4 +2588,34 @@ model VendorPrice {
   @@unique([contactId, itemId])
   @@index([itemId])
   @@map("vendor_prices")
+}
+
+/// When a person can work, per weekday (0 = Sunday). No rows for a weekday = any time; one row with start = end = 0 = not that day.
+model EmployeeAvailability {
+  id          String @id @default(uuid(7)) @db.Uuid
+  employeeId  String @map("employee_id") @db.Uuid
+  weekday     Int
+  startMinute Int    @map("start_minute")
+  endMinute   Int    @map("end_minute")
+
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@index([employeeId])
+  @@map("employee_availability")
+}
+
+/// Days a person is off (holiday, appointment): the schedule warns about shifts on them.
+model EmployeeTimeOff {
+  id          String   @id @default(uuid(7)) @db.Uuid
+  employeeId  String   @map("employee_id") @db.Uuid
+  fromDate    DateTime @map("from_date") @db.Date
+  toDate      DateTime @map("to_date") @db.Date
+  note        String   @default("")
+  createdById String?  @map("created_by_id") @db.Uuid
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@index([employeeId, fromDate])
+  @@map("employee_time_off")
 }
