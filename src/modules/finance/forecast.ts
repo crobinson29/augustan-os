@@ -284,3 +284,33 @@ export function budgetYears(today: string): number[] {
   const year = Number(today.slice(0, 4));
   return today.slice(5, 7) === "01" ? [year, year + 1] : [year + 1];
 }
+
+// ─── Saved scenarios ─────────────────────────────────────────────────────────
+
+/** A scenario's name: 1 to 60 characters, spaces tidied. */
+export function readScenarioName(text: string): { name: string } | { error: string } {
+  const name = text.replace(/\s+/g, " ").trim();
+  if (!name) return { error: "Give the scenario a name." };
+  if (name.length > 60) return { error: "Keep the name under 60 characters." };
+  return { name };
+}
+
+/** A change in basis points as the percent typed in the What if boxes: 300 → "3", -250 → "-2.5", 0 → "". */
+export function changeText(bps: number): string {
+  if (bps === 0) return "";
+  const sign = bps < 0 ? "-" : "";
+  const abs = Math.abs(bps);
+  const whole = Math.floor(abs / 100);
+  const cents = abs % 100;
+  return `${sign}${whole}${cents ? `.${String(cents).padStart(2, "0").replace(/0$/, "")}` : ""}`;
+}
+
+/** "Sales +3%, labor -2.5%" (or "No changes"). */
+export function describeScenario(a: Assumptions): string {
+  const parts = ([["Sales", a.salesBps], ["food cost", a.foodBps], ["labor", a.laborBps], ["other costs", a.otherBps]] as const)
+    .filter(([, v]) => v !== 0)
+    .map(([label, v]) => `${label} ${v > 0 ? "+" : ""}${changeText(v)}%`);
+  if (!parts.length) return "No changes";
+  const text = parts.join(", ");
+  return text[0].toUpperCase() + text.slice(1);
+}

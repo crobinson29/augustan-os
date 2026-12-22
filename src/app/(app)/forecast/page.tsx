@@ -11,10 +11,11 @@ import { hasRole } from "@/lib/roles";
 import { requireMember } from "@/lib/session";
 import { daysInMonth } from "@/modules/finance/budgets";
 import { formatBps, percentChange, ratioBps } from "@/modules/finance/calculators";
-import { budgetYears, cashLow, forecastMonths, forecastSummary, readChange, type Assumptions } from "@/modules/finance/forecast";
+import { budgetYears, cashLow, changeText, describeScenario, forecastMonths, forecastSummary, readChange, type Assumptions } from "@/modules/finance/forecast";
+import { listScenarios } from "@/modules/finance/forecast-scenarios-data";
 import { lastFinishedDay, loadCashForecast, loadForecast } from "@/modules/finance/forecast-data";
 import { loadScope } from "@/modules/finance/report-data";
-import { saveAsBudgetAction } from "./actions";
+import { deleteScenarioAction, saveAsBudgetAction, saveScenarioAction } from "./actions";
 
 const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?? "";
 const card = "rounded-[10px] border border-line bg-panel p-5";
@@ -62,9 +63,10 @@ async function Forecast({ searchParams }: { searchParams: PageProps<"/forecast">
 
   const today = new Date().toISOString().slice(0, 10);
   const targets = forecastMonths(today);
-  const [{ rows, budget, monthsOfHistory }, cash] = await Promise.all([
+  const [{ rows, budget, monthsOfHistory }, cash, scenarios] = await Promise.all([
     loadForecast(scope, shop?.id ?? null, today, targets, changes),
     shop ? Promise.resolve(null) : loadCashForecast(scope, today, changes),
+    listScenarios(organization.id),
   ]);
   const fmt = (c: bigint) => formatMoney(money(c, scope.currency));
   const whole = (c: bigint) => fmt(c).replace(/\.\d\d$/, "");
@@ -90,6 +92,14 @@ async function Forecast({ searchParams }: { searchParams: PageProps<"/forecast">
   const margin = ratioBps(total("netProfit"), total("netSales"));
   const low = cash ? cashLow(cash.weeks) : null;
   const anyChange = Object.values(changes).some((v) => v !== 0);
+  const canSave = hasRole(role, "MEMBER");
+  const keep = (
+    <>
+      <input type="hidden" name="entity" value={scope.key} />
+      {shop ? <input type="hidden" name="shop" value={shop.id} /> : null}
+      {Object.entries(typed).map(([k, v]) => (v ? <input key={k} type="hidden" name={k} value={v} /> : null))}
+    </>
+  );
   const isAdmin = hasRole(role, "ADMIN");
   const years = budgetYears(today);
   const lineClass = "border-b border-line/60";
@@ -140,6 +150,48 @@ async function Forecast({ searchParams }: { searchParams: PageProps<"/forecast">
           Changes on top of the forecast: sales +3 means 3% more than the trend says; food cost +5 means ingredients 5% dearer for the same sales.
         </p>
       </form>
+
+      {scenarios.length || (anyChange && canSave) ? (
+        <div className={`${card} flex flex-col gap-3`}>
+          <p className="text-sm font-semibold">Saved scenarios</p>
+          {scenarios.length ? (
+            <ul className="flex flex-col gap-1.5 text-sm">
+              {scenarios.map((s) => {
+                const a = { salesBps: s.salesBps, foodBps: s.foodBps, laborBps: s.laborBps, otherBps: s.otherBps };
+                const active = a.salesBps === changes.salesBps && a.foodBps === changes.foodBps && a.laborBps === changes.laborBps && a.otherBps === changes.otherBps;
+                return (
+                  <li key={s.id} className="flex flex-wrap items-center gap-3">
+                    <Link
+                      href={query({ sales: changeText(s.salesBps), food: changeText(s.foodBps), labor: changeText(s.laborBps), other: changeText(s.otherBps) })}
+                      className={active ? "font-semibold" : "text-accent hover:underline"}
+                    >
+                      {s.name}
+                    </Link>
+                    <span className="text-muted">{describeScenario(a)}{active ? " (showing)" : ""}</span>
+                    {canSave ? (
+                      <form action={deleteScenarioAction}>
+                        <input type="hidden" name="id" value={s.id} />
+                        {keep}
+                        <button className="text-xs text-muted hover:text-bad hover:underline">Delete</button>
+                      </form>
+                    ) : null}
+                  </li>
+                );
+              })}
+            </ul>
+          ) : null}
+          {anyChange && canSave ? (
+            <form action={saveScenarioAction} className="flex flex-wrap items-end gap-2">
+              {keep}
+              <label className="text-sm">
+                <span className="mb-1 block text-xs text-muted">Save these changes as</span>
+                <input name="name" placeholder="e.g. Busy summer" maxLength={60} className={`${inputClass} w-56`} required />
+              </label>
+              <button className="rounded-md border border-line px-3 py-2 text-sm font-medium hover:bg-page">Save scenario</button>
+            </form>
+          ) : null}
+        </div>
+      ) : null}
 
       <div className="grid gap-3 sm:grid-cols-3">
         <div className={card}>

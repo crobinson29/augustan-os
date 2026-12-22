@@ -137,6 +137,7 @@ model Organization {
   sensitiveIds       SensitiveId[]
   bankAccounts       EmployeeBankAccount[]
   subscriptions      DivisionSubscription[]
+  forecastScenarios  ForecastScenario[]
 
   @@map("organizations")
 }
@@ -2462,4 +2463,23 @@ model EmailSubscription {
   @@unique([userId, organizationId, kind])
   @@index([kind])
   @@map("email_subscriptions")
+}
+
+/// A saved "what if" for the Forecast page: % changes on top of the forecast (basis points), shared by the organization.
+model ForecastScenario {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  name           String
+  salesBps       Int      @default(0) @map("sales_bps")
+  foodBps        Int      @default(0) @map("food_bps")
+  laborBps       Int      @default(0) @map("labor_bps")
+  otherBps       Int      @default(0) @map("other_bps")
+  createdById    String?  @map("created_by_id") @db.Uuid
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, name])
+  @@map("forecast_scenarios")
 }
