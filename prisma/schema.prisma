@@ -457,27 +457,28 @@ model JournalEntry {
   createdById String?     @map("created_by_id") @db.Uuid
   createdAt   DateTime    @default(now()) @map("created_at")
 
-  entity              Entity           @relation(fields: [entityId], references: [id], onDelete: Cascade)
+  entity              Entity            @relation(fields: [entityId], references: [id], onDelete: Cascade)
   lines               JournalLine[]
-  reverses            JournalEntry?    @relation("Reversal", fields: [reversesId], references: [id], onDelete: NoAction)
-  reversedBy          JournalEntry?    @relation("Reversal")
-  corrects            JournalEntry?    @relation("Correction", fields: [correctsId], references: [id], onDelete: NoAction)
-  correctedBy         JournalEntry?    @relation("Correction")
-  createdBy           User?            @relation(fields: [createdById], references: [id], onDelete: SetNull)
-  invoice             Invoice?         @relation("InvoiceEntry")
-  voidOf              Invoice?         @relation("InvoiceVoidEntry")
-  payment             InvoicePayment?  @relation("PaymentEntry")
-  paymentUndo         InvoicePayment?  @relation("PaymentUndoEntry")
-  payRun              PayRun?          @relation("PayRunEntry")
-  payRunVoid          PayRun?          @relation("PayRunVoidEntry")
-  loanPayment         LoanPayment?     @relation("LoanPaymentEntry")
-  loanInterestMove    LoanPayment?     @relation("LoanPaymentInterestMove")
-  salesTaxFiling      SalesTaxFiling?  @relation("SalesTaxFilingEntry")
-  salesTaxMatched     SalesTaxFiling?  @relation("SalesTaxFilingMatched")
-  depreciationRun     DepreciationRun? @relation("DepreciationRunEntry")
-  depreciationMatched DepreciationRun? @relation("DepreciationRunMatched")
-  importedLine        ImportedLine?    @relation("ImportedLineEntry")
-  assetDisposal       FixedAsset?      @relation("AssetDisposalEntry")
+  reverses            JournalEntry?     @relation("Reversal", fields: [reversesId], references: [id], onDelete: NoAction)
+  reversedBy          JournalEntry?     @relation("Reversal")
+  corrects            JournalEntry?     @relation("Correction", fields: [correctsId], references: [id], onDelete: NoAction)
+  correctedBy         JournalEntry?     @relation("Correction")
+  createdBy           User?             @relation(fields: [createdById], references: [id], onDelete: SetNull)
+  invoice             Invoice?          @relation("InvoiceEntry")
+  voidOf              Invoice?          @relation("InvoiceVoidEntry")
+  payment             InvoicePayment?   @relation("PaymentEntry")
+  paymentUndo         InvoicePayment?   @relation("PaymentUndoEntry")
+  payRun              PayRun?           @relation("PayRunEntry")
+  payRunVoid          PayRun?           @relation("PayRunVoidEntry")
+  loanPayment         LoanPayment?      @relation("LoanPaymentEntry")
+  loanInterestMove    LoanPayment?      @relation("LoanPaymentInterestMove")
+  salesTaxFiling      SalesTaxFiling?   @relation("SalesTaxFilingEntry")
+  salesTaxMatched     SalesTaxFiling?   @relation("SalesTaxFilingMatched")
+  depreciationRun     DepreciationRun?  @relation("DepreciationRunEntry")
+  depreciationMatched DepreciationRun?  @relation("DepreciationRunMatched")
+  importedLine        ImportedLine?     @relation("ImportedLineEntry")
+  assetDisposal       FixedAsset?       @relation("AssetDisposalEntry")
+  loanExtraPayment    LoanExtraPayment? @relation("LoanExtraPaymentEntry")
 
   @@unique([entityId, number])
   @@unique([entityId, externalRef])
@@ -1741,11 +1742,12 @@ model Loan {
   createdAt         DateTime  @default(now()) @map("created_at")
   updatedAt         DateTime  @updatedAt @map("updated_at")
 
-  entity          Entity        @relation(fields: [entityId], references: [id], onDelete: Cascade)
-  loanAccount     LedgerAccount @relation("LoanAccount", fields: [loanAccountId], references: [id])
-  interestAccount LedgerAccount @relation("LoanInterestAccount", fields: [interestAccountId], references: [id])
-  paidFromAccount LedgerAccount @relation("LoanPaidFromAccount", fields: [paidFromAccountId], references: [id])
+  entity          Entity             @relation(fields: [entityId], references: [id], onDelete: Cascade)
+  loanAccount     LedgerAccount      @relation("LoanAccount", fields: [loanAccountId], references: [id])
+  interestAccount LedgerAccount      @relation("LoanInterestAccount", fields: [interestAccountId], references: [id])
+  paidFromAccount LedgerAccount      @relation("LoanPaidFromAccount", fields: [paidFromAccountId], references: [id])
   payments        LoanPayment[]
+  extraPayments   LoanExtraPayment[]
 
   @@index([entityId])
   @@map("loans")
@@ -1772,6 +1774,24 @@ model LoanPayment {
 
   @@unique([loanId, number])
   @@map("loan_payments")
+}
+
+/// Extra principal paid on a loan, outside the schedule. Later payments are worked out again with
+/// less interest (loanSchedule). Its entry (kind LOAN_PAYMENT, ref loan-extra:<id>) is reversed by Undo.
+model LoanExtraPayment {
+  id          String   @id @default(uuid(7)) @db.Uuid
+  loanId      String   @map("loan_id") @db.Uuid
+  date        DateTime @db.Date
+  amount      BigInt
+  entryId     String   @unique @map("entry_id") @db.Uuid
+  createdById String?  @map("created_by_id") @db.Uuid
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  loan  Loan         @relation(fields: [loanId], references: [id], onDelete: Cascade)
+  entry JournalEntry @relation("LoanExtraPaymentEntry", fields: [entryId], references: [id])
+
+  @@index([loanId, date])
+  @@map("loan_extra_payments")
 }
 
 // ─── Sales tax ─────────────────────────────────────────────────────────────

@@ -2,7 +2,9 @@
 
 import { redirect } from "next/navigation";
 import { requireRole } from "@/lib/session";
-import { createLoan, matchLoanPayment, recordLoanPayment, setLoanArchived, undoLoanPayment, updateLoan, type LoanInput } from "@/modules/finance/loan-data";
+import { createLoan, matchLoanPayment, recordExtraPayment, recordLoanPayment, setLoanArchived, undoExtraPayment, undoLoanPayment, updateLoan, type LoanInput } from "@/modules/finance/loan-data";
+import { db } from "@/lib/db";
+import { parseMoney } from "@/lib/money";
 import { PostingError } from "@/modules/finance/post-entry";
 
 // Loans: admins and owners set them up and undo payments; members and above record payments
@@ -73,6 +75,34 @@ export async function undoPaymentAction(form: FormData) {
   const today = new Date().toISOString().slice(0, 10);
   const r = await attempt(loanId, () => undoLoanPayment(ctx, loanId, today));
   back(loanId, "done", `Payment #${r.number} undone.`);
+}
+
+/** Extra principal paid on a loan (members): the schedule after it is worked out again. */
+export async function extraPaymentAction(form: FormData) {
+  const ctx = await requireRole("MEMBER");
+  const loanId = text(form, "loan");
+  const date = text(form, "date");
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) back(loanId, "error", "Give the date the extra payment was made.");
+  const loan = await db.loan.findFirst({ where: { id: loanId, entity: { organizationId: ctx.organization.id } }, select: { entity: { select: { currency: true } } } });
+  if (!loan) back(loanId, "error", "That loan wasn't found.");
+  let amount: bigint;
+  try {
+    amount = parseMoney(text(form, "amount"), loan!.entity.currency).amount;
+  } catch {
+    return back(loanId, "error", "Enter the extra amount paid, e.g. 2500.00.");
+  }
+  const today = new Date().toISOString().slice(0, 10);
+  const r = await attempt(loanId, () => recordExtraPayment(ctx, loanId, date, amount, text(form, "paidFrom"), today));
+  back(loanId, "done", `Extra payment recorded as JE-${String(r.entryNumber).padStart(4, "0")}. The payments after it are worked out again.`);
+}
+
+/** Undoes an extra payment (admins). */
+export async function undoExtraPaymentAction(form: FormData) {
+  const ctx = await requireRole("ADMIN");
+  const loanId = text(form, "loan");
+  const today = new Date().toISOString().slice(0, 10);
+  await attempt(loanId, () => undoExtraPayment(ctx, loanId, text(form, "extra"), today));
+  back(loanId, "done", "Extra payment undone.");
 }
 
 export async function archiveLoanAction(form: FormData) {

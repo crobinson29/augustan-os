@@ -10,7 +10,7 @@ import { requireMember } from "@/lib/session";
 import { loadLoan } from "@/modules/finance/loan-data";
 import { formatRateMilli, interestInYear, rowStatus, scheduleTotals } from "@/modules/finance/loans";
 import { card, Notices, one } from "../../inventory/shared";
-import { archiveLoanAction, matchPaymentAction, recordPaymentAction, undoPaymentAction } from "../actions";
+import { archiveLoanAction, extraPaymentAction, matchPaymentAction, recordPaymentAction, undoExtraPaymentAction, undoPaymentAction } from "../actions";
 
 const shortDate = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
 const je = (n: number) => `JE-${String(n).padStart(4, "0")}`;
@@ -172,6 +172,56 @@ async function LoanPage({ params, searchParams }: { params: PageProps<"/loans/[i
           </section>
         )}
         {!next && <p className={`${card} p-4 text-sm text-good`}>Every payment is in the books: this loan is paid off.</p>}
+
+        {(loan.extraPayments.length > 0 || (next && canRecord)) && (
+          <section className={`${card} p-4`}>
+            <h2 className="font-semibold">Extra principal payments</h2>
+            {loan.extraPayments.length > 0 ? (
+              <ul className="mt-2 text-sm">
+                {loan.extraPayments.map((e) => (
+                  <li key={e.id} className="flex flex-wrap items-center justify-between gap-3 border-t border-zinc-100 py-1.5 first:border-0 dark:border-zinc-900">
+                    <span>
+                      {shortDate(e.date.toISOString().slice(0, 10))}: {fmt(e.amount)} ·{" "}
+                      <Link href={`/transactions/${e.entry.id}`} className="text-accent hover:underline">JE-{String(e.entry.number).padStart(4, "0")}</Link>
+                    </span>
+                    {isAdmin && !loan.archivedAt ? (
+                      <form action={undoExtraPaymentAction}>
+                        <input type="hidden" name="loan" value={loan.id} />
+                        <input type="hidden" name="extra" value={e.id} />
+                        <button className="text-xs underline">Undo</button>
+                      </form>
+                    ) : null}
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+            {next && canRecord ? (
+              <form action={extraPaymentAction} className="mt-3 flex flex-wrap items-end gap-3 text-sm">
+                <input type="hidden" name="loan" value={loan.id} />
+                <label className="flex flex-col gap-1">
+                  Paid on
+                  <input type="date" name="date" defaultValue={today} max={today} required className={inputClass} />
+                </label>
+                <label className="flex flex-col gap-1">
+                  Extra amount
+                  <input name="amount" inputMode="decimal" required placeholder="2500.00" className={`${inputClass} w-32`} />
+                </label>
+                <label className="flex flex-col gap-1">
+                  From
+                  <select name="paidFrom" defaultValue={loan.paidFromAccountId} className={inputClass}>
+                    {banks.map((b) => (
+                      <option key={b.id} value={b.id}>{b.code} {b.name}</option>
+                    ))}
+                  </select>
+                </label>
+                <button className={secondary}>Record extra payment</button>
+                <span className="w-full text-xs text-zinc-500">
+                  All of it comes off what&apos;s owed. The monthly payment (or monthly principal) stays the same and the loan ends sooner, with less interest; the schedule below is worked out again.
+                </span>
+              </form>
+            ) : null}
+          </section>
+        )}
 
         <section className={`${card} overflow-x-auto`}>
           <div className="flex flex-wrap items-center justify-between gap-2 px-4 pt-4">

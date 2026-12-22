@@ -765,7 +765,13 @@ Eight more read-only tools in [tools-business.ts](src/modules/finance/tools-busi
 - Ask Augustan: `loans` tool (tools-business.ts; "loan", "debt", "SBA", "mortgage", "line of credit").
 - Demo (`demoLoan` in demo-data.ts): SBA loan, $141,600 at 7.5%, $1,800 principal a month from 2024-12-20; its 24 payments are
   matched to the demo's existing entries, so the books are unchanged. Deleting a company must delete its loans first (the demo reset does).
-- Not done: lines of credit (draws and repayments), variable rates, extra payments that change the schedule.
+- **Extra principal payments** (table `loan_extra_payments`, migration `loan_extra_payments`): members record date, amount and bank;
+  entry kind LOAN_PAYMENT (ref `loan-extra:<id>:<date>:<random>`, Dr loan account, Cr bank). `loanSchedule(terms, extras)` takes each extra
+  off the balance before the first payment dated after it (same day = after that payment): same payment (or principal), fewer
+  payments, less interest. `extraPaymentProblem` (above zero, not over what's owed, not before the newest recorded payment's date,
+  not in the future), `undoExtraProblem` (no later payment recorded); Undo (admins) reverses. `balanceAfter` takes the extra paid.
+  Matching refuses an extra's entry.
+- Not done: lines of credit (draws and repayments), variable rates.
 
 ## Sales tax (2026-12-21)
 

@@ -65,8 +65,16 @@ export function addMonthsKeepingDay(date: string, months: number, day = Number(d
   return new Date(Date.UTC(year, month, Math.min(day, last))).toISOString().slice(0, 10);
 }
 
-/** Every payment from the first to the last. Errors when the terms never pay the loan off. */
-export function loanSchedule(t: LoanTerms): { rows: ScheduleRow[] } | { error: string } {
+/** An extra principal payment ("YYYY-MM-DD", cents): it lowers the balance before the next scheduled payment. */
+export type ExtraPayment = { date: string; amount: bigint };
+
+/**
+ * Every payment from the first to the last. Errors when the terms never pay the loan off.
+ * Extra payments come off the balance before the first scheduled payment dated after them, so
+ * later payments carry less interest: a LEVEL loan keeps its payment and ends sooner, a
+ * FIXED_PRINCIPAL loan keeps its principal and ends sooner.
+ */
+export function loanSchedule(t: LoanTerms, extras: readonly ExtraPayment[] = []): { rows: ScheduleRow[] } | { error: string } {
   if (t.principal <= 0n) return { error: "The amount borrowed must be above zero." };
   let fixed: bigint;
   if (t.kind === "LEVEL") {
@@ -79,8 +87,13 @@ export function loanSchedule(t: LoanTerms): { rows: ScheduleRow[] } | { error: s
   const day = Number(t.firstPaymentDate.slice(8, 10));
   const rows: ScheduleRow[] = [];
   let balance = t.principal;
+  const sorted = [...extras].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+  let e = 0;
   for (let n = 1; balance > 0n; n++) {
     if (n > MAX_PAYMENTS) return { error: "These terms take more than 50 years to pay off. Check the payment." };
+    const date = addMonthsKeepingDay(t.firstPaymentDate, n - 1, day);
+    while (e < sorted.length && sorted[e].date < date) balance -= sorted[e++].amount;
+    if (balance <= 0n) break;
     const interest = monthInterest(balance, t.rateMilli);
     let principal = t.kind === "LEVEL" ? fixed - interest : fixed;
     if (principal <= 0n) return { error: "The payment doesn't cover the interest, so the loan never gets paid off." };
@@ -88,7 +101,7 @@ export function loanSchedule(t: LoanTerms): { rows: ScheduleRow[] } | { error: s
     const lastOfTerm = t.kind === "LEVEL" && t.payment === null && n === t.termMonths;
     if (principal >= balance || lastOfTerm) principal = balance;
     balance -= principal;
-    rows.push({ number: n, date: addMonthsKeepingDay(t.firstPaymentDate, n - 1, day), payment: principal + interest, interest, principal, balance });
+    rows.push({ number: n, date, payment: principal + interest, interest, principal, balance });
   }
   return { rows };
 }
@@ -98,9 +111,27 @@ export function scheduleTotals(rows: readonly ScheduleRow[]): { payment: bigint;
   return rows.reduce((t, r) => ({ payment: t.payment + r.payment, interest: t.interest + r.interest, principal: t.principal + r.principal }), { payment: 0n, interest: 0n, principal: 0n });
 }
 
-/** What's still owed after the payments in `paid` (row numbers), per the schedule: principal not yet paid. */
-export function balanceAfter(principal: bigint, rows: readonly ScheduleRow[], paid: ReadonlySet<number>): bigint {
-  return principal - rows.filter((r) => paid.has(r.number)).reduce((s, r) => s + r.principal, 0n);
+/** What's still owed after the payments in `paid` (row numbers) and any extra principal paid. */
+export function balanceAfter(principal: bigint, rows: readonly ScheduleRow[], paid: ReadonlySet<number>, extraPaid = 0n): bigint {
+  return principal - extraPaid - rows.filter((r) => paid.has(r.number)).reduce((s, r) => s + r.principal, 0n);
+}
+
+/**
+ * Why an extra payment can't be recorded: it must be above zero and no more than what's owed, and
+ * not dated before the newest scheduled payment already in the books (that payment's amounts would change).
+ */
+export function extraPaymentProblem(p: { amount: bigint; date: string; owed: bigint; lastPaidDate: string | null; today: string }): string | null {
+  if (p.amount <= 0n) return "Enter the extra amount paid.";
+  if (p.amount > p.owed) return "That's more than is still owed on the loan.";
+  if (p.date > p.today) return "The date can't be in the future.";
+  if (p.lastPaidDate && p.date < p.lastPaidDate) return `Payment due ${p.lastPaidDate} is already in the books; date the extra payment on or after it.`;
+  return null;
+}
+
+/** Why an extra payment can't be undone: a scheduled payment after it is already in the books. */
+export function undoExtraProblem(extraDate: string, rows: readonly ScheduleRow[], paid: ReadonlySet<number>): string | null {
+  const later = rows.find((r) => paid.has(r.number) && r.date > extraDate);
+  return later ? `Payment #${later.number} (after it) is in the books. Undo the later payments first.` : null;
 }
 
 export type RowStatus = "paid" | "late" | "due" | "upcoming";
