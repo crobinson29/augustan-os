@@ -27,6 +27,13 @@ describe("Module 9: questions about the rest of the business", () => {
     expect(ask("Who needs a 1099 this year?")).toMatchObject({ tool: "vendor_1099", input: { period: "2026-01-01 to 2026-12-18" }, understood: "1099 list · 2026" });
   });
 
+  test("asking to log or categorize expenses opens the review queue summary (it never records anything)", () => {
+    expect(ask("log my December card expenses")).toEqual({ tool: "expense_review", input: { period: "2026-12-01 to 2026-12-31" }, understood: "Expenses to review · December 2026" });
+    expect(ask("what's waiting in the review queue")).toEqual({ tool: "expense_review", input: {}, understood: "Expenses to review · everything waiting" });
+    expect(ask("categorize last month's bank transactions")).toMatchObject({ tool: "expense_review", input: { period: "2026-11-01 to 2026-11-30" } });
+    expect(ask("any uncategorized transactions?")).toMatchObject({ tool: "expense_review" });
+  });
+
   test("fixed asset questions go to the fixed assets tool", () => {
     expect(ask("Is depreciation up to date?")).toEqual({ tool: "fixed_assets", input: {}, understood: "Fixed assets" });
     expect(ask("what is our equipment worth")).toMatchObject({ tool: "fixed_assets" });

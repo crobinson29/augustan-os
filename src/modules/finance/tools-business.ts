@@ -38,6 +38,8 @@ import { effectiveRate, formatTaxRate } from "./sales-tax";
 import { loadSalesTax } from "./sales-tax-data";
 import { monthLabel, usualMonthly } from "./assets";
 import { loadAssets } from "./asset-data";
+import { approvableInBulk, isCardAccount } from "@/modules/bookkeeping/expense-agent";
+import { queueSummary } from "@/modules/bookkeeping/review-data";
 import type { ReportScope } from "./report-data";
 import { isInputError, parsePeriod } from "./tool-inputs";
 import type { Tool, ToolFigure } from "./tools";
@@ -456,5 +458,56 @@ export const assetsTool: Tool = {
   },
 };
 
-export const businessTools = [dailySalesTool, billsTool, cashForecastTool, loansTool, salesTaxTool, assetsTool, laborTool, menuCostTool, ordersTool, documentsTool, vendor1099Tool];
+export const expenseReviewTool: Tool = {
+  name: "expense_review",
+  title: "Expenses to review",
+  description: "Bank and card lines waiting in the review queue, with suggested accounts, flags (duplicates, transfers, possible personal charges) and how many are ready to approve. It never records anything: approving happens in the review queue.",
+  examples: ["log my December card expenses", "what's waiting in the review queue"],
+  params: [{ name: "period", label: "Period", placeholder: "December, last month, or blank for everything waiting" }],
+  async run({ today, organizationId, scope }, input) {
+    const fmt = money$(scope);
+    const asked = input.period?.trim() ? parsePeriod(input.period, today) : null;
+    if (asked && isInputError(asked)) return asked;
+    const from = asked?.from ?? "2000-01-01";
+    const to = asked?.to ?? "2999-12-31";
+    const companies = await queueSummary(organizationId, scope.entityIds, from, to);
+    const lines = companies.flatMap((c) => c.lines.map((l) => ({ ...l, card: isCardAccount(c.accounts.find((a) => a.id === l.accountId)?.code ?? "") })));
+    const when = asked ? ` from ${asked.label}` : "";
+    const first = companies[0]?.entityId;
+    const oneMonth: Record<string, string> = asked && asked.from.slice(0, 7) === asked.to.slice(0, 7) ? { month: asked.from.slice(0, 7) } : {};
+    const link = `/bookkeeping/review?${new URLSearchParams({ ...(first ? { entity: first } : {}), ...oneMonth } as Record<string, string>)}`;
+    const sources = [{ label: "Open the review queue", href: link }];
+    if (lines.length === 0) {
+      return { title: "Expenses to review", answer: `Nothing is waiting in the review queue${when}. Add a bank or card statement there and Augustan will suggest an account for each line.`, figures: [], method: "Counts lines imported into the review queue and not yet approved or ignored.", sources };
+    }
+    const spent = (ls: typeof lines) => ls.reduce((t, l) => t + (l.amount < 0n ? -l.amount : 0n), 0n);
+    const card = lines.filter((l) => l.card);
+    const bank = lines.filter((l) => !l.card);
+    const ready = lines.filter((l) => approvableInBulk(l.suggestion));
+    const byRule = lines.filter((l) => l.suggestion.source === "rule");
+    const count = (k: string) => lines.filter((l) => l.suggestion.flags.some((f) => f.kind === k)).length;
+    const doubtful = count("duplicate") + count("in_books");
+    const parts = [
+      card.length ? `${card.length} card line${card.length === 1 ? "" : "s"}${spent(card) > 0n ? ` (${fmt(spent(card))} spent)` : ""}` : "",
+      bank.length ? `${bank.length} bank line${bank.length === 1 ? "" : "s"}${spent(bank) > 0n ? ` (${fmt(spent(bank))} out)` : ""}` : "",
+    ].filter(Boolean);
+    return {
+      title: "Expenses to review",
+      answer: `${parts.join(" and ")} wait for review${when}. ${ready.length} are ready for Approve all (${byRule.length} by your saved rules). Open the review queue to check and approve them: nothing is recorded until you do.`,
+      figures: [
+        { label: "Ready to approve", value: String(ready.length), href: link },
+        { label: "Suggested by your rules", value: String(byRule.length) },
+        { label: "Possible duplicates or already in the books", value: String(doubtful), tone: doubtful ? ("warn" as const) : undefined },
+        { label: "Transfers between your accounts", value: String(count("transfer")) },
+        { label: "Possibly personal", value: String(count("personal")), tone: count("personal") ? ("warn" as const) : undefined },
+        { label: "No suggestion yet", value: String(lines.filter((l) => !l.suggestion.accountId).length) },
+      ],
+      method: "Each waiting line gets a suggestion: your saved rules first, then transfers between your own accounts, then AI suggestions (when AI mode is on and was asked), then the built-in guesses. Duplicates, lines already in the books and possible personal charges are flagged and left out of Approve all.",
+      sources,
+      notes: ["Ask Augustan only reads the queue: approving or ignoring lines happens in the review queue."],
+    };
+  },
+};
+
+export const businessTools = [dailySalesTool, billsTool, cashForecastTool, loansTool, salesTaxTool, assetsTool, expenseReviewTool, laborTool, menuCostTool, ordersTool, documentsTool, vendor1099Tool];
 

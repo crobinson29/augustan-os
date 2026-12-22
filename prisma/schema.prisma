@@ -237,6 +237,8 @@ model Entity {
   salesTaxFilings    SalesTaxFiling[]
   fixedAssets        FixedAsset[]
   depreciationRuns   DepreciationRun[]
+  importedLines      ImportedLine[]
+  categoryRules      CategoryRule[]
   timeClockPins      TimeClockPin[]
   timePunches        TimePunch[]
   documents          Document[]
@@ -285,6 +287,8 @@ model Location {
   closedDays      ShopClosedDay[]
   taxRates        ShopTaxRate[]
   fixedAssets     FixedAsset[]
+  importedLinesAi ImportedLine[]       @relation("ImportedLineAiLocation")
+  categoryRules   CategoryRule[]
 
   @@unique([entityId, name])
   /// A POS location ID once per company (other organizations may use the same ID with their own POS).
@@ -352,6 +356,9 @@ model LedgerAccount {
   assetsCost       FixedAsset[]         @relation("AssetAccount")
   assetsAccum      FixedAsset[]         @relation("AssetAccumAccount")
   assetsExpense    FixedAsset[]         @relation("AssetExpenseAccount")
+  importedLines    ImportedLine[]       @relation("ImportedLineAccount")
+  importedLinesAi  ImportedLine[]       @relation("ImportedLineAiAccount")
+  categoryRules    CategoryRule[]
 
   @@unique([entityId, code])
   @@index([entityId, type])
@@ -448,6 +455,7 @@ model JournalEntry {
   salesTaxMatched     SalesTaxFiling?  @relation("SalesTaxFilingMatched")
   depreciationRun     DepreciationRun? @relation("DepreciationRunEntry")
   depreciationMatched DepreciationRun? @relation("DepreciationRunMatched")
+  importedLine        ImportedLine?    @relation("ImportedLineEntry")
   assetDisposal       FixedAsset?      @relation("AssetDisposalEntry")
 
   @@unique([entityId, number])
@@ -1852,4 +1860,80 @@ model DepreciationRunLine {
   @@unique([runId, assetId])
   @@index([assetId])
   @@map("depreciation_run_lines")
+}
+
+// ─── Bookkeeping: review queue and rules ─────────────────────────────────────
+
+enum ImportedLineStatus {
+  PENDING
+  POSTED
+  IGNORED
+}
+
+enum RuleDirection {
+  ANY
+  IN
+  OUT
+}
+
+/// A bank or card statement line waiting in the review queue. Nothing is in the books until a
+/// person approves it: then entryId points at the entry recorded from it.
+model ImportedLine {
+  id           String             @id @default(uuid(7)) @db.Uuid
+  entityId     String             @map("entity_id") @db.Uuid
+  /// The bank, cash or card account the statement is for.
+  accountId    String             @map("account_id") @db.Uuid
+  date         DateTime           @db.Date
+  description  String
+  /// Cents: above zero = money in, below zero = money out.
+  amount       BigInt
+  /// The row's fingerprint from the file (same as the bank import's), so a line is queued once.
+  ref          String
+  fileName     String?            @map("file_name")
+  status       ImportedLineStatus @default(PENDING)
+  entryId      String?            @unique @map("entry_id") @db.Uuid
+  /// What the AI suggested, kept so it isn't asked (and paid for) twice. Rules come first.
+  aiAccountId  String?            @map("ai_account_id") @db.Uuid
+  aiLocationId String?            @map("ai_location_id") @db.Uuid
+  aiVendor     String?            @map("ai_vendor")
+  aiMemo       String?            @map("ai_memo")
+  aiConfidence Int?               @map("ai_confidence")
+  aiAt         DateTime?          @map("ai_at")
+  importedById String?            @map("imported_by_id") @db.Uuid
+  importedAt   DateTime           @default(now()) @map("imported_at")
+  decidedById  String?            @map("decided_by_id") @db.Uuid
+  decidedAt    DateTime?          @map("decided_at")
+
+  entity     Entity         @relation(fields: [entityId], references: [id], onDelete: Cascade)
+  account    LedgerAccount  @relation("ImportedLineAccount", fields: [accountId], references: [id])
+  aiAccount  LedgerAccount? @relation("ImportedLineAiAccount", fields: [aiAccountId], references: [id], onDelete: SetNull)
+  aiLocation Location?      @relation("ImportedLineAiLocation", fields: [aiLocationId], references: [id], onDelete: SetNull)
+  entry      JournalEntry?  @relation("ImportedLineEntry", fields: [entryId], references: [id], onDelete: SetNull)
+
+  @@unique([entityId, accountId, ref])
+  @@index([entityId, status, date])
+  @@map("imported_lines")
+}
+
+/// "Description contains SYSCO → 5000 Food cost": applied before any AI suggestion.
+model CategoryRule {
+  id          String        @id @default(uuid(7)) @db.Uuid
+  entityId    String        @map("entity_id") @db.Uuid
+  /// Lower-case text the line's description must contain.
+  contains    String
+  direction   RuleDirection @default(ANY)
+  accountId   String        @map("account_id") @db.Uuid
+  locationId  String?       @map("location_id") @db.Uuid
+  vendor      String?
+  memo        String?
+  timesUsed   Int           @default(0) @map("times_used")
+  createdById String?       @map("created_by_id") @db.Uuid
+  createdAt   DateTime      @default(now()) @map("created_at")
+
+  entity   Entity        @relation(fields: [entityId], references: [id], onDelete: Cascade)
+  account  LedgerAccount @relation(fields: [accountId], references: [id])
+  location Location?     @relation(fields: [locationId], references: [id], onDelete: SetNull)
+
+  @@unique([entityId, contains, direction])
+  @@map("category_rules")
 }

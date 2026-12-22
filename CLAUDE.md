@@ -119,7 +119,7 @@ Shared test code lives in `tests/support/`.)
 
 ## Status: what's built and what's missing
 
-_Checked 2026-12-21: 895 tests passing, plus 118 organization-isolation tests (`npm run test:isolation`)._
+_Checked 2026-12-21: 918 tests passing, plus 122 organization-isolation tests (`npm run test:isolation`)._
 
 ### 1. Dashboard: mostly built
 
@@ -805,6 +805,47 @@ Eight more read-only tools in [tools-business.ts](src/modules/finance/tools-busi
   December 2024; its 24 months are matched to the demo's existing "Depreciation, <Month>" entries, so the books are unchanged.
   Deleting a company must delete its depreciation runs and assets first (the demo reset does).
 - Not done: other methods (declining balance, MACRS / tax depreciation), partial disposals, asset transfers between shops, impairment.
+
+## Expense agent: review queue and rules (2026-12-21)
+
+**Review queue** (`/bookkeeping/review`, sidebar under Finance after Transactions; tabs `Review queue` / `Rules` from
+bookkeeping/tabs.tsx) and **Rules** (`/bookkeeping/rules`). Pure rules in [expense-agent.ts](src/modules/bookkeeping/expense-agent.ts)
+(tests in `tests/expense-agent.test.ts`), database side in review-data.ts, the optional AI call in expense-ai.ts.
+- Tables `imported_lines` (statement lines waiting: account, date, description, signed amount, the bank import's row fingerprint
+  `ref`, unique per company + account + ref; status PENDING / POSTED / IGNORED; `entryId` once approved; the AI's stored
+  suggestion `ai*`) and `category_rules` (description contains → account, optional shop, vendor, memo; money in / out / either;
+  times used). Migration `review_queue`.
+- **Add a statement**: the same CSV / OFX / QFX / QBO reader as the bank import, for any bank, cash or card account (1000–1099,
+  2100–2199). Rows already queued or already in the books (same `<account>:<ref>`) are skipped. Nothing is posted.
+- **Suggestions** (`suggestAll`, worked out on every page load): saved rule (95%; longest text wins, in/out beats either) →
+  transfer between own accounts (opposite amount on another statement account within 3 days: 90%, recorded once from the
+  lower-numbered account, the other flagged as a duplicate; or transfer words with only one card / bank to pick: 75%) → the AI's
+  stored suggestion (capped at 85%) → built-in `suggestCategory` (60%, 10 less when the shop can't be told). Vendor from
+  `cleanVendor`, shop from the text (`matchLocation`) or the only shop. **Flags**: duplicate (same account, amount and
+  description within a day), already in the books (`possibleMatches` against entries on that account, with a link), transfer,
+  possibly personal (`personalReason`: streaming, gym, payments to people, alcohol, personal care, pharmacy, entertainment,
+  travel; not when a rule matched).
+- **Approve selected / Approve all / Ignore selected** (members). Approve all takes only lines with an account and no duplicate,
+  in-the-books or personal flag (`approvableInBulk`). Each line is its own entry (`entryFor`: MONEY_OUT / MONEY_IN, TRANSFER
+  when the other account is a bank or card; same shop on both lines), source BANK_IMPORT, `externalRef` the bank import's
+  fingerprint (so the bank import skips it), `:again-<n>` when re-approved after an undo; claimed with `updateMany` so it can't
+  post twice; one failing line doesn't stop the others. The transaction page says "From: Review queue". **Undo** (Recorded tab)
+  reverses the entry (today, or its date if later) and the line waits again; refused when the entry was edited in Transactions.
+  Ignored lines can go back to waiting. Audited (ImportedLine: create, approve, archive, restore, reopen; CategoryRule).
+- **Rules from corrections**: changing a suggested account or shop (or choosing one where there was none) shows "Save as a rule:
+  contains [vendor's first word]" under the account, ticked when a suggestion was changed. Rules page: add, edit (members),
+  delete (admins).
+- **AI (optional, paid, AI mode only)**: "Ask AI about the rest" appears only when `aiSettings` is on (API key + organization
+  allowed: the demo). Asks about at most 40 waiting lines no rule or transfer covers and not asked before; sends only date, amount,
+  description, the chart of accounts and shop names; structured JSON output (`aiSchema`, account codes and shops as enums),
+  checked by `readAiReply`. Suggestions only; the cost is shown.
+- Ask Augustan `expense_review` tool ("log my December card expenses", "review queue", "uncategorized"): counts by card / bank,
+  ready to approve, flags, with a link to the queue. Read-only, like every tool.
+- Demo ([prisma/demo-review.ts](prisma/demo-review.ts), tests in `tests/demo-review.test.ts`): 15 December 2026 lines (card and
+  bank) and two rules; 8 ready for Approve all. Deleting a company must delete its queue lines and rules first (the demo reset does).
+- The isolation tests found that rule deletes and line changes trusted the company in the form: every change now also checks
+  `entity.organizationId`.
+- Not done: bank feeds (needs a paid service), receipt matching, splitting one line across accounts or shops.
 
 ## Data completeness badge (2026-12-21)
 

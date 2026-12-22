@@ -30,6 +30,7 @@ import {
   demoScheduleWeeks,
   demoTimecardWeeks,
 } from "./demo-schedule";
+import { demoQueueLines, demoRules } from "./demo-review";
 import { DEMO_TARGET_FOOD_COST_BP, demoCountDates, demoCountLines, demoCountValue, demoItems, demoRecipes, demoSuppliers } from "./demo-inventory";
 
 const db = new PrismaClient({
@@ -95,6 +96,7 @@ async function main() {
   await ensureDemoLoan();
   await ensureDemoSalesTax();
   await ensureDemoAssets();
+  await ensureDemoReview();
 }
 
 /** The SBA loan as a loan record, with its 24 payments already in the books matched to it (nothing new is posted). */
@@ -186,6 +188,25 @@ async function ensureDemoSalesTax() {
 }
 
 /** Each demo shop's equipment as a fixed asset, and its 24 months of depreciation matched to the demo's entries. The books don't change. */
+/** December 2026 card and bank lines waiting in the review queue (nothing in the books), and two saved rules. */
+async function ensureDemoReview() {
+  const entity = await db.entity.findFirst({ where: { organization: { slug: DEMO_SLUG } }, include: { accounts: { select: { id: true, code: true } } } });
+  if (!entity) return;
+  if ((await db.importedLine.count({ where: { entityId: entity.id } })) > 0) return;
+  const account = (code: string) => entity.accounts.find((a) => a.code === code)?.id;
+  const lines = demoQueueLines.flatMap((l) => {
+    const accountId = account(l.accountCode);
+    return accountId ? [{ entityId: entity.id, accountId, date: new Date(`${l.date}T00:00:00Z`), description: l.description, amount: l.amount, ref: l.ref, fileName: "demo-december-statements.csv" }] : [];
+  });
+  await db.importedLine.createMany({ data: lines, skipDuplicates: true });
+  const rules = demoRules.flatMap((r) => {
+    const accountId = account(r.accountCode);
+    return accountId ? [{ entityId: entity.id, contains: r.contains, direction: r.direction, accountId, vendor: r.vendor }] : [];
+  });
+  await db.categoryRule.createMany({ data: rules, skipDuplicates: true });
+  console.log(`Added ${lines.length} demo lines to the review queue and ${rules.length} rules.`);
+}
+
 async function ensureDemoAssets() {
   const entity = await db.entity.findFirst({
     where: { organization: { slug: DEMO_SLUG } },
@@ -362,6 +383,9 @@ async function deleteDemoOrganization() {
     db.salesTaxSettings.deleteMany({ where: { entity: { organizationId: org.id } } }),
     db.depreciationRun.deleteMany({ where: { entity: { organizationId: org.id } } }),
     db.fixedAsset.deleteMany({ where: { entity: { organizationId: org.id } } }),
+    // Queue lines and rules point at accounts and entries.
+    db.importedLine.deleteMany({ where: { entity: { organizationId: org.id } } }),
+    db.categoryRule.deleteMany({ where: { entity: { organizationId: org.id } } }),
     db.journalEntry.deleteMany({ where: { entity: { organizationId: org.id } } }),
     db.organization.delete({ where: { id: org.id } }),
   ]);

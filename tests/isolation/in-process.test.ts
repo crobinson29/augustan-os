@@ -80,6 +80,8 @@ async function bravoRows(): Promise<string> {
       db.salesTaxFiling.findMany({ where: entity, orderBy: { id: "asc" } }),
       db.fixedAsset.findMany({ where: entity, orderBy: { id: "asc" } }),
       db.depreciationRun.findMany({ where: entity, orderBy: { id: "asc" }, include: { lines: true } }),
+      db.importedLine.findMany({ where: entity, orderBy: { id: "asc" } }),
+      db.categoryRule.findMany({ where: entity, orderBy: { id: "asc" } }),
       db.chatMessage.findMany({ where: org, orderBy: { id: "asc" } }),
       db.shopClosedDay.findMany({ where: { locationId: b.locationId }, orderBy: { id: "asc" } }),
       db.sensitiveId.findMany({ where: org, orderBy: { id: "asc" } }),
@@ -190,6 +192,7 @@ describe("server actions handed Bravo's IDs", () => {
     const loans = await r("@/app/(app)/loans/actions");
     const salesTax = await r("@/app/(app)/sales-tax/actions");
     const assets = await r("@/app/(app)/assets/actions");
+    const books = await r("@/app/(app)/bookkeeping/actions");
 
     const B = b.ids;
     const attempts: [string, (...args: never[]) => unknown, Record<string, string | string[]>][] = [
@@ -254,6 +257,16 @@ describe("server actions handed Bravo's IDs", () => {
       ["sell Bravo's asset", assets.disposeAssetAction, { asset: b.ids.assetId, date: "2026-12-01", proceeds: "1", bank: b.ids.accountId, gainLoss: b.ids.accountId }],
       ["undo sale of Bravo's asset", assets.undoDisposalAction, { asset: b.ids.assetId }],
       ["delete Bravo's asset", assets.deleteAssetAction, { asset: b.ids.assetId }],
+      ["approve Bravo's queue line in Bravo's company", books.reviewAction, { entity: b.entityId, intent: "selected", shown: b.ids.importedLineId, pick: b.ids.importedLineId, [`account_${b.ids.importedLineId}`]: b.ids.accountId, [`memo_${b.ids.importedLineId}`]: "Taken over" }],
+      ["approve Bravo's queue line from Alpha's company", books.reviewAction, { entity: a.entityId, intent: "all", shown: b.ids.importedLineId, pick: b.ids.importedLineId, [`account_${b.ids.importedLineId}`]: a.ids.accountId, [`memo_${b.ids.importedLineId}`]: "Taken over" }],
+      ["ignore Bravo's queue line", books.reviewAction, { entity: a.entityId, intent: "ignore", shown: b.ids.importedLineId, pick: b.ids.importedLineId }],
+      ["undo Bravo's queue line", books.undoLineAction, { entity: b.entityId, line: b.ids.importedLineId }],
+      ["restore Bravo's queue line", books.restoreLineAction, { entity: a.entityId, line: b.ids.importedLineId }],
+      ["AI suggestions for Bravo's queue", books.suggestWithAiAction, { entity: b.entityId }],
+      ["rule in Bravo's company", books.saveRuleAction, { entity: b.entityId, contains: "taken over", direction: "OUT", account: b.ids.accountId }],
+      ["change Bravo's rule", books.saveRuleAction, { entity: a.entityId, id: b.ids.ruleId, contains: "taken over", direction: "OUT", account: a.ids.accountId }],
+      ["delete Bravo's rule", books.deleteRuleAction, { entity: a.entityId, id: b.ids.ruleId }],
+      ["delete Bravo's rule in Bravo's company", books.deleteRuleAction, { entity: b.entityId, id: b.ids.ruleId }],
     ];
 
     const results: Record<string, unknown> = {};
