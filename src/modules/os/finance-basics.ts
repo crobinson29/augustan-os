@@ -147,3 +147,18 @@ export function conversationTitle(firstQuestion: string): string {
   const space = cut.lastIndexOf(" ");
   return `${(space > 30 ? cut.slice(0, space) : cut).replace(/[\s,.;:!?-]+$/, "")}…`;
 }
+
+const MONTHS = /\b(jan(uary)?|feb(ruary)?|mar(ch)?|apr(il)?|may|june?|july?|aug(ust)?|sep(t(ember)?)?|oct(ober)?|nov(ember)?|dec(ember)?|q[1-4]|year|month|week|quarter|today|yesterday|ytd)\b/i;
+
+/**
+ * True for a question asking what a term means ("What is prime cost?", "Define EBITDA", "Explain
+ * markup"): those get the built-in explanation, not the business's own figures. A question that names
+ * a shop, a period or a number ("What is prime cost at Lakeside in July?") is about the books.
+ */
+export function isDefinitionQuestion(question: string, shopNames: readonly string[] = []): boolean {
+  const q = question.trim().toLowerCase().replace(/[’']/g, "'");
+  const asks = /^(what\s+(is|are|was|does|do)\b|what's\b|whats\b|define\b|definition\b|explain\b|meaning\b|what\s+does\s+.+\s+mean|how\s+(do|does)\s+.+\s+work|tell me (about|what))/.test(q);
+  if (!asks) return false;
+  if (/\d/.test(q) || MONTHS.test(q) || /\b(last|this|next|our|my|we|us)\b/.test(q)) return false;
+  return !shopNames.some((s) => s.trim() && q.includes(s.trim().toLowerCase()));
+}

@@ -10,7 +10,7 @@ import { interpretCommand } from "@/modules/finance/command";
 import { loadScope } from "@/modules/finance/report-data";
 import { isToolName, runTool, type ToolInput } from "@/modules/finance/tools";
 import { divisionCards } from "@/modules/billing/billing-data";
-import { isFinanceTopic, matchBasic, OFF_TOPIC } from "@/modules/os/finance-basics";
+import { isDefinitionQuestion, isFinanceTopic, matchBasic, OFF_TOPIC } from "@/modules/os/finance-basics";
 
 /** How many earlier questions and answers the AI sees, for follow-ups. */
 const AI_HISTORY = 6;
@@ -42,9 +42,11 @@ export async function ask(form: FormData): Promise<void> {
   const shops = scope?.locations ?? [];
   const previous = last?.tool && isToolName(last.tool) ? { tool: last.tool, input: (last.input ?? {}) as ToolInput } : undefined;
   const command = interpretCommand(question, shops, today, previous);
-  // General finance terms ("what is EBITDA?") get a built-in explanation (free), unless the rules
-  // found a question about the books; anything not about finance or the business is declined.
-  const basic = "tool" in command && financeOpen ? null : matchBasic(question);
+  // General finance terms get a built-in explanation (free): always for "what is prime cost?"-style
+  // questions (user choice 2026-12-22), otherwise only when the rules found no question about the
+  // books. Anything not about finance or the business is declined.
+  const wantsDefinition = isDefinitionQuestion(question, shops.map((s) => s.name));
+  const basic = "tool" in command && financeOpen && !wantsDefinition ? null : matchBasic(question);
   if (basic && form.get("mode") !== "ai") {
     await db.chatMessage.create({ data: { ...mine, question, mode: "basics", understood: basic.title, answer: basic.answer } });
     redirect(back);

@@ -896,7 +896,8 @@ page after signing in (sign-in page and action), creating an organization (onboa
 a text bar at the bottom (Enter sends, Shift+Enter a new line) with a **+** button. Pure rules in
 [finance-basics.ts](src/modules/os/finance-basics.ts) (tests in `tests/finance-basics.test.ts`).
 - Questions post to Ask Augustan's `ask` action with `from=os` (it returns to /os; same `chat_messages` history). It answers only
-  finance and the business: a question command mode places → its tool (needs Finance open); else a general finance term →
+  finance and the business: "what is / define / explain <term>" with no shop, period, number or "our" (`isDefinitionQuestion`, user
+  choice 2026-12-22) → the definition; a question command mode places → its tool (needs Finance open); else a general finance term →
   `financeBasics` (built-in explanations, mode "basics", label **Finance basics**, with a "general information" note); else not about
   finance (`isFinanceTopic`) → `OFF_TOPIC`; else AI mode when on, or command mode's help. The AI system prompt now allows brief
   general finance explanations and declines other topics.
