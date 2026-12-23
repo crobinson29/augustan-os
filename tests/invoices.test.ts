@@ -196,6 +196,11 @@ describe("PDF writer", () => {
     expect(short).toContain("(INV-0003) Tj");
     expect(short).toContain("($480.00) Tj");
     expect(short).toContain("/Count 1");
+    expect(short).not.toContain("Pay online");
+    const withLink = Buffer.from(invoicePdf({ ...data, payUrl: "https://example.test/pay/abc" })).toString("latin1");
+    expect(withLink).toContain("(https://example.test/pay/abc) Tj");
+    const paid = Buffer.from(invoicePdf({ ...data, status: "PAID", amountPaid: 48_000n, payUrl: "https://example.test/pay/abc" })).toString("latin1");
+    expect(paid).not.toContain("example.test");
     const long = Buffer.from(invoicePdf({ ...data, lines: Array.from({ length: 60 }, () => data.lines[0]) })).toString("latin1");
     expect(Number(/\/Count (\d+)/.exec(long)![1])).toBeGreaterThanOrEqual(2);
   });

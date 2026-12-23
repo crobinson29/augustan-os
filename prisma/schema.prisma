@@ -257,6 +257,7 @@ model Entity {
   importedLines      ImportedLine[]
   categoryRules      CategoryRule[]
   posSyncStatus      PosSyncStatus?
+  invoicePaySettings InvoicePaySettings?
   timeClockPins      TimeClockPin[]
   timePunches        TimePunch[]
   documents          Document[]
@@ -379,6 +380,7 @@ model LedgerAccount {
   loanInterest        Loan[]               @relation("LoanInterestAccount")
   loanPaidFrom        Loan[]               @relation("LoanPaidFromAccount")
   salesTaxSettings    SalesTaxSettings[]
+  invoicePayDeposits  InvoicePaySettings[]
   assetsCost          FixedAsset[]         @relation("AssetAccount")
   assetsAccum         FixedAsset[]         @relation("AssetAccumAccount")
   assetsExpense       FixedAsset[]         @relation("AssetExpenseAccount")
@@ -441,6 +443,8 @@ enum EntrySource {
   SEED
   BANK_IMPORT
   POS_IMPORT
+  /// A customer paid an invoice online (its pay link, through the company's own Stripe account).
+  ONLINE_PAYMENT
   /// From a QuickBooks Journal report (Import → QuickBooks).
   QUICKBOOKS_IMPORT
 }
@@ -714,6 +718,8 @@ model Invoice {
   submittedById String?       @map("submitted_by_id") @db.Uuid
   submittedAt   DateTime?     @map("submitted_at")
   createdAt     DateTime      @default(now()) @map("created_at")
+  /// Invoices only: the code in its "Pay online" link (/pay/<code>), once one is made.
+  payToken      String?       @unique @map("pay_token")
   updatedAt     DateTime      @updatedAt @map("updated_at")
 
   entity          Entity              @relation(fields: [entityId], references: [id], onDelete: Cascade)
@@ -726,6 +732,7 @@ model Invoice {
   documents       Document[]
   purchaseOrder   PurchaseOrder?
   purchaseReceipt PurchaseReceipt?
+  checkouts       InvoiceCheckout[]
   itemCosts       InventoryItemCost[]
 
   @@unique([entityId, kind, number])
@@ -772,13 +779,67 @@ model InvoicePayment {
   createdById String?  @map("created_by_id") @db.Uuid
   createdAt   DateTime @default(now()) @map("created_at")
 
-  invoice   Invoice       @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
-  account   LedgerAccount @relation(fields: [accountId], references: [id], onDelete: Restrict)
-  entry     JournalEntry  @relation("PaymentEntry", fields: [entryId], references: [id], onDelete: Restrict)
-  undoEntry JournalEntry? @relation("PaymentUndoEntry", fields: [undoEntryId], references: [id], onDelete: Restrict)
+  invoice   Invoice          @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  account   LedgerAccount    @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  entry     JournalEntry     @relation("PaymentEntry", fields: [entryId], references: [id], onDelete: Restrict)
+  undoEntry JournalEntry?    @relation("PaymentUndoEntry", fields: [undoEntryId], references: [id], onDelete: Restrict)
+  checkout  InvoiceCheckout?
 
   @@index([invoiceId])
   @@map("invoice_payments")
+}
+
+/// A company's own Stripe account, for invoices paid online (Settings → Connections). The secret key
+/// is sealed (secret-box.ts, bound to the company); only its last 4 characters are ever shown.
+model InvoicePaySettings {
+  id               String   @id @default(uuid(7)) @db.Uuid
+  entityId         String   @unique @map("entity_id") @db.Uuid
+  credentials      String
+  keyHint          String   @map("key_hint")
+  /// A live key (real money) or a test key.
+  live             Boolean
+  /// The cash account payments are recorded into (1090 Online payments clearing by default).
+  depositAccountId String   @map("deposit_account_id") @db.Uuid
+  createdAt        DateTime @default(now()) @map("created_at")
+  updatedAt        DateTime @updatedAt @map("updated_at")
+
+  entity         Entity        @relation(fields: [entityId], references: [id], onDelete: Cascade)
+  depositAccount LedgerAccount @relation(fields: [depositAccountId], references: [id], onDelete: Cascade)
+
+  @@map("invoice_pay_settings")
+}
+
+enum CheckoutStatus {
+  /// Sent to Stripe's payment page; not paid yet.
+  OPEN
+  /// Paid, and the payment is recorded on the invoice.
+  PAID
+  /// Stripe's page expired unpaid.
+  EXPIRED
+  /// Paid, but it couldn't be recorded by itself (e.g. the invoice was paid another way meanwhile).
+  NEEDS_REVIEW
+}
+
+/// One visit to Stripe's payment page from an invoice's pay link.
+model InvoiceCheckout {
+  id         String         @id @default(uuid(7)) @db.Uuid
+  invoiceId  String         @map("invoice_id") @db.Uuid
+  sessionId  String         @unique @map("session_id")
+  amount     BigInt
+  status     CheckoutStatus @default(OPEN)
+  paymentId  String?        @unique @map("payment_id") @db.Uuid
+  /// Stripe's fee, recorded as its own entry (card fees, out of the clearing account).
+  feeEntryId String?        @unique @map("fee_entry_id") @db.Uuid
+  note       String?
+  checkedAt  DateTime?      @map("checked_at")
+  createdAt  DateTime       @default(now()) @map("created_at")
+
+  invoice Invoice         @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  payment InvoicePayment? @relation(fields: [paymentId], references: [id], onDelete: SetNull)
+
+  @@index([invoiceId])
+  @@index([status, createdAt])
+  @@map("invoice_checkouts")
 }
 
 // ─── Audit trail ────────────────────────────────────────────────────────────

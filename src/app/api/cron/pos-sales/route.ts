@@ -7,6 +7,7 @@ import { stripeClient } from "@/modules/billing/stripe-client";
 import { connectedOrganizations, syncSummary, syncToast } from "@/modules/finance/toast-sync";
 import { runSummary } from "@/modules/operations/bills";
 import { runRecurringBills } from "@/modules/operations/recurring-bills";
+import { checkOpenCheckouts } from "@/modules/operations/pay-link-data";
 
 /**
  * The nightly POS sales fetch (skipped while the site shows "Updating"). Vercel's scheduler (vercel.json "crons") calls this address with
@@ -75,6 +76,9 @@ export async function GET(request: Request) {
     if (!owner) continue;
     results.push({ organization: org.slug, results: [runSummary(await runRecurringBills(org.id, owner.userId, day))] });
   }
+  // Invoice pay links: payments customers made without coming back to the pay page.
+  const pay = await checkOpenCheckouts(new Date()).catch((e) => ({ error: e instanceof Error ? e.message : "failed" }));
+  results.push({ organization: "all", results: [`Online invoice payments: ${JSON.stringify(pay)}`] });
   // Division price changes the platform admin applied: notices, then the move at renewal.
   const stripe = stripeClient();
   if (stripe) {

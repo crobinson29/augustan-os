@@ -29,7 +29,7 @@ import { billingOn } from "@/modules/billing/stripe-client";
 // /api/stripe/webhook is Stripe telling us about subscriptions: it checks Stripe's signature.
 // /staff is the staff app on phones: employees have no Better Auth account; every /staff page and
 // action checks their own staff session instead (requireStaff in src/lib/staff-session.ts).
-const publicPaths = ["/sign-in", "/sign-up", "/forgot-password", "/reset-password", "/clock", "/staff", "/api/stripe/webhook"];
+const publicPaths = ["/sign-in", "/sign-up", "/forgot-password", "/reset-password", "/clock", "/staff", "/pay", "/api/stripe/webhook"];
 
 export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;

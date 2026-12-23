@@ -5,6 +5,7 @@ import { requireMember } from "@/lib/session";
 import { toDateInput } from "@/modules/finance/journal";
 import { invoicePdf } from "@/modules/operations/invoice-pdf";
 import { formatInvoiceNumber } from "@/modules/operations/invoices";
+import { siteOrigin } from "@/modules/scheduling/staff-auth-data";
 
 /** The PDF download for one invoice or bill, for members of its organization only. */
 export async function invoicePdfResponse(kind: InvoiceKind, id: string): Promise<Response> {
@@ -29,6 +30,7 @@ export async function invoicePdfResponse(kind: InvoiceKind, id: string): Promise
     lines: invoice.lines,
     total: invoice.total,
     amountPaid: invoice.amountPaid,
+    payUrl: invoice.payToken ? `${await siteOrigin()}/pay/${invoice.payToken}` : null,
   });
   const name = `${formatInvoiceNumber(kind, invoice.number)} ${invoice.contact.name}`.replace(/[^\w .-]+/g, "").trim() || "document";
   return new Response(bytes.buffer as ArrayBuffer, {
