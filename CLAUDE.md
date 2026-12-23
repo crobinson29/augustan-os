@@ -1259,6 +1259,33 @@ nightly POS job skips while updating. Rehearse locally with
 `VERCEL_ENV=production VERCEL_GIT_COMMIT_SHA=x node -r dotenv/config scripts/vercel-build.mjs`, then turn
 the flag off by hand (no commit matches locally).
 
+## QuickBooks import (2026-12-23, user request)
+
+Import → **QuickBooks** tab (`/transactions/import?type=quickbooks`): three cards, each a preview then a confirm, CSV or Excel
+exports from QuickBooks Online or Desktop. Pure reading in [quickbooks.ts](src/modules/finance/quickbooks.ts) (tests in
+`tests/quickbooks.test.ts`; its own `findColumn` keeps "#", so "Account #" isn't "Account"), actions in
+transactions/import/quickbooks-actions.ts, forms in quickbooks-forms.tsx. The preview sends the file back as CSV text
+(`plainCsv`, unaltered) so the confirm step reads the same rows.
+- **1. Chart of accounts** (admins): the Account List report. `qbGroup` maps QuickBooks types (Bank, A/R, Credit Card,
+  Income with a discount/refund detail type → CONTRA_REVENUE, Non-Posting left out…) to report groups; `planChart` matches by
+  number, full name, then last part of the name, else numbers a new account in its range (`codeRange`: banks 1010–1099, cards
+  2100–2199, A/R 1200s, A/P 2000s…; the QuickBooks number when it fits). Audited (LedgerAccount).
+- **2. Customers and vendors** (members): Customer / Vendor Contact List; new names added, existing ones get the role and any
+  blank email, phone or address (`planContacts`). Audited (Contact).
+- **3. Transactions** (members): the Journal report. `parseQbJournal` groups rows into transactions (Trans # when present; else
+  a dated row starts one, or, when every row repeats its date, a new one starts once the current one balances); totals and
+  footers skipped; unbalanced or unreadable transactions left out with their row. Each becomes a JOURNAL entry, source
+  **QUICKBOOKS_IMPORT** (migration `quickbooks_import`), ref `qb:<sha-256 of the transaction>` (`:2`, `:3` for identical ones
+  in a file, `qbRefs`), memo "QuickBooks <type> <num> · <name> · <memo>". The preview maps each QuickBooks account to an
+  Augustan account (matched to start; "Leave out" skips its transactions) and each class / location to a shop (default shop
+  for the rest), and warns about entries already in the books for those dates that didn't come from QuickBooks and about
+  opening balances dated on or after the first transaction. Closed books are left out. Recording runs at most 40 s per request
+  (`BATCH_MS`; page `maxDuration = 60`) and the browser (`commitAllQb`) asks again until none are left. Sample
+  [docs/samples/quickbooks-journal-sample.csv](docs/samples/quickbooks-journal-sample.csv).
+- Opening balances from a QuickBooks trial balance stay on Opening balances. Not done: open invoices and bills as separate
+  records (they arrive as A/R and A/P balances), QuickBooks Desktop IIF files, the QuickBooks API (Intuit's app review and
+  metered API).
+
 ## Settings: editing the organization (2026-12-22)
 
 Settings → Organization edits what onboarding created. Rules in [org-settings.ts](src/modules/org/org-settings.ts) (tests in

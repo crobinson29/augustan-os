@@ -207,6 +207,8 @@ describe("server actions handed Bravo's IDs", () => {
     const salesTax = await r("@/app/(app)/sales-tax/actions");
     const assets = await r("@/app/(app)/assets/actions");
     const books = await r("@/app/(app)/bookkeeping/actions");
+    const qb = await r("@/app/(app)/transactions/import/quickbooks-actions");
+    const qbJournal = "Date,Type,Account,Debit,Credit\n01/02/2026,Check,Rent,5.00,\n,,Checking,,5.00\n";
 
     const B = b.ids;
     const bravoMembership = (await db.membership.findFirstOrThrow({ where: { organizationId: b.organizationId }, select: { id: true } })).id;
@@ -324,6 +326,11 @@ describe("server actions handed Bravo's IDs", () => {
       ["change Bravo's rule", books.saveRuleAction, { entity: a.entityId, id: b.ids.ruleId, contains: "taken over", direction: "OUT", account: a.ids.accountId }],
       ["delete Bravo's rule", books.deleteRuleAction, { entity: a.entityId, id: b.ids.ruleId }],
       ["delete Bravo's rule in Bravo's company", books.deleteRuleAction, { entity: b.entityId, id: b.ids.ruleId }],
+      ["QuickBooks journal into Bravo's company", qb.commitQbJournal, { entityId: b.entityId, csv: qbJournal, acct_0: B.accountId, acct_1: B.accountId }],
+      ["QuickBooks journal with Bravo's accounts", qb.commitQbJournal, { entityId: a.entityId, csv: qbJournal, acct_0: B.accountId, acct_1: B.accountId }],
+      ["preview QuickBooks journal for Bravo's company", qb.previewQbJournal, { entityId: b.entityId, csv: qbJournal }],
+      ["QuickBooks accounts into Bravo's company", qb.commitQbChart, { entityId: b.entityId, csv: "Account,Type\nTaken over,Expense\n" }],
+      ["QuickBooks vendor list naming Bravo's vendor", qb.commitQbContacts, { csv: "Vendor,Email\nBravo Vendor Co,taken@example.com\n" }],
     ];
 
     const results: Record<string, unknown> = {};
