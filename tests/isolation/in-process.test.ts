@@ -273,6 +273,8 @@ describe("server actions handed Bravo's IDs", () => {
       ["Bravo's availability through Alpha's company", availability.saveAvailabilityAction, { entity: a.entityId, shop: b.locationId, [`a_${b.ids.employeeId}_1`]: "off" }],
       ["time off for Bravo's employee", availability.addTimeOffAction, { entity: a.entityId, shop: a.locationId, employee: b.ids.employeeId, from: "2027-02-01", to: "2027-02-02" }],
       ["remove Bravo's time off", availability.removeTimeOffAction, { entity: a.entityId, shop: a.locationId, id: b.ids.timeOffId }],
+      ["fill Bravo's week automatically", schedule.autoFillAction, { entity: b.entityId, shop: b.locationId, week: "2027-01-04", hours: "9-17", perShift: "2" }],
+      ["fill Bravo's shop from Alpha's company", schedule.autoFillAction, { entity: a.entityId, shop: b.locationId, week: "2027-01-04", hours: "9-17", perShift: "2" }],
       ["email Bravo's schedule", schedule.emailScheduleAction, { entity: b.entityId, shop: b.locationId, week: "2026-11-09" }],
       ["schedule target in Bravo's company", schedule.targetLaborAction, { entity: b.entityId, shop: b.locationId, week: "2026-11-09", target: "50" }],
       ["save timecards in Bravo's shop", timecards.saveTimecardsAction, { entity: b.entityId, shop: b.locationId, week: "2026-11-09" }],

@@ -17,6 +17,8 @@ import {
   forecastFor,
   laborByDay,
   parseCell,
+  parseShift,
+  shiftText,
   weekDays,
   type EmployeeInfo,
   type PlannedShift,
@@ -24,6 +26,8 @@ import {
 import { timecardsFromSchedule } from "./timecards";
 import { availabilityProblems } from "./availability";
 import { availabilityFor } from "./availability-data";
+import { assignWeek, dayIndex, HISTORY_WEEKS, readOpenHours, sizeDay, slotsFromHours, usualMinutesBy, usualSlots } from "./auto-schedule";
+import { rateOn } from "@/modules/payroll/employees";
 
 const day = (d: string) => new Date(`${d}T00:00:00Z`);
 
@@ -360,4 +364,98 @@ export async function timecardApprovals(entityId: string, from: string, to: stri
     select: { locationId: true, weekStart: true, timecardsApprovedAt: true },
   });
   return new Map(rows.map((r) => [`${r.locationId}:${dayText(r.weekStart)}`, r.timecardsApprovedAt !== null]));
+}
+
+/**
+ * Fills an empty week at a shop automatically (auto-schedule.ts): the shop's usual shifts from
+ * its last few weeks, or shifts from `openHours` ("11-22") with `perShift` people when it has no
+ * recent schedule; sized by expected sales and the labor target; people picked by availability,
+ * time off, rest, hours and who usually works each shift. Saved as a draft (not published).
+ */
+export async function autoFillWeek(
+  ctx: MemberContext,
+  entityId: string,
+  locationId: string,
+  first: string,
+  openHours: string,
+  perShift: number,
+): Promise<{ error: string } | { saved: number; notes: string[]; unfilled: string[]; basis: "history" | "hours" }> {
+  const days = weekDays(first);
+  const last = days[6];
+  const count = await db.shift.count({ where: { locationId, kind: "SCHEDULED", date: { gte: day(first), lte: day(last) } } });
+  if (count > 0) return { error: "This week already has shifts. Clear them first to fill it automatically." };
+  const historyFrom = addDays(first, -7 * HISTORY_WEEKS);
+  const historyRows = await db.shift.findMany({
+    where: { locationId, kind: "SCHEDULED", date: { gte: day(historyFrom), lte: day(addDays(first, -1)) } },
+  });
+  const history = historyRows.map(planned);
+  const people = (await weekPeople(entityId, locationId, first, [...new Set(history.map((s) => s.employeeId))])).filter((p) =>
+    days.some((d) => rateOn(p.history, d) !== null),
+  );
+  if (people.length === 0) return { error: "Nobody works at this shop this week. Add staff on Payroll first." };
+  const isManager = (id: string) => /manager/i.test(people.find((p) => p.id === id)?.jobTitle ?? "");
+
+  let pattern = usualSlots(history, isManager);
+  let basis: "history" | "hours" = "history";
+  if (pattern.size === 0) {
+    if (!openHours.trim()) return { error: "This shop has no schedule in the last 4 weeks to learn from. Type its opening hours (e.g. 11-22)." };
+    const hours = readOpenHours(openHours, parseShift);
+    if ("error" in hours) return { error: hours.error };
+    if (!Number.isInteger(perShift) || perShift < 1 || perShift > 20) return { error: "People per shift must be a whole number from 1 to 20." };
+    pattern = new Map(days.map((_, i) => [i, slotsFromHours(hours.open, hours.close, perShift)]));
+    basis = "hours";
+  }
+
+  // Usual sales per weekday: the average over the history weeks that had shifts.
+  const daily = (await dailyFigures(entityId, historyFrom, addDays(first, -1))).get(locationId) ?? new Map();
+  const weeks = [...new Set(history.map((s) => addDays(s.date, -dayIndex(s.date))))];
+  const usualSales = (i: number): bigint | null => {
+    if (weeks.length === 0) return null;
+    let total = 0n;
+    for (const w of weeks) total += (daily.get(addDays(w, i))?.netSales as bigint | undefined) ?? 0n;
+    return total / BigInt(weeks.length);
+  };
+  const [forecast, entity, avail] = await Promise.all([
+    salesForecast(entityId, locationId, days),
+    db.entity.findUnique({ where: { id: entityId }, select: { targetLaborBp: true } }),
+    availabilityFor(people.map((p) => p.id), first, last),
+  ]);
+  const crewRates = people.filter((p) => !isManager(p.id)).map((p) => rateOn(p.history, first)).filter((r): r is bigint => r !== null);
+  const crewRateCents = crewRates.length ? crewRates.reduce((a, b) => a + b, 0n) / BigInt(crewRates.length) : null;
+  const managerRates = people.filter((p) => isManager(p.id)).map((p) => rateOn(p.history, first)).filter((r): r is bigint => r !== null);
+  const managerRateCents = managerRates.length ? managerRates.reduce((a, b) => a + b, 0n) / BigInt(managerRates.length) : null;
+
+  const notes: string[] = [];
+  const sized = days.map((date, i) => {
+    const r = sizeDay(pattern.get(i) ?? [], {
+      usualSales: usualSales(i),
+      expected: forecast[i].forecast?.sales ?? null,
+      targetBp: entity?.targetLaborBp ?? null,
+      crewRateCents,
+      managerRateCents,
+    });
+    if (r.note) notes.push(`${date}: ${r.note}`);
+    return { date, slots: r.slots };
+  });
+  const elsewhere = (
+    await db.shift.findMany({
+      where: { employeeId: { in: people.map((p) => p.id) }, kind: "SCHEDULED", locationId: { not: locationId }, date: { gte: day(first), lte: day(last) } },
+    })
+  ).map(planned);
+  const usualMinutes = usualMinutesBy(history);
+  const result = assignWeek(
+    sized,
+    people.map((p) => ({ id: p.id, name: p.name, manager: isManager(p.id), rateOn: (d: string) => rateOn(p.history, d), usualMinutes: usualMinutes.get(p.id) ?? null })),
+    locationId,
+    first,
+    avail.availability,
+    avail.timeOff,
+    elsewhere,
+  );
+  const blockers = checkSchedule([...result.shifts, ...elsewhere], people, first).filter((p) => p.blocks);
+  if (blockers.length) return { error: `Couldn't fill the week: ${blockers.map((b) => b.message).join(" ")}` };
+  if (result.shifts.length === 0) return { error: "Nobody was free for any of the shifts. Check availability and time off." };
+  await replaceWeek(ctx, entityId, locationId, first, result.shifts, basis === "history" ? "filled automatically from recent weeks" : "filled automatically from opening hours");
+  const unfilled = result.unfilled.map((u) => `${u.date} ${shiftText(u.slot)}${u.slot.manager ? " (manager)" : ""}`);
+  return { saved: result.shifts.length, notes, unfilled, basis };
 }
