@@ -1,0 +1,24 @@
+Sample Company (made up)
+Journal
+"October 1-31, 2024"
+
+,Date,Transaction Type,Num,Name,Memo/Description,Account,Class,Debit,Credit
+,10/01/2024,Check,1041,Sample Landlord LLC,October rent,6200 Rent,Downtown,"3,200.00",
+,,,,Sample Landlord LLC,October rent,1010 Operating bank account,,,"3,200.00"
+,,,,,,,,"3,200.00","3,200.00"
+,,,,,,,,,
+,10/03/2024,Bill,INV-5521,Sample Dairy Supply,Ice cream mix,5000 Food & ingredients,Riverside,846.20,
+,,,,Sample Dairy Supply,,2000 Accounts payable,,,846.20
+,,,,,,,,846.20,846.20
+,,,,,,,,,
+,10/04/2024,Deposit,,,Weekly sales deposit,1010 Operating bank account,,"5,412.75",
+,,,,,Weekly sales,4000 Food & beverage sales,Downtown,,"3,010.50"
+,,,,,Weekly sales,4000 Food & beverage sales,Riverside,,"2,402.25"
+,,,,,,,,"5,412.75","5,412.75"
+,,,,,,,,,
+,10/10/2024,Bill Payment (Check),1042,Sample Dairy Supply,,2000 Accounts payable,,846.20,
+,,,,Sample Dairy Supply,,1010 Operating bank account,,,846.20
+,,,,,,,,846.20,846.20
+TOTAL,,,,,,,,"10,305.15","10,305.15"
+
+Accrual basis  Monday, November 4, 2024  09:15 AM GMT-06:00

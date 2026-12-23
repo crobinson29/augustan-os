@@ -41,6 +41,7 @@ const sourceLabels = {
   SEED: "Demo data",
   BANK_IMPORT: "Bank import",
   POS_IMPORT: "POS import",
+  QUICKBOOKS_IMPORT: "QuickBooks import",
 } as const;
 
 export default function EntryPage({ params, searchParams }: PageProps<"/transactions/[id]">) {

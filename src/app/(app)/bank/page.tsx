@@ -31,6 +31,7 @@ const sourceLabels: Record<string, string> = {
   SEED: "Demo data",
   BANK_IMPORT: "Bank file",
   POS_IMPORT: "POS",
+  QUICKBOOKS_IMPORT: "QuickBooks",
 };
 
 export default function BankPage({ searchParams }: PageProps<"/bank">) {

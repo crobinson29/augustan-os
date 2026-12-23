@@ -1,0 +1,3 @@
+-- AlterEnum
+ALTER TYPE "EntrySource" ADD VALUE 'QUICKBOOKS_IMPORT';
+

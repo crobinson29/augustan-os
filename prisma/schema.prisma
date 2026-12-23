@@ -441,6 +441,8 @@ enum EntrySource {
   SEED
   BANK_IMPORT
   POS_IMPORT
+  /// From a QuickBooks Journal report (Import → QuickBooks).
+  QUICKBOOKS_IMPORT
 }
 
 /// One recorded event in a company's books, e.g. "Paid November rent".
