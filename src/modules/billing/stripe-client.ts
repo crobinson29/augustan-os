@@ -89,6 +89,21 @@ export class StripeClient {
     return this.call("GET", `/checkout/sessions/${encodeURIComponent(id)}`);
   }
 
+  /** A one-off payment page (invoice pay links, pay-links.ts builds the params). */
+  createPaymentSession(params: Obj) {
+    return this.call("POST", "/checkout/sessions", params);
+  }
+
+  /** One Checkout Session, to check a key works and may make payment pages. */
+  listCheckoutSessions() {
+    return this.call("GET", "/checkout/sessions", { limit: 1 });
+  }
+
+  /** A payment with its charge's balance transaction (for Stripe's fee). */
+  retrievePaymentIntent(id: string) {
+    return this.call("GET", `/payment_intents/${encodeURIComponent(id)}`, { expand: ["latest_charge.balance_transaction"] });
+  }
+
   retrieveSubscription(id: string) {
     return this.call("GET", `/subscriptions/${encodeURIComponent(id)}`);
   }

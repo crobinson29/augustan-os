@@ -15,6 +15,7 @@ import { hasRole } from "@/lib/roles";
 import { requireMember } from "@/lib/session";
 import { DocumentsPanel } from "@/components/documents-panel";
 import { BillItemCosts } from "./bill-item-costs";
+import { OnlinePayment } from "./online-payment";
 import { accountGroupLabels } from "@/modules/finance/accounts";
 import { formatEntryNumber, toDateInput } from "@/modules/finance/journal";
 import { isCashAccount } from "@/modules/finance/reports";
@@ -487,6 +488,10 @@ export async function InvoiceDetail({
             <button className="text-sm text-zinc-600 underline dark:text-zinc-400">Delete draft</button>
           </form>
         </section>
+      ) : null}
+
+      {kind === "INVOICE" && invoice.status !== "DRAFT" ? (
+        <OnlinePayment organizationId={organization.id} invoiceId={invoice.id} currency={invoice.entity.currency} open={invoice.status === "OPEN"} canEdit={canEdit} />
       ) : null}
 
       {canEdit && invoice.status === "OPEN" && bank ? (

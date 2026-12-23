@@ -1296,6 +1296,29 @@ transactions/import/quickbooks-actions.ts, forms in quickbooks-forms.tsx. The pr
   records (they arrive as A/R and A/P balances), QuickBooks Desktop IIF files, the QuickBooks API (Intuit's app review and
   metered API).
 
+## Invoice pay links (2026-12-23, user request)
+
+Customers pay an invoice by card through the company's **own Stripe account** (Stripe's usual card fee per payment; Augustan adds
+nothing). Pure rules in [pay-links.ts](src/modules/operations/pay-links.ts) (tests in `tests/pay-links.test.ts`), database side in
+pay-link-data.ts (the only code that reads the key). Migration `invoice_pay_links`.
+- **Settings → Connections → Online invoice payments** (admins, per company; table `invoice_pay_settings`): a Stripe secret or restricted
+  key (`readStripeKey`: sk_/rk_ test or live, never pk_), checked with Stripe before saving, sealed like the POS secrets (purpose
+  `invoice-pay-stripe`, bound to organization + company), only the last 4 shown; payments land in a cash account, default **1090 Online
+  payments clearing** (made, audited, if missing). Test keys show "test mode" everywhere. Disconnect removes it.
+- **Invoice page → Online payment** (members, recorded open invoices): **Make a pay link** sets `Invoice.payToken` (32 random characters,
+  `newPayToken`), shown to copy, and printed on the invoice PDF while something is owed. The section lists the payment pages opened
+  (`invoice_checkouts`: OPEN / PAID / EXPIRED / NEEDS_REVIEW) and "Check for payment now".
+- **Public pay page** `/pay/<code>` (in proxy.ts `publicPaths` and billing `OPEN_PATHS`; noindex, no referrer): the company, invoice,
+  lines, balance due and **Pay $X by card** (`payAction`, exempt in access-checks.test.ts) → a Stripe Checkout session for the balance
+  due (`checkoutParams`, 24 hours, metadata invoiceId). Back from Stripe (`?paid=<session>`) the session is checked at once
+  (`checkReturn`: it must belong to this invoice); also nightly in /api/cron/pos-sales (`checkOpenCheckouts`, sessions of the last 3
+  days) and from the invoice page. A paid session is claimed OPEN → PAID in the same transaction as `recordPayment` (source
+  **ONLINE_PAYMENT**, no actor), so it records once; if it can't be recorded (overpaid, closed month) it becomes NEEDS_REVIEW with the
+  reason. Stripe's fee (PaymentIntent → latest charge → balance transaction) is its own entry: Dr 6300 Card fees, Cr the deposit
+  account, ref `stripe-fee:<session>`. Stripe's payout to the bank is then a transfer from 1090 (bank import or Review queue).
+- Locally a fake Stripe stands in through `STRIPE_API_BASE` (as for billing). Not done: Stripe webhooks for pay links (checked by
+  polling instead), ACH bank payments, partial payments chosen by the customer, emailing the link (copy it into your own email).
+
 ## Settings: editing the organization (2026-12-22)
 
 Settings → Organization edits what onboarding created. Rules in [org-settings.ts](src/modules/org/org-settings.ts) (tests in

@@ -59,7 +59,8 @@ async function bravoRows(): Promise<string> {
       db.ledgerAccount.findMany({ where: entity, orderBy: { id: "asc" } }),
       db.journalEntry.findMany({ where: entity, orderBy: { id: "asc" }, include: { lines: { orderBy: { id: "asc" } } } }),
       db.contact.findMany({ where: org, orderBy: { id: "asc" } }),
-      db.invoice.findMany({ where: entity, orderBy: { id: "asc" }, include: { lines: { orderBy: { id: "asc" } } } }),
+      db.invoice.findMany({ where: entity, orderBy: { id: "asc" }, include: { lines: { orderBy: { id: "asc" } }, checkouts: true } }),
+      db.invoicePaySettings.findMany({ where: entity }),
       db.inventoryItem.findMany({ where: entity, orderBy: { id: "asc" } }),
       db.recipe.findMany({ where: entity, orderBy: { id: "asc" }, include: { lines: true } }),
       db.inventoryCount.findMany({ where: entity, orderBy: { id: "asc" }, include: { lines: true } }),
@@ -193,6 +194,8 @@ describe("server actions handed Bravo's IDs", () => {
     const settings = await r("@/app/(app)/settings/actions");
     const orgSettings = await r("@/app/(app)/settings/organization-actions");
     const pos = await r("@/app/(app)/settings/connections/toast-actions");
+    const payLinks = await r("@/app/(app)/invoices/pay-link-actions");
+    const paySettings = await r("@/app/(app)/settings/connections/pay-actions");
     const schedule = await r("@/app/(app)/schedule/actions");
     const availability = await r("@/app/(app)/schedule/availability/actions");
     const staffApp = await r("@/app/(app)/schedule/staff-app/actions");
@@ -228,6 +231,10 @@ describe("server actions handed Bravo's IDs", () => {
       ["delete invoice draft", invoices.deleteDraftAction, { id: B.invoiceId }],
       ["record bill", invoices.recordAction, { id: B.billId }],
       ["void invoice", invoices.voidAction, { id: B.invoiceId, confirm: "yes" }],
+      ["pay link for Bravo's invoice", payLinks.makePayLinkAction, { id: B.invoiceId }],
+      ["check Bravo's invoice for online payments", payLinks.checkPaymentsAction, { id: B.invoiceId }],
+      ["connect Stripe for Bravo's company", paySettings.savePayAction, { entityId: b.entityId, key: "sk_test_taken_over_123456", depositAccountId: "" }],
+      ["disconnect Bravo's Stripe", paySettings.removePayAction, { entityId: b.entityId }],
       ["pay invoice", invoices.paymentAction, { id: B.invoiceId, amount: "1.00", date: "2026-11-20", accountId: B.accountId }],
       ["edit document", documents.editDocumentAction, { id: B.documentId, title: "Taken over", kind: "OTHER" }],
       ["delete document", documents.deleteDocumentAction, { id: B.documentId }],

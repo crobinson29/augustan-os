@@ -45,6 +45,8 @@ const EXEMPT: Record<string, string> = {
   "src/app/(auth)/sign-in/actions.ts#signInAsDemo": "Signs in the demo account; refused in production.",
   "src/app/clock/[token]/actions.ts#clockAction":
     "The time clock tablet: no one signs in there. It checks the clock link code (only its SHA-256 is stored) and the employee PIN at that clock company instead, and can only clock that person in or out.",
+  "src/app/pay/[token]/actions.ts#payAction":
+    "An invoice's pay link, for the customer: no one signs in. The link's 32-character random code finds one open invoice, and the action can only open Stripe's payment page for that invoice's balance due.",
   "src/app/staff/actions.ts#requestLinkAction":
     "The staff app's sign-in page: emails a one-time link to the address on an employee page. Same answer whether or not anyone matched; at most 3 links an hour per person.",
   "src/app/staff/actions.ts#redeemLinkAction":

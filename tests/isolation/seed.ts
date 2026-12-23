@@ -122,6 +122,8 @@ async function seedOrg(label: "Alpha" | "Bravo", saleCents: bigint, ssn: string,
       const invoice = await tx.invoice.create({
         data: { entityId: entity.id, kind: "INVOICE", contactId: contact.id, issueDate: day("2026-11-15"), dueDate: day("2026-12-15"), lines: line(acct("4000")) },
       });
+      // Online invoice payments connected (a placeholder, not a real sealed key), so disconnecting another organization's can be tried.
+      await tx.invoicePaySettings.create({ data: { entityId: entity.id, credentials: "not-a-real-key", keyHint: "0000", live: false, depositAccountId: acct("1000") } });
       const bill = await tx.invoice.create({
         data: { entityId: entity.id, kind: "BILL", contactId: contact.id, issueDate: day("2026-11-15"), dueDate: day("2026-12-15"), lines: line(acct("6000")) },
       });

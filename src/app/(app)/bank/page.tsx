@@ -31,6 +31,7 @@ const sourceLabels: Record<string, string> = {
   SEED: "Demo data",
   BANK_IMPORT: "Bank file",
   POS_IMPORT: "POS",
+  ONLINE_PAYMENT: "Online payment",
   QUICKBOOKS_IMPORT: "QuickBooks",
 };
 

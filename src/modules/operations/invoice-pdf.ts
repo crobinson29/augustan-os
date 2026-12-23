@@ -19,6 +19,8 @@ export type InvoicePdfData = {
   lines: { description: string; quantityMilli: number; unitPrice: bigint; amount: bigint }[];
   total: bigint;
   amountPaid: bigint;
+  /** The invoice's pay link, printed while something is still owed. */
+  payUrl?: string | null;
 };
 
 const LEFT = 54;
@@ -111,6 +113,14 @@ export function invoicePdf(data: InvoicePdfData): Uint8Array {
     totalRow("Paid", -data.amountPaid);
     pdf.line(330, y - 13, RIGHT, y - 13, { gray: 0.6 });
     totalRow("Balance due", balanceDue(data), true);
+  }
+
+  if (data.kind === "INVOICE" && data.payUrl && data.status === "OPEN" && balanceDue(data) > 0n && y < BOTTOM - 30) {
+    y += 16;
+    pdf.text(LEFT, y, "Pay online by card:", { size: 10, font: "bold" });
+    y += 14;
+    pdf.text(LEFT, y, fitText(data.payUrl, RIGHT - LEFT, 10), { size: 10 });
+    y += 13;
   }
 
   // Note at the bottom, e.g. payment instructions.

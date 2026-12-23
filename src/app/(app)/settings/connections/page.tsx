@@ -10,6 +10,9 @@ import { requireMember } from "@/lib/session";
 import { loadCompleteness } from "@/modules/finance/completeness-data";
 import { loadScope } from "@/modules/finance/report-data";
 import { toastConnectionInfo, toastSettingsFor } from "@/modules/finance/toast-sync";
+import { isCashAccount } from "@/modules/finance/reports";
+import { payConnection } from "@/modules/operations/pay-link-data";
+import { removePayAction, savePayAction } from "./pay-actions";
 import { Notices, one } from "../../inventory/shared";
 import { SettingsTabs } from "../settings-tabs";
 import { setFranchiseFeesAction } from "./franchise-actions";
@@ -58,11 +61,14 @@ async function Connections({ searchParams }: { searchParams: PageProps<"/setting
   const entity = entities.find((e) => e.id === one(params.entity)) ?? entities[0];
 
   // This organization's saved connection (never the ID or secret themselves).
-  const [info, settings, org] = await Promise.all([
+  const [info, settings, org, pay, assetAccounts] = await Promise.all([
     toastConnectionInfo(organization.id),
     toastSettingsFor(organization.id),
     db.organization.findUniqueOrThrow({ where: { id: organization.id }, select: { franchiseFeesEnabled: true } }),
+    payConnection(organization.id, entity.id),
+    db.ledgerAccount.findMany({ where: { entityId: entity.id, archivedAt: null, type: "ASSET" }, orderBy: { code: "asc" }, select: { id: true, code: true, name: true, type: true } }),
   ]);
+  const depositChoices = assetAccounts.filter((a) => isCashAccount(a.code, a.type));
   const connection = info
     ? { provider: info.provider, apiHost: info.apiHost, clientIdHint: info.clientIdHint, timeZone: info.timeZone, updatedAt: info.updatedAt.toISOString().slice(0, 10) }
     : null;
@@ -155,6 +161,58 @@ async function Connections({ searchParams }: { searchParams: PageProps<"/setting
           nightly={Boolean(process.env.CRON_SECRET)}
           organizationName={organization.name}
         />
+      </section>
+
+      <section id="online-payments" className={card}>
+        <h2 className="font-medium">Online invoice payments</h2>
+        <p className="mt-1 text-sm text-zinc-600">
+          Customers pay invoices by card through your own Stripe account: each invoice gets a pay link, and payments and Stripe&apos;s fee are
+          recorded by themselves. Stripe charges its usual card fee per payment; Augustan adds nothing.
+        </p>
+        {pay ? (
+          <p className="mt-2 text-sm">
+            Connected for <strong>{entity.legalName ?? entity.name}</strong> with key …{pay.keyHint}
+            {pay.live ? " (live: real money)" : " (test mode: no real money moves)"}. Payments land in {pay.depositAccount.code} {pay.depositAccount.name} until Stripe pays them
+            out to your bank.
+          </p>
+        ) : (
+          <p className="mt-2 text-sm text-zinc-600">Not connected for {entity.legalName ?? entity.name}.</p>
+        )}
+        {isAdmin ? (
+          <>
+            <form action={savePayAction} className="mt-3 flex flex-wrap items-end gap-3 text-sm">
+              <input type="hidden" name="entityId" value={entity.id} />
+              <label className="flex flex-col gap-1">
+                <span className="text-zinc-600">{pay ? "New secret key (blank keeps the saved one)" : "Stripe secret key"}</span>
+                <input name="key" type="password" autoComplete="off" placeholder="sk_live_… or rk_live_…" className="w-72 rounded-md border border-zinc-300 px-3 py-1.5 dark:border-zinc-700 dark:bg-zinc-900" />
+              </label>
+              <label className="flex flex-col gap-1">
+                <span className="text-zinc-600">Payments land in</span>
+                <select name="depositAccountId" defaultValue={pay?.depositAccount.id ?? ""} className="rounded-md border border-zinc-300 px-3 py-1.5 dark:border-zinc-700 dark:bg-zinc-900">
+                  {pay ? null : <option value="">1090 Online payments clearing (made if missing)</option>}
+                  {depositChoices.map((a) => (
+                    <option key={a.id} value={a.id}>
+                      {a.code} {a.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <button className="rounded-md bg-accent px-3 py-1.5 font-medium text-white hover:opacity-90">{pay ? "Save" : "Connect"}</button>
+            </form>
+            <p className="mt-2 text-xs text-zinc-500">
+              In Stripe: Developers → API keys. A restricted key needs only Checkout Sessions: write and PaymentIntents: read. The key is checked with
+              Stripe, stored encrypted, and never shown again (only its last 4).
+            </p>
+            {pay ? (
+              <form action={removePayAction} className="mt-2">
+                <input type="hidden" name="entityId" value={entity.id} />
+                <button className="text-sm text-zinc-600 underline">Disconnect</button>
+              </form>
+            ) : null}
+          </>
+        ) : (
+          <p className="mt-2 text-xs text-zinc-500">Admins and owners connect Stripe.</p>
+        )}
       </section>
 
       <section className={card}>
