@@ -5,7 +5,7 @@ import { db } from "@/lib/db";
 import { requireRole } from "@/lib/session";
 import { isDay, weekStart } from "@/modules/finance/flash";
 import { readTargetLabor } from "@/modules/scheduling/schedule";
-import { copyLastWeek, publishWeek, saveWeek, setTargetLabor } from "@/modules/scheduling/schedule-data";
+import { autoFillWeek, copyLastWeek, publishWeek, saveWeek, setTargetLabor } from "@/modules/scheduling/schedule-data";
 import { emailWeekToStaff } from "@/modules/scheduling/schedule-email-data";
 import { decideSwap } from "@/modules/scheduling/swap-data";
 
@@ -49,6 +49,22 @@ export async function copyWeekAction(form: FormData) {
   if ("error" in result) back(shop.entityId, shop.id, week, "error", result.error);
   const left = result.skipped.length ? ` Left out (not working here then): ${result.skipped.join(", ")}.` : "";
   back(shop.entityId, shop.id, week, "done", `Copied ${result.saved} shifts from last week.${left}`);
+}
+
+/** Fills an empty week automatically as a draft (members and above, like Copy last week). */
+export async function autoFillAction(form: FormData) {
+  const ctx = await requireRole("MEMBER");
+  const { shop, week } = await target(ctx.organization.id, form);
+  if (!shop || !week) redirect("/schedule");
+  const r = await autoFillWeek(ctx, shop.entityId, shop.id, week, text(form, "hours"), Number(text(form, "perShift") || "1"));
+  if ("error" in r) back(shop.entityId, shop.id, week, "error", r.error);
+  const list = (items: string[], sep: string) => [...items.slice(0, 4), ...(items.length > 4 ? [`(${items.length - 4} more)`] : [])].join(sep);
+  const parts = [
+    `Filled ${r.saved} shift${r.saved === 1 ? "" : "s"} ${r.basis === "history" ? "from the last 4 weeks" : "from the opening hours"}. It's a draft: check it, change anything, then publish.`,
+  ];
+  if (r.notes.length) parts.push(list(r.notes, " "));
+  if (r.unfilled.length) parts.push(`Nobody was free for: ${list(r.unfilled, "; ")}.`);
+  back(shop.entityId, shop.id, week, "done", parts.join(" "));
 }
 
 export async function publishWeekAction(form: FormData) {

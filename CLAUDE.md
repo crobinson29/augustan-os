@@ -720,6 +720,16 @@ Bills (`/bills`) gained, with pure rules in [bills.ts](src/modules/operations/bi
   Rules in [staff-app.ts](src/modules/scheduling/staff-app.ts) (tests in `tests/staff-app.test.ts`), data in staff-auth-data.ts and staff-view-data.ts.
   **Schedule → Staff app** tab (`/schedule/staff-app`): admins turn it on/off (audited StaffApp), email links to one person or everyone
   (outbox kind `staff-link:<employee>`, link never kept), and sign a person's phones out; everyone sees who has an email and phones signed in.
+- **Fill the week automatically** (button on an empty week, members; user request 2026-12-23): `autoFillWeek` in schedule-data.ts,
+  rules in [auto-schedule.ts](src/modules/scheduling/auto-schedule.ts) (tests in `tests/auto-schedule.test.ts`). The shop's usual
+  shifts per weekday from its last `HISTORY_WEEKS` (4) weeks (`usualSlots`: each time and manager/crew as often as in an average
+  week), or, with no recent schedule, from opening hours typed in and people per shift (`slotsFromHours`: one shift up to 8 h, else
+  opening and closing halves). `sizeDay`: crew shifts added or dropped by expected sales (`forecastFor`) ÷ those weeks' average sales
+  for the weekday (60–150%), and no more than the labor target allows after the manager shifts' wages; manager shifts and one shift at
+  each usual time always stay (a note says when that is still over target). `assignWeek`: employed, not on time off, available, one
+  shift a day, no overlap (other shops' shifts count), `REST_MINUTES` (8 h) between shifts, never over 40 h; who usually works the
+  shift first, then furthest below their usual weekly hours (`usualMinutesBy`, 20 h if none), then the lower rate. Saved as a draft
+  (not published), audited as ScheduleWeek "filled automatically…"; shifts nobody was free for are listed.
 - Not done: photos at clock-in, location checks (the tablet stays at the shop), push notifications, texting the schedule (needs a paid service).
 
 ## Module 7: forecasting (2026-12-21)

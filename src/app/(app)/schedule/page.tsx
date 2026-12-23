@@ -14,7 +14,7 @@ import { canSeePayroll } from "../payroll/shared";
 import { card, Notices, one, primary } from "../inventory/shared";
 import { swapsForShop } from "@/modules/scheduling/swap-data";
 import { emailConfigured } from "@/lib/email";
-import { copyWeekAction, emailScheduleAction, publishWeekAction, saveWeekAction, targetLaborAction, decideSwapAction } from "./actions";
+import { autoFillAction, copyWeekAction, emailScheduleAction, publishWeekAction, saveWeekAction, targetLaborAction, decideSwapAction } from "./actions";
 import { ScheduleTabs } from "./schedule-tabs";
 
 /** Emailing staff their shifts waits about half a second between emails (Resend free plan). */
@@ -302,6 +302,27 @@ async function Schedule({ searchParams }: { searchParams: PageProps<"/schedule">
             {hidden}
             <button className={secondary}>Copy last week</button>
           </form>
+          {week.shifts.length === 0 ? (
+            <form action={autoFillAction} className="flex flex-wrap items-end gap-2">
+              {hidden}
+              <button className={secondary} title="Drafts the week from the shop's usual shifts, expected sales, the labor target, availability and time off">
+                Fill the week automatically
+              </button>
+              <details className="text-xs text-zinc-500">
+                <summary className="cursor-pointer">No schedule in the last 4 weeks?</summary>
+                <div className="mt-2 flex flex-wrap items-end gap-2">
+                  <label className="flex flex-col gap-1">
+                    Opening hours
+                    <input name="hours" placeholder="11-22" className="w-28 rounded-md border border-zinc-300 px-2 py-1 text-sm dark:border-zinc-700 dark:bg-zinc-900" />
+                  </label>
+                  <label className="flex flex-col gap-1">
+                    People per shift
+                    <input name="perShift" type="number" min={1} max={20} defaultValue={2} className="w-20 rounded-md border border-zinc-300 px-2 py-1 text-sm dark:border-zinc-700 dark:bg-zinc-900" />
+                  </label>
+                </div>
+              </details>
+            </form>
+          ) : null}
           <form action={publishWeekAction}>
             {hidden}
             <button className={secondary}>{week.week?.publishedAt ? "Publish again" : "Publish week"}</button>
