@@ -502,6 +502,15 @@ PDFs come from our own small writer ([src/lib/pdf.ts](src/lib/pdf.ts)), no packa
     pensions, not payroll.) **Mississippi 2027: 3.75%** over $10,000 (HB 1 of 2025; 4% in 2026): dor.ms.gov
     refuses automated reads, so check Pub. 89-700. Tests in `tests/withholding-2027.test.ts` (the IRS page-6
     example: $31).
+    **States checked against their own formulas** (2026-12-23; `source` on a brackets entry in tax-rates.ts means not an
+    estimate, so no warning): Mississippi 2026 (DOR computer payroll flowchart: head of family $3,400 / $8,000, $1,500 per
+    dependent, whole dollars), Kentucky 2026 (42A003 TCF), Indiana 2026 and 2027 (Departmental Notice #1: $1,000 per
+    exemption, $1,500 per dependent; 2.95% / 2.90%), North Carolina 2027 (NC-30: 3.59%, $12,750 also for married, $19,125 head
+    of household, $2,500 per allowance, whole dollars), Pennsylvania (flat 3.07%). Still estimates: NC 2026 (4.09%, NC-30 not
+    read), KY and MS 2027 (not published yet), Michigan (michigan.gov refuses automated reads) and the other states.
+    Employees have `stateAllowances` and `stateDependents` (migration `state_allowances`; "State form allowances / dependents"
+    on the employee form). Brackets now round to the nearest cent (`roundToDollar` for whole dollars). Tests in
+    `tests/state-withholding.test.ts` from the states' own examples.
 
 ## Module 1: accounting core (2026-12-20; modules 1–9 follow the Restaurant365-scope list)
 

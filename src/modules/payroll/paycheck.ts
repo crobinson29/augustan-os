@@ -44,6 +44,9 @@ export type TaxSetup = {
   /** IL-W-4 Line 1 and Line 2 allowances (Illinois only). */
   ilLine1: number;
   ilLine2: number;
+  /** Allowances / personal exemptions and dependents on the state's own form (states that use them). */
+  stateAllowances?: number;
+  stateDependents?: number;
   /** Extra state withholding the employee asked for, each paycheck. */
   stateExtra: bigint;
 };
@@ -174,7 +177,7 @@ export function bracketTax(brackets: readonly StateBracket[], income: bigint): b
   return tax;
 }
 
-/** State income tax for one paycheck: Illinois's formula, or an estimate from the state's brackets. */
+/** State income tax for one paycheck: Illinois's formula, a state formula checked against the state (`source`), or an estimate from its brackets. */
 export function stateWithholding(
   taxableWages: bigint,
   tax: TaxSetup,
@@ -186,12 +189,20 @@ export function stateWithholding(
   if (t.kind === "none") return { amount: 0n, estimate: false };
   if (t.kind === "illinois") return { amount: illinoisWithholding(taxableWages, tax, periods, rates), estimate: false };
   const married = tax.filingStatus === "MARRIED_JOINT";
+  const hoh = tax.filingStatus === "HEAD_OF_HOUSEHOLD" ? t.headOfHousehold : undefined;
   const p = BigInt(periods);
-  const yearly =
-    taxableWages * p -
-    (married ? t.standardDeduction.married + t.exemption.married : t.standardDeduction.single + t.exemption.single);
+  const allowances = BigInt(tax.stateAllowances ?? 0) * (t.perAllowance ?? 0n) + BigInt(tax.stateDependents ?? 0) * (t.perDependent ?? 0n);
+  const offWages = hoh
+    ? hoh.standardDeduction + hoh.exemption
+    : married
+      ? t.standardDeduction.married + t.exemption.married
+      : t.standardDeduction.single + t.exemption.single;
+  const yearly = taxableWages * p - offWages - allowances;
   const yearlyTax = max0(bracketTax(married ? t.married : t.single, max0(yearly)) - (married ? t.credit.married : t.credit.single));
-  return { amount: yearlyTax / p + tax.stateExtra, estimate: true };
+  let amount = (yearlyTax * 2n + p) / (p * 2n); // to the nearest cent
+  // Whole dollars, half up (e.g. Mississippi, North Carolina).
+  if (t.roundToDollar) amount = ((yearlyTax * 2n + p * 100n) / (p * 200n)) * 100n;
+  return { amount: amount + tax.stateExtra, estimate: !t.source };
 }
 
 export function calculatePaycheck(input: PaycheckInput, rates: YearRates): Paycheck {

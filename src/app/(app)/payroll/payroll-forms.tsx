@@ -176,6 +176,14 @@ export function EmployeeForm({
             <input name="ilLine2" inputMode="numeric" defaultValue={t("ilLine2")} className={inputClass} placeholder="0" />
           </Field>
         </div>
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="State form allowances" hint="NC-4 allowances, Indiana WH-4 line 5 exemptions, Michigan MI-W4 exemptions.">
+            <input name="stateAllowances" inputMode="numeric" defaultValue={t("stateAllowances")} className={inputClass} placeholder="0" />
+          </Field>
+          <Field label="State form dependents" hint="Mississippi 89-350 and Indiana WH-4 lines 6 and 7.">
+            <input name="stateDependents" inputMode="numeric" defaultValue={t("stateDependents")} className={inputClass} placeholder="0" />
+          </Field>
+        </div>
       </fieldset>
 
       <FormError message={state.error} />

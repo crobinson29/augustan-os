@@ -206,12 +206,12 @@ describe("states", () => {
     expect(bracketTax(al.single, 1_000_000n)).toBe(46_000n);
   });
 
-  test("Mississippi (the demo): estimate from 4% over $10,000 after deduction and exemption", () => {
+  test("Mississippi (the demo): the state's 2026 flowchart, 4% over $10,000, whole dollars", () => {
     const check = calculatePaycheck({ ...base, workState: "MS", hourlyRate: 1_500n, stateUnemployment: { rateBps: 100, wageBase: 1_400_000n } }, rates);
-    // $33,020 a year − $2,300 − $6,000 = $24,720; 4% × $14,720 = $588.80 ÷ 26 = $22.64
-    expect(check.stateIncomeTax).toBe(2_264n);
-    expect(check.stateTaxIsEstimate).toBe(true);
-    expect(check.warnings).toEqual([expect.stringMatching(/Mississippi income tax is an estimate/)]);
+    // $33,020 a year − $2,300 − $6,000 = $24,720; 4% × $14,720 = $588.80 ÷ 26 = $22.65 → $23
+    expect(check.stateIncomeTax).toBe(2_300n);
+    expect(check.stateTaxIsEstimate).toBe(false);
+    expect(check.warnings).toEqual([]);
     const low = calculatePaycheck({ ...base, workState: "MS", hourlyRate: 725n, stateUnemployment: { rateBps: 100, wageBase: 1_400_000n } }, rates);
     expect(low.warnings.some((w) => /minimum wage/.test(w))).toBe(false);
   });

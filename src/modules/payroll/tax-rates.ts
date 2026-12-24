@@ -85,6 +85,16 @@ export type StateIncomeTax =
       exemption: { single: bigint; married: bigint };
       /** Personal credits taken off the yearly tax (some states give credits, not exemptions). */
       credit: { single: bigint; married: bigint };
+      /** Head of household's own standard deduction and exemption (else the single ones). */
+      headOfHousehold?: { standardDeduction: bigint; exemption: bigint };
+      /** Yearly amount off per allowance / personal exemption on the state's form. */
+      perAllowance?: bigint;
+      /** Yearly amount off per dependent on the state's form. */
+      perDependent?: bigint;
+      /** The state's formula rounds each paycheck's withholding to whole dollars. */
+      roundToDollar?: boolean;
+      /** Set when checked against the state's own withholding formula: then it is not an estimate. */
+      source?: string;
       note?: string;
     };
 
@@ -104,9 +114,26 @@ const none = { kind: "none" } as const;
 /** Builds a bracket estimate; `married` defaults to the single brackets ("same" on the source table). */
 function est(
   single: Row[],
-  o: { married?: Row[]; std?: [number, number]; ex?: [number, number]; credit?: [number, number]; note?: string } = {},
+  o: {
+    married?: Row[];
+    std?: [number, number];
+    ex?: [number, number];
+    credit?: [number, number];
+    note?: string;
+    /** Head of household: [standard deduction, exemption]. */
+    hoh?: [number, number];
+    perAllowance?: number;
+    perDependent?: number;
+    roundToDollar?: boolean;
+    source?: string;
+  } = {},
 ): StateIncomeTax {
   return {
+    ...(o.hoh ? { headOfHousehold: { standardDeduction: d(o.hoh[0]), exemption: d(o.hoh[1]) } } : {}),
+    ...(o.perAllowance ? { perAllowance: d(o.perAllowance) } : {}),
+    ...(o.perDependent ? { perDependent: d(o.perDependent) } : {}),
+    ...(o.roundToDollar ? { roundToDollar: true } : {}),
+    ...(o.source ? { source: o.source } : {}),
     kind: "brackets",
     single: brackets(single),
     married: brackets(o.married ?? single),
@@ -145,17 +172,22 @@ const states2026: Record<StateCode, StateRates> = {
   HI: st("Hawaii", 16, 14.75, est([[0, 1.4], [9_600, 3.2], [14_400, 5.5], [19_200, 6.4], [24_000, 6.8], [36_000, 7.2], [48_000, 7.6], [125_000, 7.9], [175_000, 8.25], [225_000, 9], [275_000, 10], [325_000, 11]], { married: [[0, 1.4], [19_200, 3.2], [28_800, 5.5], [38_400, 6.4], [48_000, 6.8], [72_000, 7.2], [96_000, 7.6], [250_000, 7.9], [350_000, 8.25], [450_000, 9], [550_000, 10], [650_000, 11]], std: [4_400, 8_800], ex: [1_144, 2_288] }), "Tip credit only if wage plus tips is $7.00 above the minimum."),
   ID: st("Idaho", 7.25, 3.35, est([[4_811, 5.3]], { married: [[9_622, 5.3]], std: [16_100, 32_200] })),
   IL: st("Illinois", 15, 9, { kind: "illinois" }, "Employers with 4 or more employees. Chicago and Cook County are higher."),
-  IN: st("Indiana", 7.25, 2.13, est([[0, 2.95]], { ex: [1_000, 2_000], note: "Indiana counties add their own income tax." })),
+  // Indiana DOR Departmental Notice #1: $1,000 per WH-4 personal exemption, $1,500 per dependent; rate from in.gov.
+  IN: st("Indiana", 7.25, 2.13, est([[0, 2.95]], { perAllowance: 1_000, perDependent: 1_500, source: "Indiana DOR Departmental Notice #1 and in.gov tax rates (2.95% for 2026)", note: "Indiana counties add their own income tax (not included)." })),
   IA: st("Iowa", 7.25, 4.35, est([[0, 3.8]], { std: [16_100, 32_200], credit: [40, 80] })),
   KS: st("Kansas", 7.25, 2.13, est([[0, 5.2], [23_000, 5.58]], { married: [[0, 5.2], [46_000, 5.58]], std: [3_605, 8_240], ex: [9_160, 18_320] })),
-  KY: st("Kentucky", 7.25, 2.13, est([[0, 3.5]], { std: [3_360, 3_360], note: "Some Kentucky cities and counties add an occupational tax." })),
+  // Kentucky DOR 2026 withholding formula, 42A003 (TCF)(10-2025): $3,360 standard deduction, 3.5%, no allowances.
+  KY: st("Kentucky", 7.25, 2.13, est([[0, 3.5]], { std: [3_360, 3_360], hoh: [3_360, 0], source: "Kentucky DOR withholding formula 42A003 (TCF)(10-2025)", note: "Some Kentucky cities and counties add an occupational tax (not included)." })),
   LA: st("Louisiana", 7.25, 2.13, est([[0, 3]], { std: [12_875, 25_750] }), "No state law: federal minimum applies."),
   ME: st("Maine", 15.1, 7.55, est([[0, 5.8], [27_399, 6.75], [64_849, 7.15]], { married: [[0, 5.8], [54_849, 6.75], [129_749, 7.15]], std: [8_350, 16_700], ex: [5_300, 10_600] })),
   MD: st("Maryland", 15, 3.63, est([[0, 2], [1_000, 3], [2_000, 4], [3_000, 4.75], [100_000, 5], [125_000, 5.25], [150_000, 5.5], [250_000, 5.75], [500_000, 6.25], [1_000_000, 6.5]], { married: [[0, 2], [1_000, 3], [2_000, 4], [3_000, 4.75], [150_000, 5], [175_000, 5.25], [225_000, 5.5], [300_000, 5.75], [600_000, 6.25], [1_200_000, 6.5]], std: [3_350, 6_700], ex: [3_200, 6_400], note: "Maryland counties add about 2.25–3.3% on top." })),
   MA: st("Massachusetts", 15, 6.75, est([[0, 5], [1_083_150, 9]], { ex: [4_400, 8_800] })),
   MI: st("Michigan", 13.73, 5.49, est([[0, 4.25]], { ex: [5_900, 11_800], note: "Some Michigan cities (e.g. Detroit) add a city income tax." }), "Rises to $15.00 on January 1, 2027."),
   MN: st("Minnesota", 11.41, 11.41, est([[0, 5.35], [33_310, 6.8], [109_430, 7.85], [203_150, 9.85]], { married: [[0, 5.35], [48_700, 6.8], [193_480, 7.85], [337_930, 9.85]], std: [15_300, 30_600] }), "No tip credit. Minneapolis and St. Paul are higher."),
-  MS: st("Mississippi", 7.25, 2.13, est([[10_000, 4]], { std: [2_300, 4_600], ex: [6_000, 12_000] }), "No state law: federal minimum applies."),
+  // Mississippi DOR computer payroll flowchart for 2026 (revised 8/13/25): standard deduction $2,300 / $4,600 /
+  // head of family $3,400; exemptions as on Form 89-350 ($6,000 / $12,000 / $8,000 + $1,500 per dependent);
+  // 4% over $10,000; withholding rounded to whole dollars.
+  MS: st("Mississippi", 7.25, 2.13, est([[10_000, 4]], { std: [2_300, 4_600], ex: [6_000, 12_000], hoh: [3_400, 8_000], perDependent: 1_500, roundToDollar: true, source: "Mississippi DOR computer payroll flowchart for 2026 (revised 8/13/25)", note: "Married with both spouses working uses $2,300: enter it as Single on the state form, or add extra withholding." }), "No state law: federal minimum applies."),
   MO: st("Missouri", 15, 7.5, est([[1_348, 2], [2_696, 2.5], [4_044, 3], [5_392, 3.5], [6_740, 4], [8_088, 4.5], [9_436, 4.7]], { std: [16_100, 32_200], note: "Kansas City and St. Louis add a 1% earnings tax." }), "Small retail/service businesses (under $500,000) are exempt."),
   MT: st("Montana", 10.85, 10.85, est([[0, 4.7], [47_500, 5.65]], { married: [[0, 4.7], [95_000, 5.65]], std: [16_100, 32_200] }), "Businesses over $110,000 a year; no tip credit."),
   NE: st("Nebraska", 15, 2.13, est([[0, 2.46], [4_130, 3.51], [24_760, 4.55]], { married: [[0, 2.46], [8_250, 3.51], [49_530, 4.55]], std: [8_850, 17_700], credit: [176, 352] }), "Employers with 4 or more employees."),
@@ -164,12 +196,14 @@ const states2026: Record<StateCode, StateRates> = {
   NJ: st("New Jersey", 15.92, 6.05, est([[0, 1.4], [20_000, 1.75], [35_000, 3.5], [40_000, 5.53], [75_000, 6.37], [500_000, 8.97], [1_000_000, 10.75]], { married: [[0, 1.4], [20_000, 1.75], [50_000, 2.45], [70_000, 3.5], [80_000, 5.53], [150_000, 6.37], [500_000, 8.97], [1_000_000, 10.75]], ex: [1_000, 2_000] }), "$15.23 for employers with fewer than 6 employees and seasonal staff."),
   NM: st("New Mexico", 12, 3, est([[0, 1.5], [5_500, 3.2], [16_500, 4.3], [33_500, 4.7], [66_500, 4.9], [210_000, 5.9]], { married: [[0, 1.5], [8_000, 3.2], [25_000, 4.3], [50_000, 4.7], [100_000, 4.9], [315_000, 5.9]], std: [16_100, 32_200] })),
   NY: st("New York", 16, null, est([[0, 3.9], [8_500, 4.4], [11_700, 5.15], [13_900, 5.4], [80_650, 5.9], [215_400, 6.85], [1_077_550, 9.65], [5_000_000, 10.3], [25_000_000, 10.9]], { married: [[0, 3.9], [17_150, 4.4], [23_600, 5.15], [27_900, 5.4], [161_550, 5.9], [323_200, 6.85], [2_155_350, 9.65], [5_000_000, 10.3], [25_000_000, 10.9]], std: [8_000, 16_050], note: "New York City and Yonkers add their own income tax." }), "$17.00 in New York City, Long Island and Westchester. Tipped wages vary by region and industry: check NY DOL."),
-  NC: st("North Carolina", 7.25, 2.13, est([[0, 3.99]], { std: [12_750, 25_500] })),
+  // NC-30 structure: withholding rate = income tax rate + 0.1%; $12,750 standard deduction (married too), $19,125 head
+  // of household, $2,500 per NC-4 allowance, rounded to whole dollars. 2026's NC-30 not read from the state yet.
+  NC: st("North Carolina", 7.25, 2.13, est([[0, 4.09]], { std: [12_750, 12_750], hoh: [19_125, 0], perAllowance: 2_500, roundToDollar: true })),
   ND: st("North Dakota", 7.25, 4.86, est([[48_475, 1.95], [244_825, 2.5]], { married: [[80_975, 1.95], [298_075, 2.5]], std: [16_100, 32_200] })),
   OH: st("Ohio", 11, 5.5, est([[26_050, 2.75]], { ex: [2_400, 4_800], note: "Most Ohio cities add a city income tax." }), "Employers with $405,000+ in gross receipts; smaller ones $7.25."),
   OK: st("Oklahoma", 7.25, 2.13, est([[3_750, 2.5], [4_900, 3.5], [7_200, 4.5]], { married: [[7_500, 2.5], [9_800, 3.5], [14_400, 4.5]], std: [6_350, 12_700], ex: [1_000, 2_000] }), "Employers with 10+ full-time staff at one place or over $100,000 in sales."),
   OR: st("Oregon", 15.55, 15.55, est([[0, 4.75], [4_550, 6.75], [11_400, 8.75], [125_000, 9.9]], { married: [[0, 4.75], [9_100, 6.75], [22_800, 8.75], [250_000, 9.9]], std: [2_910, 5_820], credit: [256, 512], note: "Federal tax is partly deductible in Oregon; Portland-area transit and local taxes not included." }), "Standard rate; Portland metro $16.80, rural counties $14.55. No tip credit. Changes each July 1."),
-  PA: st("Pennsylvania", 7.25, 2.83, est([[0, 3.07]], { note: "Pennsylvania cities and school districts add a local earned income tax." })),
+  PA: st("Pennsylvania", 7.25, 2.83, est([[0, 3.07]], { source: "PA Department of Revenue, Employer Withholding: flat 3.07% of compensation", note: "Pennsylvania cities and school districts add a local earned income tax (not included)." })),
   RI: st("Rhode Island", 16, 3.89, est([[0, 3.75], [82_050, 4.75], [186_450, 5.99]], { std: [11_200, 22_400], ex: [5_250, 10_500] })),
   SC: st("South Carolina", 7.25, 2.13, est([[0, 0], [3_640, 3], [18_230, 6]], { std: [8_350, 16_700] }), "No state law: federal minimum applies."),
   SD: st("South Dakota", 11.85, 5.93, none),
@@ -219,7 +253,14 @@ const states2027: Record<StateCode, StateRates> = {
   WA: raise(states2026.WA, 17.73, 17.73),
   // Mississippi House Bill 1 (2025), Miss. Code § 27-7-5: 4% in 2026, 3.75% in 2027 on taxable
   // income over $10,000. Deductions and exemptions unchanged. Check DOR Pub. 89-700 for 2027.
-  MS: { ...states2026.MS, incomeTax: est([[10_000, 3.75]], { std: [2_300, 4_600], ex: [6_000, 12_000] }) },
+  // Same formula as 2026 until the 2027 flowchart is out, so still labelled an estimate.
+  MS: { ...states2026.MS, incomeTax: est([[10_000, 3.75]], { std: [2_300, 4_600], ex: [6_000, 12_000], hoh: [3_400, 8_000], perDependent: 1_500, roundToDollar: true }) },
+  // 2027 standard deduction not published by Kentucky yet: the 2026 formula, labelled an estimate.
+  KY: { ...states2026.KY, incomeTax: est([[0, 3.5]], { std: [3_360, 3_360], hoh: [3_360, 0], note: "Some Kentucky cities and counties add an occupational tax (not included)." }) },
+  // NC-30 for 2027 (Web 12-26): 3.49% + 0.1% = 3.59%.
+  NC: { ...states2026.NC, incomeTax: est([[0, 3.59]], { std: [12_750, 12_750], hoh: [19_125, 0], perAllowance: 2_500, roundToDollar: true, source: "North Carolina NC-30 Income Tax Withholding Tables and Instructions for Employers, 2027" }) },
+  // Indiana Departmental Notice #1 (R48/01-27), effective January 1, 2027: 2.90%.
+  IN: { ...states2026.IN, incomeTax: est([[0, 2.9]], { perAllowance: 1_000, perDependent: 1_500, source: "Indiana DOR Departmental Notice #1 (R48/01-27)", note: "Indiana counties add their own income tax (not included)." }) },
 };
 
 export const payrollRates: Record<number, YearRates> = {

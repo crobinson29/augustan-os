@@ -138,11 +138,11 @@ describe("Mississippi 2027: 3.75% over $10,000 (4% in 2026)", () => {
     expect(r26.states.MS.incomeTax).toMatchObject({ kind: "brackets", single: [{ over: 1_000_000n, rateBps: 400 }] });
   });
 
-  test("Single, $1,000 every two weeks: $11.10 in 2027, $11.84 in 2026", () => {
+  test("Single, $1,000 every two weeks: $11 in 2027, $12 in 2026 (whole dollars, as the flowchart rounds)", () => {
     // $26,000 − $2,300 standard deduction − $6,000 exemption = $17,700; taxed over $10,000: $7,700.
-    // 2027: 3.75% = $288.75 ÷ 26 = $11.10. 2026: 4% = $308 ÷ 26 = $11.84.
-    expect(calculatePaycheck(check(r27), r27).stateIncomeTax).toBe(1_110n);
-    expect(calculatePaycheck(check(r26), r26).stateIncomeTax).toBe(1_184n);
+    // 2027: 3.75% = $288.75 ÷ 26 = $11.11 → $11. 2026: 4% = $308 ÷ 26 = $11.85 → $12.
+    expect(calculatePaycheck(check(r27), r27).stateIncomeTax).toBe(1_100n);
+    expect(calculatePaycheck(check(r26), r26).stateIncomeTax).toBe(1_200n);
   });
 });
 
