@@ -66,6 +66,13 @@ async function PayBills({ searchParams }: { searchParams: PageProps<"/bills/pay"
                 Print the checks (PDF)
               </a>
             </>
+          ) : one(params.paid) && hasRole(role, "ADMIN") ? (
+            <>
+              {" "}
+              <Link href={`/bills/ach?${new URLSearchParams({ entity: entity.id, payments: one(params.paid) })}`} className="font-medium underline">
+                Pay them by ACH file instead of checks
+              </Link>
+            </>
           ) : null}
         </p>
       ) : null}

@@ -173,7 +173,8 @@ export function num(value: bigint | number | string, n: number): string {
   return s.padStart(n, "0");
 }
 
-export type AchEntry = { name: string; id: string; account: BankAccount; cents: bigint };
+/** `addenda`: payment details for the receiver (CCD+ only), up to 80 characters, e.g. the invoices paid. */
+export type AchEntry = { name: string; id: string; account: BankAccount; cents: bigint; addenda?: string };
 
 export type AchFileInput = {
   live: boolean;
@@ -189,6 +190,11 @@ export type AchFileInput = {
   entries: AchEntry[];
   /** Prenotes: $0 entries (codes 23 / 33) that only check each account; no money moves. */
   prenote?: boolean;
+  /** PPD (payroll, people; the default) or CCD (payments to businesses: vendors). */
+  sec?: "PPD" | "CCD";
+  /** The batch's entry description shown on statements (10 characters), and the file name's kind. */
+  description?: string;
+  fileKind?: string;
 };
 
 export type AchFile = { text: string; lines: string[]; entryCount: number; totalCents: bigint; entryHash: string; filename: string };
@@ -211,14 +217,17 @@ export function buildAchFile(input: AchFileInput): AchFile {
       yymmdd(input.createdDate) + num(input.createdTime, 4) + input.fileIdModifier + "094" + "10" + "1" +
       alpha(c.destinationName, 23) + alpha(c.originName, 23) + alpha(input.live ? "" : "TESTFILE", 8),
   );
-  // 5: Batch header (PPD, credits only)
+  // 5: Batch header (credits only)
+  const sec = input.sec ?? "PPD";
+  if (sec !== "CCD" && input.entries.some((e) => e.addenda)) throw new Error("Payment details (addenda) go only in CCD files.");
   lines.push(
-    "5" + "220" + alpha(c.companyName, 16) + alpha(input.live ? "" : "TEST DO NOT UPLOAD", 20) + alpha(c.companyId, 10) + "PPD" +
-      alpha(!input.live ? "TEST ONLY" : input.prenote ? "PRENOTE" : "PAYROLL", 10) + yymmdd(input.payDate) + yymmdd(input.effectiveDate) + "   " + "1" + odfi + num(batchNumber, 7),
+    "5" + "220" + alpha(c.companyName, 16) + alpha(input.live ? "" : "TEST DO NOT UPLOAD", 20) + alpha(c.companyId, 10) + sec +
+      alpha(!input.live ? "TEST ONLY" : input.prenote ? "PRENOTE" : (input.description ?? "PAYROLL"), 10) + yymmdd(input.payDate) + yymmdd(input.effectiveDate) + "   " + "1" + odfi + num(batchNumber, 7),
   );
   // 6: one entry per deposit
   let hash = 0n;
   let total = 0n;
+  let addendaCount = 0;
   input.entries.forEach((e, i) => {
     if (input.prenote ? e.cents !== 0n : e.cents <= 0n) throw new Error(input.prenote ? "Prenotes are always $0." : "Every deposit must be more than $0.");
     if (!abaValid(e.account.routing)) throw new Error("An employee's routing number isn't valid.");
@@ -226,13 +235,20 @@ export function buildAchFile(input: AchFileInput): AchFile {
     const rdfi = e.account.routing.slice(0, 8);
     hash += BigInt(rdfi);
     total += e.cents;
+    const hasAddenda = Boolean(e.addenda);
     lines.push(
       "6" + code + rdfi + e.account.routing[8] + alpha(input.live ? e.account.account : TEST_ACCOUNT, 17) + num(e.cents, 10) +
-        alpha(e.id, 15) + alpha(e.name, 22) + "  " + "0" + odfi + num(i + 1, 7),
+        alpha(e.id, 15) + alpha(e.name, 22) + "  " + (hasAddenda ? "1" : "0") + odfi + num(i + 1, 7),
     );
+    // 7: one addenda record (type 05) with the payment details, tied to its entry's sequence number.
+    if (hasAddenda) {
+      addendaCount += 1;
+      lines.push("7" + "05" + alpha(e.addenda!, 80) + num(1, 4) + num(i + 1, 7));
+    }
   });
   const entryHash = num(hash % 10_000_000_000n, 10);
-  const count = input.entries.length;
+  // Entry/addenda count in the control records counts both kinds of record.
+  const count = input.entries.length + addendaCount;
   // 8: Batch control
   lines.push("8" + "220" + num(count, 6) + entryHash + num(0, 12) + num(total, 12) + alpha(c.companyId, 10) + " ".repeat(19) + " ".repeat(6) + odfi + num(batchNumber, 7));
   // 9: File control; blocks of 10 lines
@@ -242,8 +258,8 @@ export function buildAchFile(input: AchFileInput): AchFile {
   while (lines.length % 10 !== 0) lines.push("9".repeat(94));
   for (const l of lines) if (l.length !== 94) throw new Error(`A line is ${l.length} characters, not 94.`);
 
-  const filename = `${input.live ? "" : "TEST-DO-NOT-UPLOAD-"}${input.prenote ? "prenote" : "payroll"}-${input.prenote ? input.createdDate : input.payDate}-${input.fileIdModifier}.ach`;
-  return { text: lines.join("\r\n") + "\r\n", lines, entryCount: count, totalCents: total, entryHash, filename };
+  const filename = `${input.live ? "" : "TEST-DO-NOT-UPLOAD-"}${input.prenote ? "prenote" : (input.fileKind ?? "payroll")}-${input.prenote ? input.createdDate : input.payDate}-${input.fileIdModifier}.ach`;
+  return { text: lines.join("\r\n") + "\r\n", lines, entryCount: input.entries.length, totalCents: total, entryHash, filename };
 }
 
 /** The modifier for the nth file made the same day (0 → A … 25 → Z, then 0–9). */

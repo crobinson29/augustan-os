@@ -138,6 +138,7 @@ model Organization {
   toastConnection    ToastConnection?
   sensitiveIds       SensitiveId[]
   bankAccounts       EmployeeBankAccount[]
+  vendorBankAccounts VendorBankAccount[]
   subscriptions      DivisionSubscription[]
   forecastScenarios  ForecastScenario[]
 
@@ -270,6 +271,7 @@ model Entity {
   payroll            PayrollSettings?
   payRuns            PayRun[]
   depositFiles       DirectDepositFile[]
+  vendorPaymentFiles VendorPaymentFile[]
   prenoteFiles       PrenoteFile[]
   inventoryMovements InventoryMovement[]
   creditLines        CreditLine[]
@@ -657,7 +659,7 @@ model Contact {
   createdAt          DateTime   @default(now()) @map("created_at")
   updatedAt          DateTime   @updatedAt @map("updated_at")
 
-  organization   Organization    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  organization   Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   invoices       Invoice[]
   recurringBills RecurringBill[]
   suppliedItems  InventoryItem[]
@@ -665,8 +667,9 @@ model Contact {
   documents      Document[]
   prices         VendorPrice[]
   sensitiveId    SensitiveId?
-  user           User?           @relation(fields: [userId], references: [id])
-  userId         String?         @db.Uuid
+  bankAccount    VendorBankAccount?
+  user           User?              @relation(fields: [userId], references: [id])
+  userId         String?            @db.Uuid
 
   @@unique([organizationId, name])
   @@map("contacts")
@@ -781,14 +784,74 @@ model InvoicePayment {
   createdById String?  @map("created_by_id") @db.Uuid
   createdAt   DateTime @default(now()) @map("created_at")
 
-  invoice   Invoice          @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
-  account   LedgerAccount    @relation(fields: [accountId], references: [id], onDelete: Restrict)
-  entry     JournalEntry     @relation("PaymentEntry", fields: [entryId], references: [id], onDelete: Restrict)
-  undoEntry JournalEntry?    @relation("PaymentUndoEntry", fields: [undoEntryId], references: [id], onDelete: Restrict)
+  invoice   Invoice             @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  account   LedgerAccount       @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  entry     JournalEntry        @relation("PaymentEntry", fields: [entryId], references: [id], onDelete: Restrict)
+  undoEntry JournalEntry?       @relation("PaymentUndoEntry", fields: [undoEntryId], references: [id], onDelete: Restrict)
   checkout  InvoiceCheckout?
+  achEntry  VendorPaymentEntry?
 
   @@index([invoiceId])
   @@map("invoice_payments")
+}
+
+/// A vendor's bank account for paying bills by ACH (owners enter it). Numbers sealed like SSNs; screens show the last 4.
+model VendorBankAccount {
+  id             String          @id @default(uuid(7)) @db.Uuid
+  organizationId String          @map("organization_id") @db.Uuid
+  contactId      String          @unique @map("contact_id") @db.Uuid
+  accountType    BankAccountType @map("account_type")
+  /// "routing:account" sealed with sealSensitive (context vendor-bank, bound to the contact).
+  sealed         String
+  accountLast4   String          @map("account_last4")
+  createdAt      DateTime        @default(now()) @map("created_at")
+  updatedAt      DateTime        @updatedAt @map("updated_at")
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  contact      Contact      @relation(fields: [contactId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId])
+  @@map("vendor_bank_accounts")
+}
+
+/// A real ACH file paying vendors for bill payments already recorded. Its text is sealed (it holds account
+/// numbers) so an owner can download it again; test files are never kept.
+model VendorPaymentFile {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  entityId       String   @map("entity_id") @db.Uuid
+  createdDate    DateTime @map("created_date") @db.Date
+  fileIdModifier String   @map("file_id_modifier") @db.Char(1)
+  effectiveDate  DateTime @map("effective_date") @db.Date
+  entryCount     Int      @map("entry_count")
+  totalCents     BigInt   @map("total_cents")
+  entryHash      String   @map("entry_hash")
+  sha256         String
+  sealed         String?
+  filename       String
+  createdById    String?  @map("created_by_id") @db.Uuid
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  entity  Entity               @relation(fields: [entityId], references: [id], onDelete: Cascade)
+  entries VendorPaymentEntry[]
+
+  @@index([entityId, createdDate])
+  @@map("vendor_payment_files")
+}
+
+/// One bill payment in a real vendor ACH file (a payment is in at most one).
+model VendorPaymentEntry {
+  id           String @id @default(uuid(7)) @db.Uuid
+  fileId       String @map("file_id") @db.Uuid
+  paymentId    String @unique @map("payment_id") @db.Uuid
+  contactId    String @map("contact_id") @db.Uuid
+  accountLast4 String @map("account_last4")
+  cents        BigInt
+
+  file    VendorPaymentFile @relation(fields: [fileId], references: [id], onDelete: Cascade)
+  payment InvoicePayment    @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+
+  @@index([fileId])
+  @@map("vendor_payment_entries")
 }
 
 /// A company's own Stripe account, for invoices paid online (Settings → Connections). The secret key

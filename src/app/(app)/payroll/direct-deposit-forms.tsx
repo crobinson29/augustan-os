@@ -28,7 +28,7 @@ function Saved({ state }: { state: DdState }) {
 export function TrialBanner() {
   return (
     <p role="note" className="rounded-lg border border-warn/40 bg-warn-soft px-3 py-2 text-sm font-medium text-warn">
-      Trial mode, no money will move. Files made now are TEST files with zeroed account numbers.
+      Trial mode, no money will move. Files made now (pay runs and bill payments by ACH) are TEST files with zeroed account numbers.
     </p>
   );
 }
