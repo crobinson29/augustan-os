@@ -40,5 +40,5 @@ export async function payBillsAction(form: FormData): Promise<void> {
   }
   const r = result!;
   const checks = r.checks ? ` on ${r.checks} check${r.checks === 1 ? "" : "s"}` : "";
-  back("done", `Paid ${r.count} bill${r.count === 1 ? "" : "s"}, ${formatMoney(money(r.total, entity.currency))} in all${checks}.`, r.checks ? { checks: r.paymentIds.join(",") } : {});
+  back("done", `Paid ${r.count} bill${r.count === 1 ? "" : "s"}, ${formatMoney(money(r.total, entity.currency))} in all${checks}.`, { paid: r.paymentIds.join(","), ...(r.checks ? { checks: r.paymentIds.join(",") } : {}) });
 }

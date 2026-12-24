@@ -239,7 +239,7 @@ export async function setDirectDepositLive(p: { organizationId: string; actorId:
       after: { live: p.on },
     });
   });
-  return p.on ? "Direct deposit is live: real files can now be made." : "Direct deposit is back in trial mode.";
+  return p.on ? "Direct deposit is live: real files (pay runs and bill payments by ACH) can now be made." : "Direct deposit is back in trial mode.";
 }
 
 // ─── A pay run's deposits ───────────────────────────────────────────────────
@@ -308,7 +308,7 @@ export async function testDepositFile(p: { organizationId: string; actorId: stri
 }
 
 /** Placeholder company details for a test file before the real ones are entered (valid check digits, no real bank). */
-function sampleCompany(name: string): AchCompany {
+export function sampleCompany(name: string): AchCompany {
   return {
     companyName: name.toUpperCase().slice(0, 16) || "TEST COMPANY",
     companyId: "0000000000",
@@ -351,7 +351,8 @@ export async function createLiveDepositFile(p: { organizationId: string; actorId
 
     const sameDay =
       (await tx.directDepositFile.count({ where: { entityId: run.entityId, live: true, createdDate: dayValue(today) } })) +
-      (await tx.prenoteFile.count({ where: { entityId: run.entityId, createdDate: dayValue(today) } }));
+      (await tx.prenoteFile.count({ where: { entityId: run.entityId, createdDate: dayValue(today) } })) +
+      (await tx.vendorPaymentFile.count({ where: { entityId: run.entityId, createdDate: dayValue(today) } }));
     const modifier = fileIdModifier(sameDay);
     const now = new Date();
     const file = buildAchFile({
@@ -461,7 +462,8 @@ export async function createPrenoteFile(p: { organizationId: string; actorId: st
     const today = todayText();
     const sameDay =
       (await tx.directDepositFile.count({ where: { entityId: entity.id, live: true, createdDate: dayValue(today) } })) +
-      (await tx.prenoteFile.count({ where: { entityId: entity.id, createdDate: dayValue(today) } }));
+      (await tx.prenoteFile.count({ where: { entityId: entity.id, createdDate: dayValue(today) } })) +
+      (await tx.vendorPaymentFile.count({ where: { entityId: entity.id, createdDate: dayValue(today) } }));
     const modifier = fileIdModifier(sameDay);
     const effectiveDate = effectiveDateFor(today);
     const file = buildAchFile({ live: true, prenote: true, company, createdDate: today, createdTime: hhmm(new Date()), fileIdModifier: modifier, effectiveDate, payDate: effectiveDate, entries: entries.map((e) => e.entry) });

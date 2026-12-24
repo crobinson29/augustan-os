@@ -64,7 +64,7 @@ async function SettingsView({ searchParams }: { searchParams: PageProps<"/payrol
           }}
         />
       </section>
-      <section className="flex flex-col gap-4 rounded-[10px] border border-line bg-panel p-5">
+      <section id="direct-deposit" className="flex flex-col gap-4 rounded-[10px] border border-line bg-panel p-5">
         <h2 className="text-sm font-semibold text-ink">Direct deposit</h2>
         {dd.live ? null : <TrialBanner />}
         {settings.saved ? (

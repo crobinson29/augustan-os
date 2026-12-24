@@ -16,6 +16,7 @@ import { setContactArchived } from "../actions";
 import { billAccounts } from "../bill-accounts";
 import { ContactForm } from "../contact-form";
 import { PriceList } from "./price-list";
+import { VendorBank } from "./vendor-bank";
 
 export default function ContactPage({ params, searchParams }: PageProps<"/customers/[id]">) {
   return (
@@ -112,6 +113,7 @@ async function ContactView({ params, searchParams }: { params: PageProps<"/custo
             </section>
           ) : null}
           {contact.isVendor ? <PriceList organizationId={organization.id} contactId={contact.id} canEdit={canEdit} /> : null}
+          {contact.isVendor ? <VendorBank organizationId={organization.id} contactId={contact.id} isOwner={hasRole(role, "OWNER")} /> : null}
           <DocumentsPanel
             organizationId={organization.id}
             contactId={contact.id}

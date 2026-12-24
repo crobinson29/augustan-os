@@ -568,7 +568,7 @@ Bills (`/bills`) gained, with pure rules in [bills.ts](src/modules/operations/bi
 - **Pay bills** (`/bills/pay`): aging per vendor (`agingSummary`: not due, 1–30, 31–60, 61–90, 90+ days late), tick bills
   and "Pay selected in full" from one bank account and date (`payBills` in bill-pay-data.ts, all or nothing, one payment
   entry per bill, audited as `BillPaymentBatch`), and a CSV payment list (`/bills/pay/export?entity=`, audited "export").
-  No bank file (ACH/NACHA) for bills yet.
+  **ACH file** for paid bills: see "Bill payments by ACH" below.
 - **Checks** (migration `check_numbers`, `InvoicePayment.checkNumber`): a bill payment can carry a check number (payment form), and Pay bills
   takes a **First check number** (one check per vendor, their bills together, numbered in vendor order: `numberChecks`). A number already on
   this account's check to another vendor is refused (`checkNumberProblem`). `/bills/checks?payments=<ids>` (members, audited "export",
@@ -1008,6 +1008,25 @@ ACH/NACHA files for approved pay runs, behind a safety switch. Pure rules in [na
   `prenote: true`, batch "PRENOTE"), saves it sealed in `prenote_files`, marks the accounts (`EmployeeBankAccount.prenoteSentAt`, cleared when
   the number changes); owners download it at `/payroll/prenotes/file?id=` (audited). Prenotes never block a deposit.
 - Not done: sending files to the bank automatically (needs the bank's SFTP/API), returns (R01…) handling, debits.
+
+## Bill payments by ACH (2026-12-23)
+
+Pay vendors with a bank file instead of checks, reusing the direct-deposit pieces and **the same safety switch**
+(`PayrollSettings.directDepositLive` and the company's ACH details on Payroll → Settings → Direct deposit). Pure rules in
+[vendor-ach.ts](src/modules/operations/vendor-ach.ts) (tests in `tests/vendor-ach.test.ts`), data in vendor-ach-data.ts. Migrations `vendor_ach`, `vendor_ach_cascade`.
+- **Vendor bank account** (vendor page, section `#bank-account`; table `vendor_bank_accounts`, one per contact): owners enter or remove it,
+  sealed like employees' (context `vendor-bank`); everyone sees type and last 4; audited with the last 4 only.
+- **`buildAchFile`** gained `sec` (PPD default / CCD), `description` and `fileKind`, and per-entry `addenda` (one 705 record, CCD only;
+  control records count entries + addenda; payroll files unchanged).
+- **`/bills/ach?entity=&payments=`** (admins and owners; linked from Pay bills' done message as "Pay them by ACH file instead of checks";
+  Pay bills now passes `paid=<payment ids>`): one CCD+ entry per vendor (`vendorAchPlan`; addenda "INV 1001, 1002 +N MORE", `addendaText`),
+  left out with why: undone, paid by check, already in a real file, not paid from a bank account (10xx), no vendor account. Effective date
+  2 banking days out. **TEST file** (GET `/bills/ach/file?entity=&payments=`, zeroed accounts, TEST-DO-NOT-UPLOAD-vendors-…, audited
+  export). **Real file** only through `createVendorFileAction` (owner, switch on, ACH ready; `whyNoVendorFile` checked again under the
+  `ach:<entity>` advisory lock): saved sealed in `vendor_payment_files` with `vendor_payment_entries` (one per payment, `paymentId`
+  unique), owners download again (`?file=`). The day's file letter counts payroll, prenote and vendor files together.
+- The payments are already in the books from Pay bills; the file only tells the bank to send them. Not done: re-issuing a returned payment,
+  sending files to the bank automatically.
 
 ## Email (Resend, 2026-12-22, user choice)
 
