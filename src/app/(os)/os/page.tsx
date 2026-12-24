@@ -16,6 +16,8 @@ import { deleteConversation } from "./actions";
 import { ChatBar, ScrollToEnd, SendCard } from "./chat-parts";
 
 export const metadata: Metadata = { title: "Augustan OS" };
+// A question can fetch from the POS (the payroll hours check): within Vercel Hobby's limit.
+export const maxDuration = 60;
 
 /** How many earlier messages the chat shows. */
 const HISTORY = 30;

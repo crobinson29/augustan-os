@@ -190,8 +190,22 @@ export const laborTool: Tool = {
         forecastSales: known.length ? known.reduce((t, f) => t + f.forecast!.sales, 0n) : null,
       };
     });
-    const s = laborWeekSummary(rows, target);
     const weekLabel = `the week of ${first}`;
+    // No schedule saved at any shop: say so, rather than a list of zero hours.
+    if (rows.every((r) => r.minutes === 0)) {
+      return {
+        title: `Scheduled labor, week of ${first}`,
+        status: "unavailable",
+        answer: `No schedule is saved for ${weekLabel} at any shop, so there are no scheduled hours to show (that's missing, not zero hours).`,
+        figures: [],
+        dataUsed: [{ name: "Schedule", detail: `${weekLabel}: nothing saved at ${scope.locations.map((l) => l.name).join(", ")}`, status: "missing" }],
+        nextStep: "Make the week's schedule on Schedule (or press Fill the week automatically), then ask again.",
+        method: "Hours from the schedule (breaks taken off).",
+        sources: scope.locations.map((l) => ({ label: `Schedule, ${l.name}`, href: `/schedule?entity=${scope.entityIds[0]}&shop=${l.id}&week=${first}` })),
+      };
+    }
+    const empty = rows.filter((r) => r.minutes === 0).map((r) => r.shop);
+    const s = laborWeekSummary(rows, target);
     return {
       title: `Scheduled labor, week of ${first}`,
       answer: laborAnswer(s, weekLabel, target, seesWages, fmt),
@@ -200,6 +214,9 @@ export const laborTool: Tool = {
         value: seesWages ? `${hoursOf(r.minutes)} h, ${fmt(r.wages)}${r.laborBp === null ? "" : ` (${formatBps(r.laborBp)})`}` : `${hoursOf(r.minutes)} h`,
         tone: seesWages && r.over ? "bad" : undefined,
       })),
+      ...(empty.length
+        ? { status: "incomplete" as const, dataUsed: [{ name: "Schedule", detail: `No shifts saved at ${empty.join(", ")} for ${weekLabel}`, status: "partial" as const }] }
+        : {}),
       method: seesWages
         ? "Hours from the schedule (breaks taken off). Wages at each person's rate on the day, minutes past 40 in a Monday-to-Sunday week at 1.5×; no employer taxes or tips. Expected sales = the same weekday 364 days earlier, else the budget."
         : "Hours from the schedule (breaks taken off). Wages show for admins and owners only.",
