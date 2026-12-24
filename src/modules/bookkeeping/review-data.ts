@@ -8,6 +8,7 @@ import { db } from "@/lib/db";
 import type { MemberContext } from "@/lib/session";
 import { parseBankFile, MATCH_DAYS, type BookLine } from "@/modules/finance/imports";
 import { parseEntryDate } from "@/modules/finance/journal";
+import { payoutsNear } from "@/modules/finance/square-payout-data";
 import { PostingError, postEntry, reverseEntry } from "@/modules/finance/post-entry";
 import {
   entryFor,
@@ -91,7 +92,9 @@ export async function loadQueue(organizationId: string, entityId: string, filter
     ai: r.aiAt ? { accountId: r.aiAccountId, locationId: r.aiLocationId, vendor: r.aiVendor, memo: r.aiMemo, confidence: r.aiConfidence } : null,
   }));
   const rules: Rule[] = await db.categoryRule.findMany({ where: { entityId }, select: ruleSelect });
-  const suggestions = suggestAll({ accounts: choices.accounts, shops: choices.shops, rules, lines: pending, book: await bookNear(entityId, pending) });
+  const dates = pending.map((l) => l.date).sort();
+  const payouts = dates.length ? await payoutsNear(entityId, dates[0], dates[dates.length - 1]) : [];
+  const suggestions = suggestAll({ accounts: choices.accounts, shops: choices.shops, rules, lines: pending, book: await bookNear(entityId, pending), payouts });
 
   const inFilter = (l: { accountId: string; date: string }) =>
     (!filter.accountId || l.accountId === filter.accountId) && (!filter.month || l.date.startsWith(filter.month));

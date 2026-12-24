@@ -17,7 +17,7 @@ export type ReviewRow = {
   vendor: string;
   memo: string;
   confidence: number;
-  source: "rule" | "transfer" | "ai" | "built_in" | "none";
+  source: "payout" | "rule" | "transfer" | "ai" | "built_in" | "none";
   flags: { kind: string; note: string; href?: string }[];
   bulk: boolean;
   /** What a new rule would look for, from the vendor. */
@@ -25,7 +25,7 @@ export type ReviewRow = {
 };
 type Option = { id: string; label: string };
 
-const sourceText = { rule: "Your rule", transfer: "Transfer", ai: "AI", built_in: "Built-in guess", none: "No suggestion" } as const;
+const sourceText = { payout: "Square deposit", rule: "Your rule", transfer: "Transfer", ai: "AI", built_in: "Built-in guess", none: "No suggestion" } as const;
 const flagText: Record<string, string> = { duplicate: "Duplicate?", in_books: "Already in the books?", transfer: "Transfer", personal: "Personal?" };
 const select = "w-full rounded-md border border-zinc-300 bg-white px-2 py-1 text-sm dark:border-zinc-700 dark:bg-zinc-900";
 const button = "rounded-md border border-zinc-300 px-3 py-1.5 text-sm hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800";

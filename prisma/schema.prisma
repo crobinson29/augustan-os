@@ -259,6 +259,7 @@ model Entity {
   importedLines      ImportedLine[]
   categoryRules      CategoryRule[]
   posSyncStatus      PosSyncStatus?
+  posPayouts         PosPayout[]
   invoicePaySettings InvoicePaySettings?
   bankFeed           BankFeedConnection?
   timeClockPins      TimeClockPin[]
@@ -323,6 +324,7 @@ model Location {
   movementsTo     InventoryMovement[] @relation("MovementTo")
   importedLinesAi ImportedLine[]      @relation("ImportedLineAiLocation")
   categoryRules   CategoryRule[]
+  posPayouts      PosPayout[]
 
   @@unique([entityId, name])
   /// A POS location ID once per company (other organizations may use the same ID with their own POS).
@@ -2532,10 +2534,52 @@ model PosSyncStatus {
   lastSuccessThrough DateTime? @map("last_success_through") @db.Date
   lastErrorAt        DateTime? @map("last_error_at")
   lastError          String?   @map("last_error")
+  /// The last time the POS's deposits (Square payouts) were fetched without a problem.
+  payoutsFetchedAt   DateTime? @map("payouts_fetched_at")
+  payoutsErrorAt     DateTime? @map("payouts_error_at")
+  payoutsError       String?   @map("payouts_error")
 
   entity Entity @relation(fields: [entityId], references: [id], onDelete: Cascade)
 
   @@map("pos_sync_status")
+}
+
+/// A deposit the POS (Square) made to the bank for one shop, as fetched (read-only). Never posts
+/// anything: it lets the Review queue recognise the bank line and Bank → Card deposits show what's arrived.
+model PosPayout {
+  id            String    @id @default(uuid(7)) @db.Uuid
+  entityId      String    @map("entity_id") @db.Uuid
+  /// The shop whose POS location made it (null when the location isn't linked to a shop).
+  locationId    String?   @map("location_id") @db.Uuid
+  /// The POS's location ID, as sent.
+  posLocationId String?   @map("pos_location_id")
+  /// The POS's payout ID.
+  externalId    String    @map("external_id")
+  /// SENT, PAID or FAILED.
+  status        String
+  /// Cents; above zero = paid into the bank, below zero = taken from it.
+  amount        BigInt
+  arrivalDate   DateTime? @map("arrival_date") @db.Date
+  /// When the POS made the payout.
+  madeAt        DateTime  @map("made_at")
+  endToEndId    String?   @map("end_to_end_id")
+  /// What it's made of (cents), once the details were fetched (null until then).
+  sales         BigInt?
+  refunds       BigInt?
+  fees          BigInt?
+  disputes      BigInt?
+  other         BigInt?
+  entriesNet    BigInt?   @map("entries_net")
+  detailsAt     DateTime? @map("details_at")
+  createdAt     DateTime  @default(now()) @map("created_at")
+  updatedAt     DateTime  @updatedAt @map("updated_at")
+
+  entity   Entity    @relation(fields: [entityId], references: [id], onDelete: Cascade)
+  location Location? @relation(fields: [locationId], references: [id], onDelete: SetNull)
+
+  @@unique([entityId, externalId])
+  @@index([entityId, madeAt])
+  @@map("pos_payouts")
 }
 
 enum DivisionStatus {

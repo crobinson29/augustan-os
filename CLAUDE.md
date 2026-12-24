@@ -1256,7 +1256,18 @@ Settings → Connections → **Your POS**: "Square (access token)" or "Other POS
 - Both POS clients extend `PosHttpClient` (deadline, 429 retries) and implement `PosSource.dayTotals`; `syncToast` picks one with
   `posClientFor`, so fetching, backfill, the nightly job and the duplicate checks are shared. Checked end to end against a fake
   Square on 127.0.0.1 (the row's api_host changed by hand; the demo rebuilt afterwards).
-- Not done: Square's own payouts (deposits) or item-level sales; refunds don't split tax and tips back out.
+- Refunds don't split tax and tips back out.
+- **Card deposits** (2026-12-24; Bank → **Card deposits**, `/bank/deposits`, `GroupTabs group="banking"`; migration `pos_payouts`): Square's
+  payouts per linked shop (`SquareClient.payouts` GET /v2/payouts by location and created time, `payoutEntries` GET /v2/payouts/{id}/payout-entries;
+  needs PAYOUTS_READ), saved read-only in `pos_payouts` (status, signed amount, arrival date, and once fetched the breakdown: card sales, refunds,
+  fees, disputes, other; no entries = unknown, never zeros). Nothing is posted. Fetched by "Fetch deposits now" (members) and nightly in
+  /api/cron/pos-sales after the sales (60 days the first time, then from 10 days before the newest, `payoutFetchRange`); outcome on
+  `PosSyncStatus.payouts*`, audited with counts (PosPayout). Each deposit shows where it is (`depositStatuses`): in the books (a bank 1000–1099 line
+  with the same signed amount from `EARLY_DAYS` 1 before to `LATE_DAYS` 4 after the arrival date, `matchPayouts` closest first, each once), waiting in
+  the Review queue, on the way, failed, or not found. **Review queue**: a bank line (not a card) matching a deposit gets source `payout` ("Square
+  deposit", 97%, before rules): from 1100 Card deposits in transit (`CARD_CLEARING_CODE`) at the deposit's shop, memo "Square deposit for <shop>, paid
+  <date>". Pure rules in [square-payouts.ts](src/modules/finance/square-payouts.ts) (tests in `tests/square-payouts.test.ts`), data in square-payout-data.ts.
+  Checked end to end against a fake Square on 127.0.0.1. Not done: item-level refunds, deposits for the other POS (no API).
 
 ## Organization isolation (2026-12-21)
 
