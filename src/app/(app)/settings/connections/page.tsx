@@ -12,6 +12,10 @@ import { loadScope } from "@/modules/finance/report-data";
 import { toastConnectionInfo, toastSettingsFor } from "@/modules/finance/toast-sync";
 import { isCashAccount } from "@/modules/finance/reports";
 import { payConnection } from "@/modules/operations/pay-link-data";
+import { bankFeedFor } from "@/modules/bookkeeping/bank-feed-data";
+import { isMoneyAccount } from "@/modules/bookkeeping/expense-agent";
+import { formatMoney, money } from "@/lib/money";
+import { connectBankFeedAction, disconnectBankFeedAction, fetchBankFeedAction, mapBankFeedAction } from "./bank-feed-actions";
 import { removePayAction, savePayAction } from "./pay-actions";
 import { Notices, one } from "../../inventory/shared";
 import { SettingsTabs } from "../settings-tabs";
@@ -61,13 +65,16 @@ async function Connections({ searchParams }: { searchParams: PageProps<"/setting
   const entity = entities.find((e) => e.id === one(params.entity)) ?? entities[0];
 
   // This organization's saved connection (never the ID or secret themselves).
-  const [info, settings, org, pay, assetAccounts] = await Promise.all([
+  const [info, settings, org, pay, assetAccounts, feed, moneyAccounts] = await Promise.all([
     toastConnectionInfo(organization.id),
     toastSettingsFor(organization.id),
     db.organization.findUniqueOrThrow({ where: { id: organization.id }, select: { franchiseFeesEnabled: true } }),
     payConnection(organization.id, entity.id),
     db.ledgerAccount.findMany({ where: { entityId: entity.id, archivedAt: null, type: "ASSET" }, orderBy: { code: "asc" }, select: { id: true, code: true, name: true, type: true } }),
+    bankFeedFor(organization.id, entity.id),
+    db.ledgerAccount.findMany({ where: { entityId: entity.id, archivedAt: null }, orderBy: { code: "asc" }, select: { id: true, code: true, name: true } }),
   ]);
+  const feedChoices = moneyAccounts.filter((a) => isMoneyAccount(a.code));
   const depositChoices = assetAccounts.filter((a) => isCashAccount(a.code, a.type));
   const connection = info
     ? { provider: info.provider, apiHost: info.apiHost, clientIdHint: info.clientIdHint, timeZone: info.timeZone, updatedAt: info.updatedAt.toISOString().slice(0, 10) }
@@ -212,6 +219,122 @@ async function Connections({ searchParams }: { searchParams: PageProps<"/setting
           </>
         ) : (
           <p className="mt-2 text-xs text-zinc-500">Admins and owners connect Stripe.</p>
+        )}
+      </section>
+
+      <section id="bank-feed" className={card}>
+        <h2 className="font-medium">Bank feed</h2>
+        <p className="mt-1 text-sm text-zinc-600">
+          New bank and card transactions come in by themselves each night through SimpleFIN Bridge (bridge.simplefin.org), which links to
+          your banks. SimpleFIN charges its own small yearly fee, paid to them. Augustan can only read transactions and balances, never move
+          money, and each line waits in the <Link href={`/bookkeeping/review?entity=${entity.id}`} className="underline">Review queue</Link> until someone approves it.
+        </p>
+        {feed ? (
+          <>
+            <dl className="mt-3 grid gap-x-6 gap-y-2 text-sm sm:grid-cols-[max-content_1fr]">
+              <dt className="text-zinc-500">Connection</dt>
+              <dd>Connected through {feed.host}, since {dayText(feed.createdAt)}</dd>
+              <dt className="text-zinc-500">Last successful fetch</dt>
+              <dd>
+                {feed.lastSuccessAt ? when(feed.lastSuccessAt) : <span className="text-zinc-500">None yet</span>}
+                {feed.lastThrough ? <span className="text-zinc-500"> · through {shortDay(dayText(feed.lastThrough))}</span> : null}
+              </dd>
+              {feed.lastErrorAt && (!feed.lastSuccessAt || feed.lastErrorAt > feed.lastSuccessAt) ? (
+                <>
+                  <dt className="text-zinc-500">Last problem</dt>
+                  <dd className="text-bad">{when(feed.lastErrorAt)}: {feed.lastError}</dd>
+                </>
+              ) : null}
+              {feed.lastMessages.length > 0 ? (
+                <>
+                  <dt className="text-zinc-500">SimpleFIN says</dt>
+                  <dd className="text-warn">{feed.lastMessages.join(" ")}</dd>
+                </>
+              ) : null}
+            </dl>
+            {feed.accounts.length === 0 ? (
+              <p className="mt-3 text-sm text-zinc-600">No accounts listed yet: press Fetch now.</p>
+            ) : (
+              <table className="mt-3 w-full text-sm">
+                <thead>
+                  <tr className="text-left text-zinc-500">
+                    <th className="py-1 font-normal">Bank account</th>
+                    <th className="py-1 text-right font-normal">Bank&apos;s balance</th>
+                    <th className="py-1 pl-4 font-normal">Goes to</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {feed.accounts.map((a) => (
+                    <tr key={a.id} className="border-t border-zinc-100 dark:border-zinc-800">
+                      <td className="py-2">
+                        {a.name}
+                        {a.orgName ? <span className="text-zinc-500"> · {a.orgName}</span> : null}
+                      </td>
+                      <td className="py-2 text-right tabular-nums">
+                        {a.balance === null ? "–" : a.currency.toUpperCase() === entity.currency.toUpperCase() ? formatMoney(money(a.balance, entity.currency)) : `${a.currency} (not ${entity.currency}: not imported)`}
+                        {a.balanceDate ? <span className="block text-xs text-zinc-500">{shortDay(dayText(a.balanceDate))}</span> : null}
+                      </td>
+                      <td className="py-2 pl-4">
+                        {isAdmin ? (
+                          <form action={mapBankFeedAction} className="flex flex-wrap items-center gap-2">
+                            <input type="hidden" name="entityId" value={entity.id} />
+                            <input type="hidden" name="feedAccountId" value={a.id} />
+                            <select name="ledgerAccountId" defaultValue={a.ledgerAccount?.id ?? ""} aria-label={`Account in the books for ${a.name}`} className="rounded-md border border-zinc-300 px-2 py-1 dark:border-zinc-700 dark:bg-zinc-900">
+                              <option value="">Not matched (nothing imported)</option>
+                              {feedChoices.map((c) => (
+                                <option key={c.id} value={c.id}>{c.code} {c.name}</option>
+                              ))}
+                            </select>
+                            <button className={secondary}>Save</button>
+                          </form>
+                        ) : a.ledgerAccount ? (
+                          `${a.ledgerAccount.code} ${a.ledgerAccount.name}`
+                        ) : (
+                          <span className="text-zinc-500">Not matched</span>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+            <div className="mt-3 flex flex-wrap items-center gap-3">
+              <form action={fetchBankFeedAction}>
+                <input type="hidden" name="entityId" value={entity.id} />
+                <button className="rounded-md bg-accent px-3 py-1.5 text-sm font-medium text-white hover:opacity-90">Fetch now</button>
+              </form>
+              {isAdmin ? (
+                <form action={disconnectBankFeedAction}>
+                  <input type="hidden" name="entityId" value={entity.id} />
+                  <button className="text-sm text-zinc-600 underline">Disconnect</button>
+                </form>
+              ) : null}
+            </div>
+            <p className="mt-2 text-xs text-zinc-500">
+              Each fetch looks back 10 days before the last one (60 days the first time); lines already queued or already in the books are skipped,
+              and pending transactions wait until they post.
+            </p>
+          </>
+        ) : (
+          <p className="mt-2 text-sm text-zinc-600">Not connected for {entity.legalName ?? entity.name}.</p>
+        )}
+        {isAdmin ? (
+          <>
+            <form action={connectBankFeedAction} className="mt-3 flex flex-wrap items-end gap-3 text-sm">
+              <input type="hidden" name="entityId" value={entity.id} />
+              <label className="flex flex-col gap-1">
+                <span className="text-zinc-600">{feed ? "Reconnect with a new Setup Token" : "SimpleFIN Setup Token"}</span>
+                <input name="token" type="password" autoComplete="off" required className="w-72 rounded-md border border-zinc-300 px-3 py-1.5 dark:border-zinc-700 dark:bg-zinc-900" />
+              </label>
+              <button className={feed ? secondary : "rounded-md bg-accent px-3 py-1.5 font-medium text-white hover:opacity-90"}>{feed ? "Reconnect" : "Connect"}</button>
+            </form>
+            <p className="mt-2 text-xs text-zinc-500">
+              At bridge.simplefin.org: sign up, link your banks, then make a new app connection and copy its Setup Token here. A token works once; it
+              is swapped for a private access address that is stored encrypted and never shown.
+            </p>
+          </>
+        ) : (
+          <p className="mt-2 text-xs text-zinc-500">Admins and owners connect the bank feed.</p>
         )}
       </section>
 

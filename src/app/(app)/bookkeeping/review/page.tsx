@@ -7,6 +7,8 @@ import { hasRole } from "@/lib/roles";
 import { requireMember } from "@/lib/session";
 import { approvableInBulk, ruleKeyword } from "@/modules/bookkeeping/expense-agent";
 import { loadQueue, type QueueFilter } from "@/modules/bookkeeping/review-data";
+import { bankFeedFor } from "@/modules/bookkeeping/bank-feed-data";
+import { fetchBankFeedAction } from "../../settings/connections/bank-feed-actions";
 import { aiSettings } from "@/modules/finance/ai-chat";
 import { card, EntitySwitch, Notices, one, pickEntity, primary } from "../../inventory/shared";
 import { restoreLineAction, reviewAction, suggestWithAiAction, undoLineAction, uploadStatementAction } from "../actions";
@@ -36,7 +38,7 @@ async function Review({ searchParams }: { searchParams: PageProps<"/bookkeeping/
   if (!entity) return <p className="mt-6 text-sm text-zinc-600">No companies yet.</p>;
   const status = (["PENDING", "POSTED", "IGNORED"] as const).find((s) => s === one(params.status)) ?? "PENDING";
   const filter: QueueFilter = { status, accountId: one(params.account) || null, month: /^\d{4}-\d{2}$/.test(one(params.month)) ? one(params.month) : null };
-  const data = await loadQueue(organization.id, entity.id, filter);
+  const [data, feed] = await Promise.all([loadQueue(organization.id, entity.id, filter), bankFeedFor(organization.id, entity.id)]);
   if (!data) return <p className="mt-6 text-sm text-zinc-600">That company wasn&apos;t found.</p>;
   const canAct = hasRole(role, "MEMBER");
   const ai = aiSettings(process.env, organization.slug);
@@ -97,6 +99,25 @@ async function Review({ searchParams }: { searchParams: PageProps<"/bookkeeping/
             <button className={primary}>Add to the queue</button>
           </form>
           <p className="mt-2 text-xs text-zinc-500">Lines already in the queue, or already imported into the books, are skipped. Saved rules are applied first; then transfers and duplicates are checked.</p>
+          <div className="mt-3 flex flex-wrap items-center gap-3 border-t border-zinc-100 pt-3 text-sm dark:border-zinc-800">
+            {feed ? (
+              <>
+                <span className="text-zinc-600">
+                  Bank feed: {feed.lastSuccessAt ? `last fetched ${feed.lastSuccessAt.toISOString().slice(0, 10)}` : "not fetched yet"}
+                  {feed.lastErrorAt && (!feed.lastSuccessAt || feed.lastErrorAt > feed.lastSuccessAt) ? <span className="text-bad"> · {feed.lastError}</span> : null}
+                </span>
+                <form action={fetchBankFeedAction}>
+                  <input type="hidden" name="entityId" value={entity.id} />
+                  <input type="hidden" name="from" value="review" />
+                  <button className={secondary}>Fetch now</button>
+                </form>
+              </>
+            ) : (
+              <span className="text-zinc-600">
+                Want lines to come in by themselves? <Link href={`/settings/connections?entity=${entity.id}#bank-feed`} className="text-accent hover:underline">Connect a bank feed</Link>.
+              </span>
+            )}
+          </div>
         </section>
       )}
 

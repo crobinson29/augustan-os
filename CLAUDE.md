@@ -1328,6 +1328,26 @@ pay-link-data.ts (the only code that reads the key). Migration `invoice_pay_link
 - Locally a fake Stripe stands in through `STRIPE_API_BASE` (as for billing). Not done: Stripe webhooks for pay links (checked by
   polling instead), ACH bank payments, partial payments chosen by the customer, emailing the link (copy it into your own email).
 
+## Live bank feed: SimpleFIN (2026-12-23, user request)
+
+New bank and card transactions come into the **Review queue** by themselves through **SimpleFIN Bridge** (simplefin.org, protocol 2.0;
+the business pays SimpleFIN its own small yearly fee; Augustan reads only, it can't move money). Pure rules in
+[bank-feed.ts](src/modules/bookkeeping/bank-feed.ts) (tests in `tests/bank-feed.test.ts`), database and network side in bank-feed-data.ts
+(the only code that opens the Access URL), actions in settings/connections/bank-feed-actions.ts. Migration `bank_feed`.
+- **Settings → Connections → Bank feed** (admins connect, match and disconnect; members fetch): paste the one-time **Setup Token**
+  (`readSetupToken`: Base64 of a claim URL, only `https://*.simplefin.org`, `allowedUrl`; outside production also http on 127.0.0.1 for a fake
+  bridge), POSTed once for the **Access URL** (credentials split off, `readAccessUrl`; sent as Basic auth, `redirect: "error"`), sealed in
+  `bank_feed_connections` (purpose `bank-feed-simplefin`, bound to organization + company; never shown). A 403 on claiming warns the token may
+  be compromised (`statusProblem`). Accounts SimpleFIN lists go in `bank_feed_accounts` with the bank's balance; each is matched to one bank
+  (1000–1099) or card (2100–2199) account (`mappingProblem`, unique per book account). Unmatched accounts import nothing.
+- **Fetch** (`fetchBankFeed`; "Fetch now" on Connections and the Review queue, and nightly in /api/cron/pos-sales within a 45 s budget,
+  `fetchAllBankFeeds`): 60 days the first time, then from 10 days before the last day fetched, at most 60 (`fetchRange`). Posted, non-zero lines
+  in the books' currency (`queueable`) become waiting `imported_lines` (ref `sfin:<transaction id>`, file name "Bank feed", no actor at night);
+  already queued or in the books are skipped. SimpleFIN's own messages (`errlist`/`errors`, cleaned by `clean`) show on both pages; errors
+  are kept as the last problem. Amounts are exact decimal strings → cents (`toCents`). Disconnect deletes the sealed URL; queued lines stay.
+- Checked end to end against a fake SimpleFIN on 127.0.0.1 (connect, other host refused, match, double match refused, fetch 3 lines, again 0,
+  reused token warned, disconnect). Not done: showing the bank's balance on the Bank page next to the books', pending transactions.
+
 ## Settings: editing the organization (2026-12-22)
 
 Settings → Organization edits what onboarding created. Rules in [org-settings.ts](src/modules/org/org-settings.ts) (tests in

@@ -8,6 +8,7 @@ import { connectedOrganizations, syncSummary, syncToast } from "@/modules/financ
 import { runSummary } from "@/modules/operations/bills";
 import { runRecurringBills } from "@/modules/operations/recurring-bills";
 import { checkOpenCheckouts } from "@/modules/operations/pay-link-data";
+import { fetchAllBankFeeds } from "@/modules/bookkeeping/bank-feed-data";
 
 /**
  * The nightly POS sales fetch (skipped while the site shows "Updating"). Vercel's scheduler (vercel.json "crons") calls this address with
@@ -31,6 +32,7 @@ export async function GET(request: Request) {
   if ((await currentMaintenance()) === "updating") {
     return Response.json({ skipped: "The site is updating; the next nightly run will catch up." });
   }
+  const started = Date.now();
   const results: { organization: string; results: string[] }[] = [];
   for (const organizationId of await connectedOrganizations()) {
     const org = await db.organization.findUnique({ where: { id: organizationId }, select: { id: true, slug: true } });
@@ -76,6 +78,11 @@ export async function GET(request: Request) {
     if (!owner) continue;
     results.push({ organization: org.slug, results: [runSummary(await runRecurringBills(org.id, owner.userId, day))] });
   }
+  // Bank feeds (SimpleFIN): new transactions into each company's Review queue, while time allows.
+  const feeds = await fetchAllBankFeeds(today.toISOString().slice(0, 10), started + 45_000, (id) => organizationHas(id, "finance")).catch((e) => [
+    e instanceof Error ? e.message : "failed",
+  ]);
+  if (feeds.length) results.push({ organization: "all", results: feeds.map((f) => `Bank feed: ${f}`) });
   // Invoice pay links: payments customers made without coming back to the pay page.
   const pay = await checkOpenCheckouts(new Date()).catch((e) => ({ error: e instanceof Error ? e.message : "failed" }));
   results.push({ organization: "all", results: [`Online invoice payments: ${JSON.stringify(pay)}`] });

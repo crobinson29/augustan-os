@@ -258,6 +258,7 @@ model Entity {
   categoryRules      CategoryRule[]
   posSyncStatus      PosSyncStatus?
   invoicePaySettings InvoicePaySettings?
+  bankFeed           BankFeedConnection?
   timeClockPins      TimeClockPin[]
   timePunches        TimePunch[]
   documents          Document[]
@@ -381,6 +382,7 @@ model LedgerAccount {
   loanPaidFrom        Loan[]               @relation("LoanPaidFromAccount")
   salesTaxSettings    SalesTaxSettings[]
   invoicePayDeposits  InvoicePaySettings[]
+  bankFeedAccounts    BankFeedAccount[]
   assetsCost          FixedAsset[]         @relation("AssetAccount")
   assetsAccum         FixedAsset[]         @relation("AssetAccumAccount")
   assetsExpense       FixedAsset[]         @relation("AssetExpenseAccount")
@@ -807,6 +809,55 @@ model InvoicePaySettings {
   depositAccount LedgerAccount @relation(fields: [depositAccountId], references: [id], onDelete: Cascade)
 
   @@map("invoice_pay_settings")
+}
+
+/// A company's live bank feed through SimpleFIN (Settings → Connections). Read-only: transactions go to the Review queue.
+model BankFeedConnection {
+  id            String    @id @default(uuid(7)) @db.Uuid
+  entityId      String    @unique @map("entity_id") @db.Uuid
+  /// The SimpleFIN Access URL, sealed (secret-box, purpose bank-feed-simplefin, bound to organization + company).
+  credentials   String
+  /// The SimpleFIN server's host name (shown; no credentials).
+  host          String
+  lastSuccessAt DateTime? @map("last_success_at")
+  /// The newest day the last successful fetch covered.
+  lastThrough   DateTime? @map("last_through") @db.Date
+  lastError     String?   @map("last_error")
+  lastErrorAt   DateTime? @map("last_error_at")
+  /// SimpleFIN's own messages from the last fetch (e.g. a bank needing attention), cleaned.
+  lastMessages  String[]  @default([]) @map("last_messages")
+  createdById   String?   @map("created_by_id") @db.Uuid
+  createdAt     DateTime  @default(now()) @map("created_at")
+  updatedAt     DateTime  @updatedAt @map("updated_at")
+
+  entity   Entity            @relation(fields: [entityId], references: [id], onDelete: Cascade)
+  accounts BankFeedAccount[]
+
+  @@map("bank_feed_connections")
+}
+
+/// One bank or card account SimpleFIN reports, and the account in the books its transactions go to.
+model BankFeedAccount {
+  id               String    @id @default(uuid(7)) @db.Uuid
+  connectionId     String    @map("connection_id") @db.Uuid
+  externalId       String    @map("external_id")
+  name             String
+  orgName          String    @default("") @map("org_name")
+  currency         String    @default("USD")
+  /// The bank's balance in cents as SimpleFIN last reported it (cards owed are negative).
+  balance          BigInt?
+  availableBalance BigInt?   @map("available_balance")
+  balanceDate      DateTime? @map("balance_date") @db.Date
+  /// Null: not matched yet, nothing is queued.
+  ledgerAccountId  String?   @map("ledger_account_id") @db.Uuid
+  lastSeenAt       DateTime  @default(now()) @map("last_seen_at")
+
+  connection    BankFeedConnection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+  ledgerAccount LedgerAccount?     @relation(fields: [ledgerAccountId], references: [id], onDelete: SetNull)
+
+  @@unique([connectionId, externalId])
+  @@unique([ledgerAccountId])
+  @@map("bank_feed_accounts")
 }
 
 enum CheckoutStatus {
