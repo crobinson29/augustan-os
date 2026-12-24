@@ -11,6 +11,7 @@ import {
   SQUARE_VERSION,
   squareDayRange,
   squareDayTotals,
+  squareItemSales,
   type SquareLocation,
   type SquareOrder,
   type SquareRefund,
@@ -120,6 +121,6 @@ export class SquareClient extends PosHttpClient implements PosSource {
   async dayTotals(locationId: string, date: string): Promise<ToastDay> {
     const orders = await this.ordersForDay(locationId, date);
     const refunds = await this.refundsForDay(locationId, date);
-    return squareDayTotals(orders, refunds);
+    return { ...squareDayTotals(orders, refunds), items: squareItemSales(orders) };
   }
 }

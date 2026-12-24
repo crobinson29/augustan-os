@@ -32,6 +32,7 @@ import {
 } from "./demo-schedule";
 import { demoQueueLines, demoRules } from "./demo-review";
 import { DEMO_TARGET_FOOD_COST_BP, demoCountDates, demoCountLines, demoCountValue, demoItems, demoRecipes, demoSuppliers } from "./demo-inventory";
+import { DEMO_ITEM_SALES_FROM, DEMO_ITEM_SALES_TO, demoItemSales, demoMenu } from "./demo-item-sales";
 
 const db = new PrismaClient({
   adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL! }),
@@ -92,6 +93,7 @@ async function main() {
   await ensureDemoPayRuns();
   await ensureDemoOrderCounts();
   await ensureDemoInventory();
+  await ensureDemoItemSales();
   await ensureDemoSchedule();
   await ensureDemoLoan();
   await ensureDemoSalesTax();
@@ -815,6 +817,39 @@ async function ensureDemoOrderCounts() {
       HAVING SUM(jl.credit - jl.debit) > 0
     ) x JOIN locations l ON l.id = x.location_id`;
   console.log(`Added ${added} demo order counts (shop-days).`);
+}
+
+/**
+ * Demo menu item sales for November 2026 (between the October and November counts), shared out from each shop-day's
+ * net sales, and the links from those POS items to the demo recipes. Not money: the books are unchanged.
+ */
+async function ensureDemoItemSales() {
+  const entity = await db.entity.findFirst({ where: { organization: { slug: DEMO_SLUG } }, select: { id: true } });
+  if (!entity) return;
+  if ((await db.posItemSale.count({ where: { location: { entityId: entity.id } } })) > 0) return;
+  const days = await db.$queryRaw<{ location_id: string; date: Date; sales: bigint }[]>`
+    SELECT jl.location_id, je.date, SUM(jl.credit - jl.debit)::bigint AS sales
+    FROM journal_lines jl
+    JOIN journal_entries je ON je.id = jl.entry_id
+    JOIN ledger_accounts la ON la.id = jl.account_id
+    WHERE je.entity_id = ${entity.id}::uuid AND la."group" IN ('REVENUE', 'CONTRA_REVENUE') AND je.kind = 'MONEY_IN'
+      AND jl.location_id IS NOT NULL AND je.date BETWEEN ${new Date(`${DEMO_ITEM_SALES_FROM}T00:00:00Z`)} AND ${new Date(`${DEMO_ITEM_SALES_TO}T00:00:00Z`)}
+    GROUP BY jl.location_id, je.date
+    HAVING SUM(jl.credit - jl.debit) > 0`;
+  const rows = days.flatMap((d) => demoItemSales(BigInt(d.sales)).map((s) => ({ locationId: d.location_id, date: d.date, ...s, source: "demo" })));
+  const recipes = await db.recipe.findMany({ where: { entityId: entity.id }, select: { id: true, name: true } });
+  const recipeId = (key: string | null) => (key ? (recipes.find((r) => r.name === demoRecipes.find((x) => x.key === key)?.name)?.id ?? null) : null);
+  await db.$transaction(async (tx) => {
+    await tx.posItemSale.createMany({ data: rows });
+    for (const m of demoMenu) {
+      await tx.posMenuLink.upsert({
+        where: { entityId_posItemId: { entityId: entity.id, posItemId: m.posItemId } },
+        create: { entityId: entity.id, posItemId: m.posItemId, name: m.name, recipeId: recipeId(m.recipe), ignored: m.recipe === null },
+        update: {},
+      });
+    }
+  });
+  console.log(`Added ${rows.length} demo menu item sales (${days.length} shop-days) and ${demoMenu.length} menu links.`);
 }
 
 /**

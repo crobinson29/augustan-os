@@ -10,6 +10,7 @@
  */
 import { MAX_OVER_SHORT_CENTS, owed, paid, type AmountField } from "./pos-import";
 import { isSquareLocationId, SQUARE_HOST } from "./square-api";
+import { mergeItemSales, posItemKey, quantityMilli, type PosItemSale } from "@/modules/inventory/theoretical";
 
 // The parts of Toast's objects these totals use. Everything else Toast sends is ignored.
 export type ToastPayment = {
@@ -26,6 +27,11 @@ export type ToastPayment = {
   refund?: { refundAmount?: number | null; tipRefundAmount?: number | null; refundBusinessDate?: number | null } | null;
 };
 export type ToastSelection = {
+  /** The menu item (its GUID ties sales of the same item together). */
+  item?: { guid?: string | null } | null;
+  displayName?: string | null;
+  /** How many were sold on this line (Toast allows fractions, e.g. by weight). */
+  quantity?: number | null;
   price?: number | null;
   tax?: number | null;
   voided?: boolean | null;
@@ -95,6 +101,8 @@ function paymentField(type: string | null | undefined): "card" | "cash" | "giftR
 export type ToastDay = Record<AmountField, bigint> & {
   /** How many orders were added up. */
   orders: number;
+  /** Menu item sales, when the POS gives them (for theoretical usage). */
+  items?: PosItemSale[];
   /** Payments minus what was owed. */
   difference: bigint;
 };
@@ -160,6 +168,26 @@ export function toastDayTotals(orders: readonly ToastOrder[], refundedPayments: 
     t[paymentField(p.type)] -= amount + tip;
   }
   return { ...t, orders: count, difference: paid(t) - owed(t) };
+}
+
+/**
+ * The day's menu item sales: quantity and net sales (after discounts) per item, from the same orders as the totals.
+ * Voided items, orders and checks and gift card sales (deferred) are left out. Refunds aren't split back to items.
+ */
+export function toastItemSales(orders: readonly ToastOrder[]): PosItemSale[] {
+  const sales: PosItemSale[] = [];
+  for (const order of orders) {
+    if (order.voided || order.deleted) continue;
+    for (const check of order.checks ?? []) {
+      if (check.voided || check.deleted) continue;
+      for (const s of check.selections ?? []) {
+        if (s.voided || s.deferred) continue;
+        const name = (s.displayName ?? "").trim() || "Unnamed item";
+        sales.push({ posItemId: posItemKey(s.item?.guid, name), name, quantityMilli: quantityMilli(s.quantity) ?? 0n, netCents: toCents(s.price) });
+      }
+    }
+  }
+  return mergeItemSales(sales);
 }
 
 /** Why a day can't be recorded as it is, or null. A few cents off go to cash over/short. */

@@ -617,7 +617,18 @@ Bills (`/bills`) gained, with pure rules in [bills.ts](src/modules/operations/bi
   inventory item"; **Update item costs** adds the price each (`billCostChanges`: amount / quantity, lines for one item averaged, half up; quantities
   in the count unit) to the cost history dated the bill date, linked by `InventoryItemCost.billId` and listed on the bill. The item's current cost
   changes only when the bill is at least as new as its newest cost (`applyBillItemCosts` in bill-costs-data.ts). Never touches the books.
-- Not done: theoretical vs actual usage per item (needs item-level sales from the POS).
+- **Theoretical vs actual usage** (2026-12-23; migration `pos_item_sales`): tables `pos_item_sales` (menu items sold per shop per day:
+  POS item id or `name:<lowercase>`, quantity in thousandths, net sales; source pos-link / file / demo) and `pos_menu_links` (per company:
+  POS item → recipe, or ignored as not food). The POS link saves item sales with each day (`toastItemSales` / `squareItemSales`). Inventory
+  → **Menu items** tab (`/inventory/menu`, members): items sold in a date range with a recipe picker per row ("Not linked" / "Not food"),
+  **Fetch from the POS** (up to 31 days, skips shop-days already in) and **Import a product-mix file** (CSV, columns guessed,
+  `readProductMix`; replaces those days). A finished count's page shows **Theoretical vs actual** (`countUsageReport` in
+  theoretical-data.ts): recipes × items sold since the previous count (`theoreticalByItem`, sub-recipes broken down) at the count's costs
+  against the usage the count shows, as % of net sales; per item what it should have used, and, when deliveries are known from PO
+  receipts, what was used and the difference (`usageRows`). No item sales = "missing data, not zero"; days without item sales mark it
+  Incomplete; unlinked items are named. Pure rules in [theoretical.ts](src/modules/inventory/theoretical.ts) (tests in
+  `tests/theoretical.test.ts`). Demo ([prisma/demo-item-sales.ts](prisma/demo-item-sales.ts)): November 2026 item sales for every shop-day
+  from its net sales, linked to the demo recipes (bottled water not food). Deleting a company must delete its item sales and menu links.
 
 ## Module 5: purchasing (2026-12-21)
 

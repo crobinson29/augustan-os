@@ -6,12 +6,19 @@
  */
 import { owed, paid, type AmountField } from "./pos-import";
 import type { ToastDay } from "./toast-api";
+import { mergeItemSales, posItemKey, quantityMilli, type PosItemSale } from "@/modules/inventory/theoretical";
 
 export type SquareMoney = { amount?: number | string | null; currency?: string | null } | null | undefined;
 
 export type SquareLineItem = {
   /** ITEM, CUSTOM_AMOUNT or GIFT_CARD (selling or reloading a gift card). */
   item_type?: string | null;
+  name?: string | null;
+  variation_name?: string | null;
+  /** The variation sold (ties sales of the same item and size together). */
+  catalog_object_id?: string | null;
+  /** A decimal string, e.g. "2" or "1.5". */
+  quantity?: string | null;
   /** Before discounts and tax (the variation's price plus modifiers). */
   gross_sales_money?: SquareMoney;
   total_discount_money?: SquareMoney;
@@ -164,6 +171,30 @@ function offsetMinutes(timeZone: string, at: number): number {
 }
 
 /** The moment a day ("YYYY-MM-DD") starts in a time zone (daylight saving included). */
+/**
+ * The day's menu item sales per item and variation, net of discounts. Gift cards and orders that aren't completed are
+ * left out; returns aren't split back to items.
+ */
+export function squareItemSales(orders: readonly SquareOrder[]): PosItemSale[] {
+  const sales: PosItemSale[] = [];
+  for (const order of orders) {
+    if (order.state && order.state !== "COMPLETED") continue;
+    for (const item of order.line_items ?? []) {
+      if (String(item.item_type ?? "").toUpperCase() === "GIFT_CARD") continue;
+      const base = (item.name ?? "").trim() || (String(item.item_type ?? "").toUpperCase() === "CUSTOM_AMOUNT" ? "Custom amount" : "Unnamed item");
+      const variation = (item.variation_name ?? "").trim();
+      const name = variation && variation.toLowerCase() !== "regular" ? `${base} (${variation})` : base;
+      sales.push({
+        posItemId: posItemKey(item.catalog_object_id, name),
+        name,
+        quantityMilli: quantityMilli(item.quantity) ?? 0n,
+        netCents: squareCents(item.gross_sales_money) - squareCents(item.total_discount_money),
+      });
+    }
+  }
+  return mergeItemSales(sales);
+}
+
 export function startOfDayIn(date: string, timeZone: string): Date {
   const midnightUtc = Date.parse(`${date}T00:00:00Z`);
   let guess = midnightUtc - offsetMinutes(timeZone, midnightUtc) * 60_000;
