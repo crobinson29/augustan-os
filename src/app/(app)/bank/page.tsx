@@ -22,6 +22,7 @@ import { formatEntryNumber, parseEntryDate, toDateInput } from "@/modules/financ
 import { loadScope, readPeriod } from "@/modules/finance/report-data";
 import { quickPeriods } from "@/modules/finance/reports";
 import { BankImport } from "../transactions/import/import-forms";
+import { feedBalanceNote } from "@/modules/bookkeeping/bank-feed";
 
 /** More lines than this in one view are cut off (with a note): pick fewer days or one account. */
 const MAX_LINES = 1500;
@@ -110,6 +111,44 @@ async function BankView({ searchParams }: { searchParams: PageProps<"/bank">["se
       opening: naturalBalance(a.kind, sumOf(beforeStart, a.id)),
     }))
     .filter((a) => !a.archivedAt || a.balance !== 0n);
+
+  // The bank's own balance from the live feed (SimpleFIN), against the books on the same day.
+  const feedAccounts = await db.bankFeedAccount.findMany({
+    where: { ledgerAccountId: { in: cards.map((a) => a.id) }, balance: { not: null }, balanceDate: { not: null } },
+    select: { ledgerAccountId: true, balance: true, balanceDate: true },
+  });
+  const feedBooks = await Promise.all(
+    feedAccounts.map(async (f) => {
+      const sum = await db.journalLine.aggregate({
+        where: { accountId: f.ledgerAccountId!, entry: { date: { lt: new Date(f.balanceDate!.getTime() + 86_400_000) } } },
+        _sum: { debit: true, credit: true },
+      });
+      return (sum._sum.debit ?? 0n) - (sum._sum.credit ?? 0n);
+    }),
+  );
+  const waitingRows = feedAccounts.length
+    ? await db.importedLine.groupBy({
+        by: ["accountId"],
+        where: { accountId: { in: feedAccounts.map((f) => f.ledgerAccountId!) }, status: "PENDING" },
+        _count: { _all: true },
+      })
+    : [];
+  const bankNote = new Map(
+    feedAccounts.map((f, i) => {
+      const card = cards.find((a) => a.id === f.ledgerAccountId)!;
+      return [
+        card.id,
+        feedBalanceNote({
+          bank: f.balance!,
+          bankDate: f.balanceDate!.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" }),
+          books: naturalBalance(card.kind, feedBooks[i]),
+          isCard: card.kind === "card",
+          waiting: waitingRows.find((w) => w.accountId === card.id)?._count._all ?? 0,
+          fmt: (n: bigint) => formatMoney(money(n, scope.currency)),
+        }),
+      ];
+    }),
+  );
 
   const selected = cards.find((a) => a.id === one(params.account)) ?? null;
   const shownIds = selected ? [selected.id] : cards.map((a) => a.id);
@@ -211,6 +250,7 @@ async function BankView({ searchParams }: { searchParams: PageProps<"/bank">["se
             value={`${a.kind === "card" ? "Owed " : ""}${fmt(a.balance)}`}
             note={changeNote(a.balance - a.opening, a.kind, fmt)}
             bad={a.kind === "bank" && a.balance < 0n}
+            bankNote={bankNote.get(a.id)}
           />
         ))}
       </section>
@@ -470,6 +510,7 @@ function AccountCard({
   value,
   note,
   bad,
+  bankNote,
 }: {
   href: string;
   active: boolean;
@@ -478,6 +519,7 @@ function AccountCard({
   value: string | null;
   note: string;
   bad?: boolean;
+  bankNote?: { text: string; tone: "good" | "warn" };
 }) {
   return (
     <Link
@@ -489,6 +531,12 @@ function AccountCard({
       <span className="block text-xs text-muted">{sub}</span>
       {value ? <span className={`mt-2 block text-xl font-semibold tabular-nums ${bad ? "text-bad" : "text-ink"}`}>{value}</span> : null}
       <span className="mt-1 block text-xs text-muted">{note}</span>
+      {bankNote ? (
+        <span className={`mt-1 block text-xs ${bankNote.tone === "good" ? "text-good" : "text-warn"}`}>
+          {bankNote.tone === "good" ? "✓ " : "! "}
+          {bankNote.text}
+        </span>
+      ) : null}
     </Link>
   );
 }

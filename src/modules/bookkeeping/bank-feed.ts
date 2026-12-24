@@ -195,3 +195,27 @@ export function balanceDifference(feedBalance: bigint | null, bookBalance: bigin
   const bank = isCard ? -feedBalance : feedBalance;
   return bank - bookBalance;
 }
+
+/**
+ * The line under a Bank page account card: the bank's balance (from the feed) against the books' balance on the
+ * same day. `books` is in the account's own direction (money in the account; owed on a card); `waiting` is how many
+ * of the account's statement lines still wait in the Review queue, which usually explains a difference.
+ */
+export function feedBalanceNote(input: {
+  bank: bigint;
+  bankDate: string;
+  books: bigint;
+  isCard: boolean;
+  waiting: number;
+  fmt: (cents: bigint) => string;
+}): { text: string; tone: "good" | "warn" } {
+  const { bank, bankDate, books, isCard, waiting, fmt } = input;
+  const diff = balanceDifference(bank, books, isCard) ?? 0n;
+  const shown = isCard ? -bank : bank;
+  const head = `Bank: ${isCard ? "owed " : ""}${fmt(shown)} on ${bankDate}`;
+  if (diff === 0n) return { text: `${head} · books match`, tone: "good" };
+  const size = fmt(diff < 0n ? -diff : diff);
+  const side = isCard ? (diff > 0n ? `bank says ${size} more owed` : `bank says ${size} less owed`) : diff > 0n ? `books ${size} lower` : `books ${size} higher`;
+  const why = waiting > 0 ? ` (${waiting} ${waiting === 1 ? "line waits" : "lines wait"} in the Review queue)` : "";
+  return { text: `${head} · ${side}${why}`, tone: "warn" };
+}

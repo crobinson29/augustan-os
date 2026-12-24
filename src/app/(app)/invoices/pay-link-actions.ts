@@ -2,6 +2,7 @@
 
 import { redirect } from "next/navigation";
 import { requireRole } from "@/lib/session";
+import { emailInvoice } from "@/modules/operations/invoice-email-data";
 import { checkInvoicePayments, makePayLink } from "@/modules/operations/pay-link-data";
 
 const back = (id: string, key: "error" | "done", message: string): never => redirect(`/invoices/${id}?${new URLSearchParams({ [key]: message })}`);
@@ -13,6 +14,15 @@ export async function makePayLinkAction(form: FormData) {
   const r = await makePayLink(ctx, id);
   if ("error" in r) return back(id, "error", r.error);
   back(id, "done", "Pay link made. Copy it into your email to the customer, or send the PDF, which shows it.");
+}
+
+/** Emails the invoice PDF (and its pay link, when online payments are connected) to the customer (members). */
+export async function emailInvoiceAction(form: FormData) {
+  const ctx = await requireRole("MEMBER");
+  const id = String(form.get("id") ?? "");
+  const r = await emailInvoice(ctx, id);
+  if ("error" in r) return back(id, "error", r.error);
+  back(id, "done", `Emailed to ${r.sentTo}${r.withPayLink ? ", with the pay link" : ""}. Replies come to you.`);
 }
 
 /** Asks Stripe about the invoice's payment pages and records anything paid (members). */
