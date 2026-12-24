@@ -10,7 +10,11 @@ import {
   periodsBetween,
   periodStatus,
   rateSegments,
+  rateOnDay,
   readFiling,
+  readReturnName,
+  returnShare,
+  splitCollected,
   readRateChange,
   readTaxRate,
   readTaxSettings,
@@ -166,5 +170,54 @@ describe("reading forms", () => {
     expect(readFiling({ paid: "0", paidOn: "2026-12-20" }, "USD", "2026-12-21")).toEqual({ paid: 0n, paidOn: "2026-12-20" });
     expect(readFiling({ paid: "10", paidOn: "2026-12-22" }, "USD", "2026-12-21")).toHaveProperty("error");
     expect(readFiling({ paid: "-5", paidOn: "2026-12-20" }, "USD", "2026-12-21")).toHaveProperty("error");
+  });
+});
+
+describe("several returns on one tax account", () => {
+  test("splitCollected shares to the cent and adds up", () => {
+    expect(splitCollected(1000n, [6250, 1250])).toEqual([833n, 167n]);
+    expect(splitCollected(100n, [1, 1, 1])).toEqual([34n, 33n, 33n]);
+    expect(splitCollected(-1000n, [6250, 1250])).toEqual([-833n, -167n]);
+    expect(splitCollected(999n, [0, 0])).toEqual([999n, 0n]);
+    expect(splitCollected(0n, [5, 5])).toEqual([0n, 0n]);
+    expect(splitCollected(5n, [])).toEqual([]);
+    for (const [a, w] of [[12345n, [7000, 1250, 375]], [-7n, [3, 4]], [1n, [1, 1]]] as const) {
+      expect(splitCollected(a, w).reduce((t, x) => t + x, 0n)).toBe(a);
+    }
+  });
+
+  test("rateOnDay takes the newest rate on or before the day", () => {
+    const rates = [{ fromDate: "2026-07-01", rateMilli: 7250 }, { fromDate: "2026-01-01", rateMilli: 7000 }];
+    expect(rateOnDay(rates, "2025-12-31")).toBeNull();
+    expect(rateOnDay(rates, "2026-03-01")).toBe(7000);
+    expect(rateOnDay(rates, "2026-07-01")).toBe(7250);
+  });
+
+  test("returnShare splits each shop-day by the returns' rates", () => {
+    const days = new Map<string, Map<string, DayTax>>([
+      ["s1", new Map([["2026-11-02", { netSales: 10_000n, collected: 750n }], ["2026-11-03", { netSales: 10_000n, collected: 625n }]])],
+      ["none", new Map([["2026-11-02", { netSales: 0n, collected: 100n }]])],
+    ]);
+    const state = { id: "state", rates: new Map([["s1", [{ fromDate: "2026-01-01", rateMilli: 6250 }]]]) };
+    // The city's tax starts on the 3rd: before that the state return takes it all.
+    const city = { id: "city", rates: new Map([["s1", [{ fromDate: "2026-11-03", rateMilli: 1250 }]]]) };
+    const mine = returnShare(days, [state, city], 0);
+    const theirs = returnShare(days, [state, city], 1);
+    expect(mine.get("s1")!.get("2026-11-02")!.collected).toBe(750n);
+    expect(theirs.get("s1")!.get("2026-11-02")!.collected).toBe(0n);
+    expect(mine.get("s1")!.get("2026-11-03")!.collected + theirs.get("s1")!.get("2026-11-03")!.collected).toBe(625n);
+    expect(theirs.get("s1")!.get("2026-11-03")!.collected).toBe(104n);
+    expect(mine.get("none")!.get("2026-11-02")!.collected).toBe(100n);
+    expect(theirs.get("none")!.get("2026-11-02")!.collected).toBe(0n);
+    // Net sales stay whole for each return: each checks its own rate against them.
+    expect(theirs.get("s1")!.get("2026-11-03")!.netSales).toBe(10_000n);
+    // One return alone keeps everything as it is.
+    expect(returnShare(days, [state], 0).get("s1")!.get("2026-11-03")!.collected).toBe(625n);
+  });
+
+  test("readReturnName", () => {
+    expect(readReturnName("  City   tax ")).toBe("City tax");
+    expect(readReturnName("")).toEqual({ error: expect.stringContaining("name") });
+    expect(readReturnName("x".repeat(41))).toEqual({ error: expect.stringContaining("40") });
   });
 });

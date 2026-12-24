@@ -8,6 +8,7 @@ import { hasRole } from "@/lib/roles";
 import { requireMember } from "@/lib/session";
 import { effectiveRate, formatTaxRate, frequencies, type FilingStatus } from "@/modules/finance/sales-tax";
 import { loadSalesTax, taxChoices, type PeriodRow, type SalesTaxPage } from "@/modules/finance/sales-tax-data";
+import { ReturnTabs } from "./return-tabs";
 import { card, Notices, one, primary } from "../inventory/shared";
 import { matchFilingAction, recordFilingAction, undoFilingAction } from "./actions";
 
@@ -49,12 +50,12 @@ async function SalesTax({ searchParams }: { searchParams: PageProps<"/sales-tax"
   const chosen = entities.find((e) => e.id === one(params.entity)) ?? entities[0];
   if (!chosen) return <p className="mt-6 text-sm text-zinc-600">No companies yet.</p>;
   const today = new Date().toISOString().slice(0, 10);
-  const data = await loadSalesTax(organization.id, chosen.id, today);
+  const data = await loadSalesTax(organization.id, chosen.id, today, one(params.return));
   if (!data) return <p className="mt-6 text-sm text-zinc-600">That company wasn&apos;t found.</p>;
   const isAdmin = hasRole(role, "ADMIN");
   const canFile = hasRole(role, "MEMBER");
   const fmt = (c: bigint) => formatMoney(money(c, data.entity.currency));
-  const settingsHref = `/sales-tax/settings?entity=${chosen.id}`;
+  const settingsHref = `/sales-tax/settings?entity=${chosen.id}${data.settings ? `&return=${data.settings.id}` : ""}`;
 
   const companies = entities.length > 1 && (
     <nav aria-label="Company" className="flex flex-wrap gap-2 text-sm">
@@ -101,6 +102,7 @@ async function SalesTax({ searchParams }: { searchParams: PageProps<"/sales-tax"
     <div className="mt-6 flex flex-col gap-4">
       {companies}
       <Notices error={one(params.error)} done={one(params.done)} />
+      {data.returns.length > 1 && <ReturnTabs path="/sales-tax" entityId={chosen.id} returns={data.returns} current={settings.id} canAdd={false} />}
       <p className="text-sm text-zinc-600 dark:text-zinc-400">
         Filed {frequencyText}, due on day {settings.dueDay} of the next month, from {shortDate(settings.start)}, in {settings.taxAccount.code} {settings.taxAccount.name}.{" "}
         <Link href={settingsHref} className="text-accent hover:underline">
@@ -126,7 +128,7 @@ async function SalesTax({ searchParams }: { searchParams: PageProps<"/sales-tax"
         <div className={`${card} p-4`}>
           <p className="text-sm text-zinc-500">Collected, not filed yet</p>
           <p className="mt-1 text-2xl font-semibold">{fmt(unfiled)}</p>
-          <p className="mt-1 text-xs text-zinc-500">{unfiled === owed ? "Matches the books." : `The books differ by ${fmt(owed - unfiled)}: tax from before ${shortDate(settings.start)}, or paid without a filing here.`}</p>
+          <p className="mt-1 text-xs text-zinc-500">{data.sharedWith.length > 0 ? `The account also holds ${data.sharedWith.join(", ")}'s tax, so it isn't compared here.` : unfiled === owed ? "Matches the books." : `The books differ by ${fmt(owed - unfiled)}: tax from before ${shortDate(settings.start)}, or paid without a filing here.`}</p>
         </div>
         <div className={`${card} p-4`}>
           <p className="text-sm text-zinc-500">Next return</p>
@@ -143,6 +145,7 @@ async function SalesTax({ searchParams }: { searchParams: PageProps<"/sales-tax"
           {isAdmin && lastFiled && (
             <form action={undoFilingAction}>
               <input type="hidden" name="entity" value={chosen.id} />
+              <input type="hidden" name="return" value={settings.id} />
               <button className={secondary}>Undo {lastFiled.period.label} filing</button>
             </form>
           )}
@@ -192,7 +195,7 @@ async function SalesTax({ searchParams }: { searchParams: PageProps<"/sales-tax"
                   )}
                 </td>
                 <td className="px-4 py-2">
-                  <a href={`/sales-tax/export?entity=${chosen.id}&period=${r.period.start}`} className="text-accent hover:underline">
+                  <a href={`/sales-tax/export?entity=${chosen.id}&return=${settings.id}&period=${r.period.start}`} className="text-accent hover:underline">
                     CSV
                   </a>
                 </td>
@@ -283,7 +286,7 @@ function NextReturn({
       <p className="mt-1 text-sm">
         <StatusText status={next.status} />
         {" · "}
-        <a href={`/sales-tax/export?entity=${entityId}&period=${next.period.start}`} className="text-accent hover:underline">
+        <a href={`/sales-tax/export?entity=${entityId}&return=${data.settings!.id}&period=${next.period.start}`} className="text-accent hover:underline">
           Download for the return (CSV)
         </a>
       </p>
@@ -310,6 +313,7 @@ function NextReturn({
                     </span>
                     <form action={matchFilingAction}>
                       <input type="hidden" name="entity" value={entityId} />
+            <input type="hidden" name="return" value={data.settings!.id} />
                       <input type="hidden" name="period" value={next.period.start} />
                       <input type="hidden" name="entry" value={m.id} />
                       <button className={secondary}>This is the payment</button>
@@ -321,9 +325,10 @@ function NextReturn({
           )}
           <form action={recordFilingAction} className="flex flex-wrap items-end gap-3">
             <input type="hidden" name="entity" value={entityId} />
+            <input type="hidden" name="return" value={data.settings!.id} />
             <input type="hidden" name="period" value={next.period.start} />
             <label className={label}>
-              Paid to the state
+              {data.returns.length > 1 ? "Paid" : "Paid to the state"}
               <input name="paid" defaultValue={toDecimalString(money(next.collected > 0n ? next.collected : 0n, data.entity.currency))} inputMode="decimal" className={`${inputClass} w-36`} />
             </label>
             <label className={label}>

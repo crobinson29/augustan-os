@@ -50,6 +50,7 @@ export type SeededOrg = {
     scenarioId: string;
     checkPaymentId: string;
     taxRateId: string;
+    taxReturnId: string;
     assetId: string;
     importedLineId: string;
     ruleId: string;
@@ -209,10 +210,10 @@ async function seedOrg(label: "Alpha" | "Bravo", saleCents: bigint, ssn: string,
         data: { entityId: entity.id, name: `${label} line of credit`, creditLimit: saleCents * 5n, startBalance: 0n, startDate: day("2026-11-01"), accountId: acct("2700"), interestAccountId: acct("7000"), bankAccountId: acct("1000") },
       });
       const scenario = await tx.forecastScenario.create({ data: { organizationId: org.id, name: `${label} busy summer`, salesBps: 300 } });
-      await tx.salesTaxSettings.create({ data: { entityId: entity.id, frequency: "MONTHLY", dueDay: 20, startDate: day("2026-10-01"), taxAccountId: acct("2200") } });
-      const taxRate = await tx.shopTaxRate.create({ data: { locationId: location.id, fromDate: day("2026-10-01"), rateMilli: 7000 } });
+      const taxReturn = await tx.salesTaxSettings.create({ data: { entityId: entity.id, frequency: "MONTHLY", dueDay: 20, startDate: day("2026-10-01"), taxAccountId: acct("2200") } });
+      const taxRate = await tx.shopTaxRate.create({ data: { locationId: location.id, settingsId: taxReturn.id, fromDate: day("2026-10-01"), rateMilli: 7000 } });
       // October filed with nothing to pay, so undoing it is something an intruder could try.
-      await tx.salesTaxFiling.create({ data: { entityId: entity.id, periodStart: day("2026-10-01"), periodEnd: day("2026-10-31"), collected: 0n, paid: 0n, paidOn: day("2026-11-20") } });
+      await tx.salesTaxFiling.create({ data: { entityId: entity.id, settingsId: taxReturn.id, periodStart: day("2026-10-01"), periodEnd: day("2026-10-31"), collected: 0n, paid: 0n, paidOn: day("2026-11-20") } });
       const fixedAsset = await tx.fixedAsset.create({
         data: {
           entityId: entity.id,
@@ -273,6 +274,7 @@ async function seedOrg(label: "Alpha" | "Bravo", saleCents: bigint, ssn: string,
           scenarioId: scenario.id,
           checkPaymentId: checkPayment.id,
           taxRateId: taxRate.id,
+          taxReturnId: taxReturn.id,
           assetId: fixedAsset.id,
           importedLineId: importedLine.id,
           ruleId: rule.id,

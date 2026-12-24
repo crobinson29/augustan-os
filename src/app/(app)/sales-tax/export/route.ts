@@ -6,14 +6,15 @@ import { requireMember } from "@/lib/session";
 import { effectiveRate, formatTaxRate } from "@/modules/finance/sales-tax";
 import { salesTaxCsvRows } from "@/modules/finance/sales-tax-data";
 
-/** One sales tax period per shop as a CSV, for filling in the return: ?entity=&period=<first day>. Audited. */
+/** One sales tax period per shop as a CSV, for filling in the return: ?entity=&return=&period=<first day>. Audited. */
 export async function GET(request: Request) {
   const { organization, user } = await requireMember();
   const url = new URL(request.url);
   const entityId = url.searchParams.get("entity") ?? "";
   const period = url.searchParams.get("period") ?? "";
   const today = new Date().toISOString().slice(0, 10);
-  const found = /^\d{4}-\d{2}-\d{2}$/.test(period) ? await salesTaxCsvRows(organization.id, entityId, period, today) : null;
+  const returnId = url.searchParams.get("return") || null;
+  const found = /^\d{4}-\d{2}-\d{2}$/.test(period) ? await salesTaxCsvRows(organization.id, entityId, returnId, period, today) : null;
   if (!found) return new Response("Not found", { status: 404 });
   const { page, row } = found;
   const amount = (c: bigint | null) => (c === null ? "" : toDecimalString(money(c, page.entity.currency)));
@@ -32,12 +33,13 @@ export async function GET(request: Request) {
     action: "export",
     objectType: "SalesTaxPeriod",
     objectId: page.entity.id,
-    after: { period: row.period.start },
+    after: { return: page.settings?.id ?? null, period: row.period.start },
   });
+  const title = page.returns.length > 1 && page.settings ? `${page.settings.name} ${row.period.label}`.replace(/["\\\r\n]/g, "") : `Sales tax ${row.period.label}`;
   return new Response(`\uFEFF${toCsv(rows)}`, {
     headers: {
       "Content-Type": "text/csv; charset=utf-8",
-      "Content-Disposition": `attachment; filename="Sales tax ${row.period.label}.csv"`,
+      "Content-Disposition": `attachment; filename="${title.replace(/[^\x20-\x7e]/g, "_")}.csv"; filename*=UTF-8''${encodeURIComponent(title)}.csv`,
       "Cache-Control": "private, no-store",
     },
   });

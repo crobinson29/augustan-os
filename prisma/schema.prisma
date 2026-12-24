@@ -252,7 +252,7 @@ model Entity {
   shifts             Shift[]
   timeClocks         TimeClock[]
   loans              Loan[]
-  salesTaxSettings   SalesTaxSettings?
+  salesTaxSettings   SalesTaxSettings[]
   salesTaxFilings    SalesTaxFiling[]
   fixedAssets        FixedAsset[]
   depreciationRuns   DepreciationRun[]
@@ -2180,9 +2180,14 @@ enum SalesTaxFrequency {
 }
 
 /// How a company files sales tax: one row per company, entered on the Sales tax page.
+/// One sales tax return a company files (e.g. "State" and "City" when a city tax is filed apart). Returns on the same tax
+/// account share what it collected by their rates (sales-tax.ts `splitCollected`).
 model SalesTaxSettings {
   id           String            @id @default(uuid(7)) @db.Uuid
-  entityId     String            @unique @map("entity_id") @db.Uuid
+  entityId     String            @map("entity_id") @db.Uuid
+  name         String            @default("Sales tax")
+  /// Order on the page; the first is the company's main return.
+  position     Int               @default(0)
   frequency    SalesTaxFrequency
   /// The return is due on this day of the month after the period (the month's last day when shorter).
   dueDay       Int               @map("due_day")
@@ -2193,9 +2198,13 @@ model SalesTaxSettings {
   createdAt    DateTime          @default(now()) @map("created_at")
   updatedAt    DateTime          @updatedAt @map("updated_at")
 
-  entity     Entity        @relation(fields: [entityId], references: [id], onDelete: Cascade)
-  taxAccount LedgerAccount @relation(fields: [taxAccountId], references: [id])
+  entity     Entity           @relation(fields: [entityId], references: [id], onDelete: Cascade)
+  taxAccount LedgerAccount    @relation(fields: [taxAccountId], references: [id])
+  rates      ShopTaxRate[]
+  filings    SalesTaxFiling[]
 
+  @@unique([entityId, name])
+  @@index([entityId, position])
   @@map("sales_tax_settings")
 }
 
@@ -2203,15 +2212,18 @@ model SalesTaxSettings {
 model ShopTaxRate {
   id          String   @id @default(uuid(7)) @db.Uuid
   locationId  String   @map("location_id") @db.Uuid
+  /// The return this rate belongs to.
+  settingsId  String   @map("settings_id") @db.Uuid
   fromDate    DateTime @map("from_date") @db.Date
   /// Thousandths of a percent (9.875% = 9875).
   rateMilli   Int      @map("rate_milli")
   createdById String?  @map("created_by_id") @db.Uuid
   createdAt   DateTime @default(now()) @map("created_at")
 
-  location Location @relation(fields: [locationId], references: [id], onDelete: Cascade)
+  location Location         @relation(fields: [locationId], references: [id], onDelete: Cascade)
+  settings SalesTaxSettings @relation(fields: [settingsId], references: [id], onDelete: Cascade)
 
-  @@unique([locationId, fromDate])
+  @@unique([locationId, settingsId, fromDate])
   @@map("shop_tax_rates")
 }
 
@@ -2220,6 +2232,7 @@ model ShopTaxRate {
 model SalesTaxFiling {
   id             String   @id @default(uuid(7)) @db.Uuid
   entityId       String   @map("entity_id") @db.Uuid
+  settingsId     String   @map("settings_id") @db.Uuid
   periodStart    DateTime @map("period_start") @db.Date
   periodEnd      DateTime @map("period_end") @db.Date
   /// Tax collected in the period when it was filed, in cents.
@@ -2233,11 +2246,13 @@ model SalesTaxFiling {
   createdById    String?  @map("created_by_id") @db.Uuid
   createdAt      DateTime @default(now()) @map("created_at")
 
-  entity       Entity        @relation(fields: [entityId], references: [id], onDelete: Cascade)
-  entry        JournalEntry? @relation("SalesTaxFilingEntry", fields: [entryId], references: [id])
-  matchedEntry JournalEntry? @relation("SalesTaxFilingMatched", fields: [matchedEntryId], references: [id])
+  entity       Entity           @relation(fields: [entityId], references: [id], onDelete: Cascade)
+  settings     SalesTaxSettings @relation(fields: [settingsId], references: [id], onDelete: Cascade)
+  entry        JournalEntry?    @relation("SalesTaxFilingEntry", fields: [entryId], references: [id])
+  matchedEntry JournalEntry?    @relation("SalesTaxFilingMatched", fields: [matchedEntryId], references: [id])
 
-  @@unique([entityId, periodStart])
+  @@unique([settingsId, periodStart])
+  @@index([entityId])
   @@map("sales_tax_filings")
 }
 

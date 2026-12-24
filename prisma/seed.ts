@@ -152,7 +152,7 @@ async function ensureDemoSalesTax() {
     where: { organization: { slug: DEMO_SLUG } },
     include: { accounts: { select: { id: true, code: true } }, locations: { select: { id: true } }, salesTaxSettings: { select: { id: true } } },
   });
-  if (!entity || entity.salesTaxSettings) return;
+  if (!entity || entity.salesTaxSettings.length > 0) return;
   const taxAccount = entity.accounts.find((a) => a.code === "2200")?.id;
   if (!taxAccount) return;
   const day = (d: string) => new Date(`${d}T00:00:00Z`);
@@ -169,12 +169,12 @@ async function ensureDemoSalesTax() {
   const byMemo = new Map(payments.map((p) => [p.memo, p]));
   await db.$transaction(async (tx) => {
     const settings = await tx.salesTaxSettings.create({ data: { entityId: entity.id, frequency: "MONTHLY", dueDay: 20, startDate: day(DEMO_FIRST_DAY), taxAccountId: taxAccount } });
-    await tx.shopTaxRate.createMany({ data: entity.locations.map((l) => ({ locationId: l.id, fromDate: day(DEMO_FIRST_DAY), rateMilli: DEMO_SALES_TAX_MILLI })) });
+    await tx.shopTaxRate.createMany({ data: entity.locations.map((l) => ({ locationId: l.id, settingsId: settings.id, fromDate: day(DEMO_FIRST_DAY), rateMilli: DEMO_SALES_TAX_MILLI })) });
     const filings = months.flatMap((m) => {
       const p = byMemo.get(demoSalesTaxMemo(m.label));
       if (!p) return [];
       const paid = p.lines.reduce((s, l) => s + l.debit - l.credit, 0n);
-      return [{ entityId: entity.id, periodStart: day(m.start), periodEnd: day(m.end), collected: paid, paid, paidOn: p.date, matchedEntryId: p.id }];
+      return [{ entityId: entity.id, settingsId: settings.id, periodStart: day(m.start), periodEnd: day(m.end), collected: paid, paid, paidOn: p.date, matchedEntryId: p.id }];
     });
     await tx.salesTaxFiling.createMany({ data: filings });
     await recordAudit(tx, {
