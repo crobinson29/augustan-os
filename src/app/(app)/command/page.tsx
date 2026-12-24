@@ -12,6 +12,9 @@ import { loadScope } from "@/modules/finance/report-data";
 import { isToolName, runTool, type ToolInput, type ToolResult } from "@/modules/finance/tools";
 import { ask, clearHistory } from "./actions";
 
+// A question can fetch from the POS (the payroll hours check): within Vercel Hobby's limit.
+export const maxDuration = 60;
+
 export default function CommandPage({ searchParams }: PageProps<"/command">) {
   return (
     <>

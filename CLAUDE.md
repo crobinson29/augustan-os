@@ -1361,3 +1361,26 @@ Settings → Organization edits what onboarding created. Rules in [org-settings.
 - **Members** (admins; owners only for owners; never yourself; never the last owner, `memberChangeProblem`): change role or
   **Remove**. Removing deletes the membership and their email subscriptions here, and signs them out everywhere when they belong
   to no other organization. Their past work stays.
+
+## Ask Augustan v2: payroll hours, what's connected, data coverage (2026-12-23, user request)
+
+Ask Augustan now pulls and checks source data instead of only showing reports, and never shows missing data as zero.
+- **`payroll_hours`** ("pull payroll data from the POS", "last week's hours"; tools-payroll.ts, pure rules in
+  [pos-hours.ts](src/modules/payroll/pos-hours.ts), tests in `tests/pos-hours.test.ts`, data in pos-hours-data.ts): reads the POS's
+  time entries (Toast labor API, read-only: `ToastClient.timeEntries` / `employees`; Square time cards are reported as not supported)
+  for each linked shop, with no week given the **last completed week** (Mon–Sun, said in the answer, `lastCompletedWeek`). Matches people
+  by email, then name (`matchStaff`) and sets POS hours against Augustan timecards, the schedule and a pay run whose period or week is
+  exactly the period (`payRunFor`; otherwise it says which dates to ask for). Exceptions (`checkHours`): shops whose entries didn't come
+  in ("missing, not zero"; totals leave them out and status is **incomplete**), open clock-ins, POS people not in Augustan, differences
+  over 15 minutes, over 40 hours, unapproved timecards. Estimated wages for admins/owners only. Nothing read at all → status
+  **unavailable**, the reason, a next step and Augustan's own timecard hours (`totals.timecardsAll`). Always notes POS time entries
+  aren't the finished payroll.
+- **`data_sources`** ("what's connected"; [data-sources.ts](src/modules/finance/data-sources.ts), tests in `tests/data-sources.test.ts`):
+  POS, bank feed, imports, timecards, pay runs, with dates covered and anything older than 3 days flagged stale.
+- **`ToolResult`** gained `status` (complete / incomplete / unavailable), `dataUsed` (source, dates, ok / missing / problem), `nextStep`
+  and `question`; `ToolResultCard` shows a badge, "Next step:" and a "Data used" list. Period tools (P&L, ratios, compare, budget,
+  break-even, what-if, trends) go through `applyCoverage` in runTool: a period with no entries says so instead of $0, gaps from the
+  completeness checks mark it incomplete. The schedule tool says when no schedule exists.
+- AI mode's system prompt adds the same rules (intent, use `data_sources` first, never zero, explain + next step + one question).
+- Chat pages have `maxDuration = 60` (POS calls). Checked end to end against a fake labor POS on 127.0.0.1 (all four shops, planted
+  difference, open clock-in, unknown person; one shop answering 500; not connected; empty period).

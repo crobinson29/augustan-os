@@ -12,7 +12,24 @@ export function ToolResultCard({ result, label }: { result: ToolResult; label?: 
     <article className="rounded-lg border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-950">
       {label ? <AnswerLabel kind="calculated" /> : null}
       <h2 className="text-sm font-semibold">{result.title}</h2>
+      {result.status === "incomplete" || result.status === "unavailable" ? (
+        <p
+          role="status"
+          className={`mt-2 inline-block rounded px-2 py-0.5 text-xs font-semibold ${
+            result.status === "unavailable" ? "bg-zinc-100 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-200" : "bg-amber-50 text-amber-800 dark:bg-amber-950 dark:text-amber-300"
+          }`}
+        >
+          {result.status === "unavailable" ? "Data not available" : "Incomplete data"}
+        </p>
+      ) : null}
       <p className="mt-2 whitespace-pre-line text-base">{result.answer}</p>
+      {result.question ? <p className="mt-2 text-sm font-medium">{result.question}</p> : null}
+      {result.nextStep ? (
+        <p className="mt-2 text-sm text-zinc-700 dark:text-zinc-300">
+          <span className="font-medium">Next step: </span>
+          {result.nextStep}
+        </p>
+      ) : null}
 
       {result.figures.length > 0 ? (
         <dl className="mt-4 grid gap-x-6 gap-y-2 text-sm sm:grid-cols-2">
@@ -91,6 +108,28 @@ export function ToolResultCard({ result, label }: { result: ToolResult; label?: 
             <li key={n}>{n}</li>
           ))}
         </ul>
+      ) : null}
+
+      {result.dataUsed && result.dataUsed.length > 0 ? (
+        <div className="mt-4 text-xs">
+          <p className="font-medium text-zinc-600 dark:text-zinc-400">Data used</p>
+          <ul className="mt-1 flex flex-col gap-0.5">
+            {result.dataUsed.map((d) => (
+              <li key={d.name} className="flex gap-2">
+                <span
+                  aria-hidden
+                  className={d.status === "ok" ? "text-green-700 dark:text-green-400" : d.status === "error" ? "text-red-700 dark:text-red-400" : "text-amber-700 dark:text-amber-400"}
+                >
+                  {d.status === "ok" ? "✓" : d.status === "error" ? "✕" : "!"}
+                </span>
+                <span>
+                  <span className="font-medium">{d.name}</span>
+                  <span className="sr-only"> ({d.status === "ok" ? "complete" : d.status === "partial" ? "partly there" : d.status})</span>: {d.detail}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
       ) : null}
 
       {result.method || result.sources.length > 0 ? (

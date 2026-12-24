@@ -364,3 +364,24 @@ describe("what needs attention", () => {
     expect(exampleQuestions[0]).toBe("What needs attention?");
   });
 });
+
+describe("payroll hours and what's connected", () => {
+  test("\"pull payroll data\" asks for source data, not the payroll % of sales", () => {
+    expect(ask("can you pull payroll data from Toast?")).toMatchObject({ tool: "payroll_hours", input: {}, understood: "Payroll hours check · last completed week (no week given) · all shops" });
+    expect(ask("pull last week's payroll hours from the POS")).toMatchObject({ tool: "payroll_hours", input: { period: "last week" } });
+    expect(ask("check the hours worked against the timecards for 2026-11-29 to 2026-12-12")).toMatchObject({ tool: "payroll_hours", input: { period: "2026-11-29 to 2026-12-12" } });
+    expect(ask("who clocked in this week?")).toMatchObject({ tool: "payroll_hours", input: { period: "this week" } });
+    expect(ask("reconcile weekly payroll")).toMatchObject({ tool: "payroll_hours" });
+  });
+  test("other payroll and labor questions keep their tools", () => {
+    expect(ask("payroll % in July")).toMatchObject({ tool: "cost_ratios" });
+    expect(ask("are we over budget on payroll this year?")).toMatchObject({ tool: "budget_vs_actual" });
+    expect(ask("is next week's schedule over the labor target?")).toMatchObject({ tool: "scheduled_labor" });
+    expect(ask("how many hours are scheduled next week")).toMatchObject({ tool: "scheduled_labor" });
+  });
+  test("what's connected", () => {
+    expect(ask("what's connected?")).toMatchObject({ tool: "data_sources", input: {} });
+    expect(ask("what data do you have?")).toMatchObject({ tool: "data_sources" });
+    expect(ask("is the POS connected?")).toMatchObject({ tool: "data_sources" });
+  });
+});

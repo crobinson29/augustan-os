@@ -140,6 +140,25 @@ export class ToastClient extends PosHttpClient implements PosSource {
     return (await res.json()) as T;
   }
 
+  /**
+   * Time entries (clock in / out) for one shop, raw, for each range (Toast allows up to 30 days a request;
+   * ISO dates with milliseconds and offset). Needs the labor:read scope (in standard API access).
+   */
+  async timeEntries(restaurantGuid: string, ranges: readonly { start: string; end: string }[]): Promise<unknown[]> {
+    const all: unknown[] = [];
+    for (const r of ranges) {
+      const batch = await this.get<unknown>("/labor/v1/timeEntries", restaurantGuid, { startDate: r.start, endDate: r.end });
+      if (!Array.isArray(batch)) throw new ToastApiError("The POS time entries answer wasn't a list.");
+      all.push(...batch);
+    }
+    return all;
+  }
+
+  /** The shop's employees, raw (labor.employees:read scope, in standard API access). */
+  async employees(restaurantGuid: string): Promise<unknown> {
+    return this.get<unknown>("/labor/v1/employees", restaurantGuid, {});
+  }
+
   /** Checks the credentials work (signs in). */
   async check(): Promise<void> {
     this.token = null;

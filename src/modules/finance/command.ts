@@ -44,16 +44,18 @@ const toolTitles: Record<ToolName, string> = {
   sales_tax: "Sales tax",
   fixed_assets: "Fixed assets",
   expense_review: "Expenses to review",
+  payroll_hours: "Payroll hours check",
+  data_sources: "What's connected",
 };
 
 /** Tools that always look at today's state for the whole business: no period or shop. */
-const asOfTodayTools: ToolName[] = ["cash_runway", "sales_forecast", "bills_due", "cash_forecast", "menu_costs", "purchase_orders", "expiring_documents", "loans", "sales_tax", "fixed_assets"];
+const asOfTodayTools: ToolName[] = ["data_sources", "cash_runway", "sales_forecast", "bills_due", "cash_forecast", "menu_costs", "purchase_orders", "expiring_documents", "loans", "sales_tax", "fixed_assets"];
 /** Tools that look at every shop together and read their own period ("next week", a day, a year). */
-const ownPeriodTools: ToolName[] = ["daily_sales", "scheduled_labor", "vendor_1099", "expense_review"];
+const ownPeriodTools: ToolName[] = ["daily_sales", "scheduled_labor", "vendor_1099", "expense_review", "payroll_hours"];
 const weekWords = /\b(?:this|next|last|previous|current) week\b/;
 
 /** Tools that look at one shop or all shops together, so they can't compare named shops. */
-const oneShopTools: ToolName[] = ["what_if", "break_even", "cash_runway", "sales_forecast", "franchise_fees", "daily_sales", "bills_due", "cash_forecast", "scheduled_labor", "menu_costs", "purchase_orders", "expiring_documents", "vendor_1099", "loans", "sales_tax", "fixed_assets", "expense_review"];
+const oneShopTools: ToolName[] = ["payroll_hours", "data_sources", "what_if", "break_even", "cash_runway", "sales_forecast", "franchise_fees", "daily_sales", "bills_due", "cash_forecast", "scheduled_labor", "menu_costs", "purchase_orders", "expiring_documents", "vendor_1099", "loans", "sales_tax", "fixed_assets", "expense_review"];
 const compareWords = /\bcompar(?:e|ed|ing|ison)\b|\bside by side\b|\bshop by shop\b|\beach shop\b|\bevery shop\b/;
 
 /** Example questions, one or two per tool, shown when a question isn't understood. */
@@ -79,11 +81,20 @@ export const exampleQuestions = [
   "Any late deliveries?",
   "Is any insurance expiring?",
   "Who needs a 1099 this year?",
+  "Pull last week's payroll hours from the POS",
+  "What's connected?",
 ];
 
 // Which tool a question is about, checked in this order (the first match wins), so that
 // "what if food costs rise 8%" is a what-if, not a cost ratio question.
 const toolRules: [ToolName, RegExp][] = [
+  // What Augustan is connected to, and the payroll hours check (POS time entries), first: "pull payroll data
+  // from the POS" asks for source data to be fetched and checked, not the payroll % of sales.
+  ["data_sources", /\bwhat(?:'s| is| are)? (?:connected|linked|integrated|set up)\b|\bwhat data (?:do you|does augustan|can you) (?:have|see|access)\b|\bintegrations?\b|\bdata sources?\b|\bis (?:the |my |our )?(?:pos|toast|square|bank feed|bank) (?:connected|linked|working|set up)\b|\bconnections?\b/],
+  [
+    "payroll_hours",
+    /^(?!.*(?:budget|target|percent|ratio|%|schedul|next week)).*(?:\btime ?(?:entries|entry|cards?|sheets?)\b|\bclock(?:ed|ing|s)? (?:in|out)\b|\bclock-?ins?\b|\bpunch(?:es|ed)?\b|\bhours worked\b|\bworked hours\b|\b(?:pull|get|fetch|grab|bring in|import|download|retrieve|show me)\b.*\b(?:payroll|hours)\b|\bpayroll\b.*\b(?:from|in|out of) (?:the |our )?(?:pos|toast|square|registers?|tills?)\b|\b(?:reconcile|reconciling|reconciliation|check|verify|match)\b.*\b(?:payroll|hours|timecards?)\b|\bpayroll\b.*\b(?:this|last|previous|past) (?:week|pay ?period)\b|\b(?:this|last|previous) (?:week|pay ?period)'?s? payroll\b|\bpay ?period\b|\bweekly payroll\b|\bpayroll (?:data|hours|prep(?:aration)?)\b)/,
+  ],
   // Module 9 tools with words of their own, before the general ones.
   ["expense_review", /\b(?:log|categori[sz]e|code|book|enter|record)\b.*\b(?:expenses?|charges?|transactions?|spending)\b|\breview queue\b|\buncategori[sz]ed\b|\bunposted\b/],
   ["fixed_assets", /\bfixed assets?\b|\bdepreciat(?:e|ed|ion|ing)\b|\bequipment\b.*\b(?:worth|value)\b|\bassets? register\b/],
@@ -248,7 +259,11 @@ export function interpretCommand<T extends ShopOption>(
   if (ownPeriodTools.includes(tool)) {
     const own: ToolInput = {};
     const week = weekWords.exec(text)?.[0];
-    if (tool === "scheduled_labor" && week) own.period = week;
+    if (tool === "payroll_hours") {
+      if (week) own.period = week.replace(/^(?:previous|current)/, (w) => (w === "previous" ? "last" : "this"));
+      else if (period) own.period = period.from === period.to ? period.from : `${period.from} to ${period.to}`;
+      else if (followUp?.tool === tool && followUp.input.period) own.period = followUp.input.period;
+    } else if (tool === "scheduled_labor" && week) own.period = week;
     else if (tool === "scheduled_labor" && period) own.period = `week of ${period.from}`;
     else if (period) own.period = tool === "daily_sales" && period.from === period.to ? period.from : `${period.from} to ${period.to}`;
     else if (followUp?.tool === tool && followUp.input.period) own.period = followUp.input.period;
@@ -287,6 +302,7 @@ export function describeToolCall(tool: ToolName, input: ToolInput, shops: readon
   if (ownPeriodTools.includes(tool)) {
     const text = input.period?.trim() ?? "";
     if (tool === "scheduled_labor") return `${parts[0]} · ${text || "this week"}`;
+    if (tool === "payroll_hours") return `${parts[0]} · ${text || "last completed week (no week given)"} · all shops`;
     const read = text ? parsePeriod(text, today) : null;
     const fallback = tool === "daily_sales" ? "latest day" : tool === "expense_review" ? "everything waiting" : "this year";
     const day = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric", timeZone: "UTC" });

@@ -69,7 +69,11 @@ import { NO_CHANGES } from "./forecast";
 import { loadCashForecast } from "./forecast-data";
 import { openBills } from "@/modules/operations/bill-pay-data";
 import { businessTools } from "./tools-business";
+import { payrollTools } from "./tools-payroll";
 import { isInputError, parsePercentChange, parsePeriod, parseShop, parseShops, type Period, type ShopOption } from "./tool-inputs";
+import { applyCoverage, type PeriodCoverage } from "./data-sources";
+import { loadCompleteness } from "./completeness-data";
+import { notClosingEntry } from "./year-end";
 
 // ─── Shapes ─────────────────────────────────────────────────────────────────
 
@@ -96,7 +100,20 @@ export type ToolResult = {
   notes?: string[];
   /** A side-by-side table, e.g. one column per shop when comparing shops. */
   table?: ToolTable;
+  /**
+   * Whether the data behind the answer was all there. "incomplete": something is missing (listed in
+   * dataUsed); "unavailable": nothing to answer from. Missing data is never shown as zero. Absent = complete.
+   */
+  status?: "complete" | "incomplete" | "unavailable";
+  /** Each source the answer used: what, which dates or shops, and whether it was all there. */
+  dataUsed?: DataSource[];
+  /** What to do next when something is missing. */
+  nextStep?: string;
+  /** A specific question for the person, only when the answer can't go on without it. */
+  question?: string;
 };
+
+export type DataSource = { name: string; detail: string; status: "ok" | "partial" | "missing" | "error" };
 
 export type ToolTable = {
   columns: string[];
@@ -890,7 +907,7 @@ const trendsTool: Tool = {
 
 // ─── The list ───────────────────────────────────────────────────────────────
 
-const tools: Tool[] = [profitAndLoss, costRatios, breakEven, whatIfTool, runway, forecast, franchiseFees, budgetTool, compareTool, attentionTool, trendsTool, ...businessTools];
+const tools: Tool[] = [profitAndLoss, costRatios, breakEven, whatIfTool, runway, forecast, franchiseFees, budgetTool, compareTool, attentionTool, trendsTool, ...businessTools, ...payrollTools];
 export type ToolName =
   | "profit_and_loss"
   | "cost_ratios"
@@ -914,7 +931,9 @@ export type ToolName =
   | "loans"
   | "sales_tax"
   | "fixed_assets"
-  | "expense_review";
+  | "expense_review"
+  | "payroll_hours"
+  | "data_sources";
 
 /** What each tool does and takes, without the code: safe to show on any page. */
 export const toolList: ToolInfo[] = tools.map(({ name, title, description, examples, params }) => ({ name, title, description, examples, params }));
@@ -934,5 +953,34 @@ export async function runTool(name: string, input: ToolInput): Promise<ToolResul
   const scope = await loadScope(organization.id, input.entity || "all");
   if (!scope) return { error: "There are no companies set up yet." };
   if (scope.problem) return { error: scope.problem };
-  return tool.run({ scope, today: new Date(), organizationId: organization.id, role }, input);
+  const today = new Date();
+  const result = await tool.run({ scope, today, organizationId: organization.id, role }, input);
+  if ("error" in result || !PERIOD_TOOLS.includes(tool.name)) return result;
+  return applyCoverage(result, await periodCoverage(scope, tool.name, input, today));
+}
+
+/** Tools that answer from the books for a period: each answer says what the books hold for it (data-sources.ts). */
+const PERIOD_TOOLS: ToolName[] = ["profit_and_loss", "cost_ratios", "compare_shops", "budget_vs_actual", "break_even", "what_if", "trends"];
+
+async function periodCoverage(scope: ReportScope, name: ToolName, input: ToolInput, today: Date): Promise<PeriodCoverage> {
+  const typed = input.period?.trim() ? parsePeriod(input.period, today) : null;
+  const period: Period =
+    typed && !isInputError(typed) ? typed : name === "trends" ? (parsePeriod("last 12 months", today) as Period) : lastMonth(today);
+  const where = { entityId: { in: scope.entityIds }, date: { gte: new Date(`${period.from}T00:00:00Z`), lte: new Date(`${period.to}T00:00:00Z`) }, ...notClosingEntry };
+  const [entries, first, last, completeness] = await Promise.all([
+    db.journalEntry.count({ where }),
+    db.journalEntry.findFirst({ where: { entityId: { in: scope.entityIds } }, orderBy: { date: "asc" }, select: { date: true } }),
+    db.journalEntry.findFirst({ where: { entityId: { in: scope.entityIds } }, orderBy: { date: "desc" }, select: { date: true } }),
+    loadCompleteness(scope, period.from, period.to, today),
+  ]);
+  // One shop asked about: its own gaps and the company-wide ones (bank imports), not the other shops'.
+  const shop = input.shop?.trim() && scope.locations ? parseShop(input.shop, scope.locations) : null;
+  const otherShops = shop && !isInputError(shop) ? (scope.locations ?? []).filter((l) => l.id !== shop.id).map((l) => l.name) : [];
+  const missing = completeness.missing.map((m) => m.text).filter((t) => !otherShops.some((n) => t.includes(n)));
+  return {
+    label: period.label,
+    entries,
+    books: first && last ? { from: first.date.toISOString().slice(0, 10), to: last.date.toISOString().slice(0, 10) } : null,
+    missing,
+  };
 }
