@@ -731,6 +731,9 @@ model Invoice {
   createdAt     DateTime      @default(now()) @map("created_at")
   /// Invoices only: the code in its "Pay online" link (/pay/<code>), once one is made.
   payToken      String?       @unique @map("pay_token")
+  /// "quickbooks": an open invoice or unpaid bill brought over from QuickBooks with its balance already in the books,
+  /// so it has no entry of its own (entryId null while OPEN) and can't be voided, only paid.
+  openingSource String?       @map("opening_source")
   updatedAt     DateTime      @updatedAt @map("updated_at")
 
   entity          Entity              @relation(fields: [entityId], references: [id], onDelete: Cascade)

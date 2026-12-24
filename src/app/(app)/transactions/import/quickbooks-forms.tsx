@@ -15,6 +15,7 @@ import {
   previewQbJournal,
   type QbState,
 } from "./quickbooks-actions";
+import { commitQbOpen, previewQbOpen, type QbOpenState } from "./quickbooks-open-actions";
 
 type AccountOption = {
   id: string;
@@ -57,14 +58,24 @@ export function QuickBooksImport(props: Props) {
       <Restartable
         render={(restart) => <JournalStep {...props} onRestart={restart} />}
       />
+      <Restartable
+        render={(restart) => (
+          <OpenItemsStep
+            entityId={props.entityId}
+            currency={props.currency}
+            onRestart={restart}
+          />
+        )}
+      />
       <p className="text-xs text-zinc-500">
         Only starting fresh from a date instead of bringing the history? Use{" "}
         <Link href="/accounts/opening-balances" className="underline">
           Opening balances → Fill from QuickBooks
         </Link>{" "}
-        with a trial balance. Don&apos;t do both for the same dates. Open
-        invoices and bills come across as the balances of accounts receivable
-        and payable, not as separate invoices. A sample file to try is in{" "}
+        with a trial balance. Don&apos;t do both for the same dates. The
+        transactions bring over what customers owe you and what you owe
+        vendors as account balances; step 4 adds the open invoices and bills
+        themselves, so you can collect and pay them here. A sample file to try is in{" "}
         <code>docs/samples/quickbooks-journal-sample.csv</code>.
       </p>
     </div>
@@ -86,15 +97,17 @@ function Restartable({
  * file as text, kept in a hidden field, so the confirm step reads exactly the rows previewed.
  * It submits by hand, because React empties a form's inputs after an action finishes.
  */
+type StepState = QbState & QbOpenState;
+
 function useSteps(
-  preview: (s: QbState, f: FormData) => Promise<QbState>,
-  commit: (s: QbState, f: FormData) => Promise<QbState>,
+  preview: (s: StepState, f: FormData) => Promise<StepState>,
+  commit: (s: StepState, f: FormData) => Promise<StepState>,
 ) {
-  const [shown, previewAction, previewing] = useActionState<QbState, FormData>(
+  const [shown, previewAction, previewing] = useActionState<StepState, FormData>(
     preview,
     {},
   );
-  const [result, commitAction, committing] = useActionState<QbState, FormData>(
+  const [result, commitAction, committing] = useActionState<StepState, FormData>(
     commit,
     {},
   );
@@ -112,7 +125,7 @@ function useSteps(
     startTransition(() => commitAction(data));
   }
   return {
-    shown: previewed ? shown : ({} as QbState),
+    shown: previewed ? shown : ({} as StepState),
     result,
     previewing,
     committing,
@@ -122,7 +135,7 @@ function useSteps(
   };
 }
 
-function Hidden({ state }: { state: QbState }) {
+function Hidden({ state }: { state: { csv?: string; fileName?: string } }) {
   return state.csv ? (
     <>
       <input type="hidden" name="csv" value={state.csv} />
@@ -649,6 +662,166 @@ function AccountOptions({ accounts }: { accounts: AccountOption[] }) {
         </optgroup>
       );
     },
+  );
+}
+
+// ─── 4. Open invoices and unpaid bills ──────────────────────────────────────
+
+function OpenItemsStep({
+  entityId,
+  currency,
+  onRestart,
+}: {
+  entityId: string;
+  currency: string;
+  onRestart: () => void;
+}) {
+  const s = useSteps(previewQbOpen, commitQbOpen);
+  const fmt = (c: string) => formatMoney(money(BigInt(c), currency));
+  if (s.result.done)
+    return (
+      <Done
+        title="4. Open invoices and unpaid bills"
+        message={s.result.done}
+        href={s.shown.kind === "bill" ? "/bills" : "/invoices"}
+        link={s.shown.kind === "bill" ? "See bills" : "See invoices"}
+        onRestart={onRestart}
+      />
+    );
+  const rows = s.shown.rows;
+  const adding = rows?.filter((r) => r.action === "new") ?? [];
+  const noun = s.shown.kind === "bill" ? "bill" : "invoice";
+  const differs =
+    s.shown.booksBalance != null &&
+    s.shown.fileTotal != null &&
+    s.shown.booksBalance !== s.shown.fileTotal;
+  return (
+    <form
+      onSubmit={s.onSubmit}
+      onChange={() => s.setPreviewed(false)}
+      className={cardClass}
+    >
+      <h2 className="text-sm font-semibold">
+        4. Open invoices and unpaid bills
+      </h2>
+      <input type="hidden" name="entityId" value={entityId} />
+      <Hidden state={s.shown} />
+      <div className="grid gap-4 sm:grid-cols-3">
+        <Field label="These are">
+          <select name="kind" defaultValue="" className={inputClass}>
+            <option value="">From the file</option>
+            <option value="invoice">Open invoices (customers owe you)</option>
+            <option value="bill">Unpaid bills (you owe vendors)</option>
+          </select>
+        </Field>
+        <div className="sm:col-span-2">
+          <Field
+            label="Open Invoices or Unpaid Bills report"
+            hint="In QuickBooks: Reports → Open Invoices (or Unpaid Bills, or A/R / A/P Aging Detail) → Export. Each becomes an invoice or bill here with what is still owed. Nothing is posted: the transactions (step 3) or opening balances already put these amounts in the books."
+          >
+            <input
+              name="file"
+              type="file"
+              accept={fileAccept}
+              required
+              className={`${inputClass} py-1.5`}
+            />
+          </Field>
+        </div>
+      </div>
+      <div>
+        <button
+          type="submit"
+          disabled={s.previewing}
+          className={rows ? secondaryClass : buttonClass}
+        >
+          {s.previewing ? "Reading…" : rows ? "Preview again" : "Preview"}
+        </button>
+      </div>
+      <FormError message={s.shown.error} />
+      <Problems problems={s.shown.problems} />
+      {rows && !s.previewing ? (
+        <>
+          <p className="text-sm">
+            Still owed in the file: <strong>{fmt(s.shown.fileTotal ?? "0")}</strong>
+            {s.shown.booksBalance != null ? (
+              <>
+                {" "}· account {s.shown.controlCode} in the books today:{" "}
+                <strong>{fmt(s.shown.booksBalance)}</strong>
+              </>
+            ) : null}
+          </p>
+          {differs ? (
+            <p className="rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-200">
+              These don&apos;t match. That&apos;s fine if the report is as of a
+              different date, or some items are already here; otherwise import
+              the transactions (or opening balances) first, so the books hold
+              these amounts.
+            </p>
+          ) : null}
+          <div className="max-h-96 overflow-auto rounded-lg border border-zinc-200 dark:border-zinc-800">
+            <table className="w-full text-sm">
+              <thead className="text-left text-xs text-zinc-500">
+                <tr>
+                  <th className="px-3 py-2 font-medium">Name</th>
+                  <th className="py-2 pr-3 font-medium">Number</th>
+                  <th className="py-2 pr-3 font-medium">Date</th>
+                  <th className="py-2 pr-3 font-medium">Due</th>
+                  <th className="py-2 pr-3 text-right font-medium">Still owed</th>
+                  <th className="py-2 pr-3 font-medium" />
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((r, i) => (
+                  <tr
+                    key={i}
+                    className={`border-t border-zinc-100 dark:border-zinc-900 ${r.action === "already" ? "text-zinc-400" : ""}`}
+                  >
+                    <td className="px-3 py-1.5">
+                      {r.name}
+                      {r.newContact && r.action === "new" ? (
+                        <span className="text-xs text-zinc-500"> (new)</span>
+                      ) : null}
+                    </td>
+                    <td className="py-1.5 pr-3">{r.number}</td>
+                    <td className="py-1.5 pr-3">{r.date}</td>
+                    <td className="py-1.5 pr-3">{r.dueDate}</td>
+                    <td className="py-1.5 pr-3 text-right tabular-nums">
+                      {fmt(r.open)}
+                    </td>
+                    <td className="py-1.5 pr-3 text-xs">
+                      {r.action === "already" ? "Already here" : "Add"}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <FormError message={s.result.error} />
+          <div className="flex gap-3">
+            <button
+              type="button"
+              onClick={(e) => s.runCommit(e.currentTarget.form)}
+              disabled={s.committing || adding.length === 0}
+              className={buttonClass}
+            >
+              {s.committing
+                ? "Saving…"
+                : adding.length === 0
+                  ? "Nothing new"
+                  : `Bring in ${adding.length} ${noun}${adding.length === 1 ? "" : "s"}`}
+            </button>
+            <button
+              type="button"
+              onClick={onRestart}
+              className={secondaryClass}
+            >
+              Start over
+            </button>
+          </div>
+        </>
+      ) : null}
+    </form>
   );
 }
 
