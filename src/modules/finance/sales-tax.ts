@@ -249,3 +249,64 @@ export function readFiling(form: { paid: string; paidOn: string }, currency: str
     return { error: e instanceof MoneyError ? `Amount paid: ${e.message}` : "The amount paid isn't an amount." };
   }
 }
+
+// ─── More than one return on one tax account ─────────────────────────────────
+
+/** A shop's rate on a day (null before its first rate). */
+export function rateOnDay(rates: readonly RateChange[], date: string): number | null {
+  let best: RateChange | null = null;
+  for (const c of rates) if (c.fromDate <= date && (!best || c.fromDate > best.fromDate)) best = c;
+  return best?.rateMilli ?? null;
+}
+
+/**
+ * Shares an amount out by weights to the cent (largest remainder, so the parts add up exactly; ties go
+ * to the earlier part). With no weight above zero the first part takes it all. Works for negative amounts.
+ */
+export function splitCollected(amount: bigint, weights: readonly number[]): bigint[] {
+  if (weights.length === 0) return [];
+  const w = weights.map((x) => BigInt(Math.max(0, Math.round(x))));
+  const total = w.reduce((t, x) => t + x, 0n);
+  if (total === 0n) return weights.map((_, i) => (i === 0 ? amount : 0n));
+  const neg = amount < 0n;
+  const abs = neg ? -amount : amount;
+  const parts = w.map((x) => (abs * x) / total);
+  let left = abs - parts.reduce((t, x) => t + x, 0n);
+  const order = w.map((x, i) => ({ i, rem: (abs * x) % total })).sort((a, b) => (a.rem === b.rem ? a.i - b.i : a.rem > b.rem ? -1 : 1));
+  for (const o of order) {
+    if (left === 0n) break;
+    parts[o.i] += 1n;
+    left -= 1n;
+  }
+  return neg ? parts.map((p) => -p) : parts;
+}
+
+export type ReturnRates = { id: string; rates: ReadonlyMap<string, readonly RateChange[]> };
+
+/**
+ * One return's part of the tax collected when several returns use the same tax account: each shop-day's
+ * tax is shared out by the returns' rates for that shop on that day (`index` is this return's place in
+ * `returns`, in page order). Tax on lines without a shop ("none"), and days no return has a rate for,
+ * go to the first return.
+ */
+export function returnShare(days: ReadonlyMap<string, ReadonlyMap<string, DayTax>>, returns: readonly ReturnRates[], index: number): Map<string, Map<string, DayTax>> {
+  const out = new Map<string, Map<string, DayTax>>();
+  for (const [shop, byDay] of days) {
+    const mine = new Map<string, DayTax>();
+    for (const [date, d] of byDay) {
+      const weights = shop === "none" ? [] : returns.map((r) => rateOnDay(r.rates.get(shop) ?? [], date) ?? 0);
+      const collected = returns.length <= 1 ? d.collected : shop === "none" ? (index === 0 ? d.collected : 0n) : splitCollected(d.collected, weights)[index];
+      mine.set(date, { netSales: d.netSales, collected });
+    }
+    out.set(shop, mine);
+  }
+  return out;
+}
+
+/** A return's name: 1–40 characters, e.g. "State sales tax" or "City tax". */
+export function readReturnName(text: string): string | { error: string } {
+  const name = text.trim().replace(/\s+/g, " ");
+  if (!name) return { error: "Give the return a name, like \"State sales tax\" or \"City tax\"." };
+  if (name.length > 40) return { error: "Keep the name to 40 characters." };
+  return name;
+}

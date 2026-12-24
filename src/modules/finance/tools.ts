@@ -64,7 +64,7 @@ import {
 } from "./trends";
 import { compareShops, type CompareRowKey } from "./shop-compare";
 import { billFindings, billsDue, cashFindings, documentFindings, salesTaxFindings } from "./business-findings";
-import { loadSalesTax } from "./sales-tax-data";
+import { loadSalesTaxReturns } from "./sales-tax-data";
 import { NO_CHANGES } from "./forecast";
 import { loadCashForecast } from "./forecast-data";
 import { openBills } from "@/modules/operations/bill-pay-data";
@@ -549,17 +549,19 @@ const attentionTool: Tool = {
         where: { organizationId: organizationId, expiresOn: { not: null } },
         select: { id: true, title: true, kind: true, expiresOn: true, contact: { select: { name: true } }, entity: { select: { name: true } } },
       }),
-      loadSalesTax(organizationId, scope.entityIds[0], todayText).catch(() => null),
+      loadSalesTaxReturns(organizationId, scope.entityIds[0], todayText).catch(() => []),
     ]);
-    const taxReturns = (salesTax?.periods ?? [])
+    const taxReturns = salesTax.flatMap((page) =>
+      page.periods
       .filter((r) => !r.filing && r.status.kind !== "open")
       .map((r) => ({
-        label: r.period.label,
+        label: salesTax.length > 1 ? `${page.settings.name}, ${r.period.label}` : r.period.label,
         due: "due" in r.status ? r.status.due : "",
         collected: r.collected,
         late: r.status.kind === "late",
         offShops: r.shops.filter((s) => s.figures.check === "low" || s.figures.check === "high").map((s) => s.name),
-      }));
+      })),
+    );
 
     const findings = sortFindings([
       ...billFindings(billsDue(bills, todayText), fmt),

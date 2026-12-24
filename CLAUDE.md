@@ -892,8 +892,16 @@ Eight more read-only tools in [tools-business.ts](src/modules/finance/tools-busi
 - Demo: 7% on every demo sale (`DEMO_SALES_TAX_MILLI`; card and cash sales now carry a 2200 line, so bank and cash balances are
   higher than before; net sales unchanged), paid on the 20th of the next month per shop; seed files Dec 2024 to Oct 2026 as
   matched returns, November 2026 is left to file. Deleting a company must delete its filings and settings first (the demo reset does).
-- Not done: state return forms or e-filing, tax-exempt sales by item (needs item-level POS data), use tax, more than one tax
-  account (e.g. separate city tax), state-only holidays.
+- **More than one return** (2026-12-24; migration `sales_tax_returns`): a company can have several returns (`SalesTaxSettings` rows with
+  `name` and `position`; the first is its main return), e.g. a city tax filed apart from the state's. Each keeps its own frequency, due
+  day, start, tax account, shop rates (`ShopTaxRate.settingsId`) and filings (`SalesTaxFiling.settingsId`, unique per return and period).
+  Tabs on Sales tax and its settings (`return-tabs.tsx`, `?return=<id>`, "+ Add a return" = `?return=new`, admins); a return with no
+  filings can be deleted. Every form carries `return`. When returns share a tax account, each shop-day's tax there is shared out by
+  their rates that day (`returnShare`, `splitCollected` largest remainder, `rateOnDay` in sales-tax.ts); tax without a shop and days no
+  return has a rate for go to the first return; net sales stay whole for each. Filing entries use ref
+  `sales-tax:<entity>:<return>:<period start>`, lock `sales-tax:<return>`. `loadSalesTaxReturns` feeds the tool and Needs attention
+  (labels "<return>, <period>" when there are several). The migration gave companies with rates but no settings a monthly return on 2200.
+- Not done: state return forms or e-filing, tax-exempt sales by item (needs item-level POS data), use tax, state-only holidays.
 
 ## Fixed assets (2026-12-21)
 

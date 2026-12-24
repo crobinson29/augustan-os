@@ -36,7 +36,7 @@ import { loadCashForecast } from "./forecast-data";
 import { loanList } from "./loan-data";
 import { creditLineList } from "./credit-line-data";
 import { effectiveRate, formatTaxRate } from "./sales-tax";
-import { loadSalesTax } from "./sales-tax-data";
+import { loadSalesTaxReturns } from "./sales-tax-data";
 import { monthLabel, usualMonthly } from "./assets";
 import { loadAssets } from "./asset-data";
 import { approvableInBulk, isCardAccount } from "@/modules/bookkeeping/expense-agent";
@@ -421,31 +421,44 @@ export const salesTaxTool: Tool = {
     if (not) return not;
     const fmt = money$(scope);
     const entityId = scope.entityIds[0];
-    const data = await loadSalesTax(organizationId, entityId, todayText(today));
+    const pages = await loadSalesTaxReturns(organizationId, entityId, todayText(today));
     const sources = [{ label: "Sales tax", href: `/sales-tax?entity=${entityId}` }];
-    if (!data?.settings) return { title: "Sales tax", answer: "Sales tax isn't set up for this company yet (Finance → Sales tax).", figures: [], method: "", sources };
-    const next = data.next;
-    const late = data.periods.filter((r) => r.status.kind === "late");
-    const answer = !next
-      ? `Every finished period is filed. ${fmt(data.owed)} is owed per the books (the period still running).`
-      : `The next return is ${next.period.label}: ${fmt(next.collected)} collected, ` +
-        (next.status.kind === "late" ? `late (it was due ${next.status.due}).` : "due" in next.status ? `due ${next.status.due}.` : "") +
-        (late.length > 1 ? ` ${late.length} returns are late.` : "") +
-        ` ${fmt(data.owed)} is owed per the books.`;
-    const figures: ToolFigure[] = next
-      ? next.shops.map((s) => {
-          const share = effectiveRate(s.figures.collected, s.figures.netSales);
-          const off = s.figures.check === "low" || s.figures.check === "high";
-          return {
-            label: s.name,
-            value: fmt(s.figures.collected),
-            detail: `${fmt(s.figures.netSales)} net sales at ${s.figures.rateText}${share === null ? "" : `, collected ${formatTaxRate(share)}`}${off ? ": doesn't match the rate" : ""}`,
-            tone: off ? ("warn" as const) : undefined,
-          };
-        })
-      : [{ label: "Owed per the books", value: fmt(data.owed) }];
+    if (pages.length === 0) return { title: "Sales tax", answer: "Sales tax isn't set up for this company yet (Finance → Sales tax).", figures: [], method: "", sources };
+    const several = pages.length > 1;
+    const answers: string[] = [];
+    const figures: ToolFigure[] = [];
+    const owedAccounts = new Map<string, bigint>();
+    for (const data of pages) {
+      const name = several ? `${data.settings.name}: ` : "";
+      const next = data.next;
+      const late = data.periods.filter((r) => r.status.kind === "late");
+      owedAccounts.set(data.settings.taxAccountId, data.owed);
+      answers.push(
+        !next
+          ? `${name}every finished period is filed.`
+          : `${name}the next return is ${next.period.label}: ${fmt(next.collected)} collected, ` +
+              (next.status.kind === "late" ? `late (it was due ${next.status.due}).` : "due" in next.status ? `due ${next.status.due}.` : "") +
+              (late.length > 1 ? ` ${late.length} returns are late.` : ""),
+      );
+      if (several) sources.push({ label: data.settings.name, href: `/sales-tax?entity=${entityId}&return=${data.settings.id}` });
+      for (const s of next?.shops ?? []) {
+        const share = effectiveRate(s.figures.collected, s.figures.netSales);
+        const off = s.figures.check === "low" || s.figures.check === "high";
+        figures.push({
+          label: several ? `${s.name} (${data.settings.name})` : s.name,
+          value: fmt(s.figures.collected),
+          detail: `${fmt(s.figures.netSales)} net sales at ${s.figures.rateText}${share === null ? "" : `, collected ${formatTaxRate(share)}`}${off ? ": doesn't match the rate" : ""}`,
+          tone: off ? ("warn" as const) : undefined,
+        });
+      }
+    }
+    const owed = [...owedAccounts.values()].reduce((t, x) => t + x, 0n);
+    const capital = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
+    const answer = `${answers.map(capital).join(" ")} ${fmt(owed)} is owed per the books.`;
+    if (figures.length === 0) figures.push({ label: "Owed per the books", value: fmt(owed) });
+    const onlyNext = !several ? pages[0].next : null;
     return {
-      title: next ? `Sales tax, ${next.period.label}` : "Sales tax",
+      title: onlyNext ? `Sales tax, ${onlyNext.period.label}` : "Sales tax",
       answer,
       figures,
       method: "Tax collected = the sales tax account's credits on entries with a sales line, per shop. By the rate = each shop's net sales × its rate on each day. A difference over 2% (at least $5) is pointed out.",
