@@ -65,6 +65,18 @@ export function purchaseOrderEmail(p: { number: string; company: string; vendorN
   };
 }
 
+/** An invoice to a customer: the PDF attached, the balance and due date, and the pay link when there is one. */
+export function invoiceEmail(p: { number: string; company: string; customerName: string; balance: string; dueDate: string; paid: boolean; payUrl: string | null; sentBy: string; replyTo: string }) {
+  const body = p.paid
+    ? `Please find invoice ${p.number} attached as a PDF. It's paid in full: thank you.`
+    : `Please find invoice ${p.number} attached as a PDF. The balance due is ${p.balance}, due ${p.dueDate}.` +
+      (p.payUrl ? `\n\nYou can pay it by card here:\n${p.payUrl}` : "");
+  return {
+    subject: `Invoice ${p.number} from ${p.company}`,
+    text: `Hello ${p.customerName},\n\n${body}\n\nQuestions? Reply to this email (it goes to ${p.sentBy} at ${p.replyTo}).\n\nThank you,\n${p.sentBy}\n${p.company}`,
+  };
+}
+
 /** The pay stub email: no amounts in the text (they're in the PDF). */
 export function payStubEmail(p: { companyName: string; firstName: string; payDate: string }) {
   return {

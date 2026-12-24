@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { emailOn, inviteEmail, passwordResetEmail, payStubEmail, readEmailAddress, readFrom, resendBase, resendRequest, testEmail, withoutLink } from "@/lib/email-format";
+import { emailOn, invoiceEmail, inviteEmail, passwordResetEmail, payStubEmail, readEmailAddress, readFrom, resendBase, resendRequest, testEmail, withoutLink } from "@/lib/email-format";
 
 const env = { RESEND_API_KEY: "re_test_123", EMAIL_FROM: "Augustan <pay@example.com>" };
 
@@ -96,5 +96,26 @@ describe("purchase order emails", () => {
     const r = resendRequest(env, { to: ["v@example.com"], subject: "s", text: "t", replyTo: "Sam@Example.com" });
     expect("init" in r && JSON.parse(String(r.init.body)).reply_to).toBe("sam@example.com");
     expect(resendRequest(env, { to: ["v@example.com"], subject: "s", text: "t", replyTo: "nope" })).toEqual({ error: "The reply-to address isn't valid." });
+  });
+});
+
+describe("invoiceEmail", () => {
+  const base = { number: "INV-0007", company: "Demo LLC", customerName: "Acme", balance: "$120.00", dueDate: "2027-01-15", sentBy: "Sam", replyTo: "sam@example.com" };
+  it("open with a pay link", () => {
+    const m = invoiceEmail({ ...base, paid: false, payUrl: "https://example.com/pay/abc" });
+    expect(m.subject).toBe("Invoice INV-0007 from Demo LLC");
+    expect(m.text).toContain("The balance due is $120.00, due 2027-01-15.");
+    expect(m.text).toContain("You can pay it by card here:\nhttps://example.com/pay/abc");
+    expect(m.text).toContain("it goes to Sam at sam@example.com");
+  });
+  it("open without a pay link", () => {
+    const m = invoiceEmail({ ...base, paid: false, payUrl: null });
+    expect(m.text).not.toContain("pay it by card");
+  });
+  it("paid: no balance, no link", () => {
+    const m = invoiceEmail({ ...base, paid: true, payUrl: "https://example.com/pay/abc" });
+    expect(m.text).toContain("It's paid in full");
+    expect(m.text).not.toContain("balance due");
+    expect(m.text).not.toContain("https://");
   });
 });

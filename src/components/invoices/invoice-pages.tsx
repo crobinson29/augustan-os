@@ -16,6 +16,9 @@ import { requireMember } from "@/lib/session";
 import { DocumentsPanel } from "@/components/documents-panel";
 import { BillItemCosts } from "./bill-item-costs";
 import { OnlinePayment } from "./online-payment";
+import { emailInvoiceAction } from "@/app/(app)/invoices/pay-link-actions";
+import { emailConfigured } from "@/lib/email";
+import { lastInvoiceEmail } from "@/modules/operations/invoice-email-data";
 import { accountGroupLabels } from "@/modules/finance/accounts";
 import { formatEntryNumber, toDateInput } from "@/modules/finance/journal";
 import { isCashAccount } from "@/modules/finance/reports";
@@ -293,6 +296,8 @@ export async function InvoiceDetail({
     : [];
   const bank = cashAccounts.find((a) => a.code === "1010") ?? cashAccounts[0];
   const number = formatInvoiceNumber(kind, invoice.number);
+  const canEmail = kind === "INVOICE" && canEdit && (invoice.status === "OPEN" || invoice.status === "PAID") && emailConfigured();
+  const lastEmail = kind === "INVOICE" ? await lastInvoiceEmail(organization.id, invoice.id) : null;
 
   return (
     <div className="mt-6 flex max-w-5xl flex-col gap-5">
@@ -314,6 +319,11 @@ export async function InvoiceDetail({
             {state.label}
             {invoice.status === "OPEN" ? ` · ${fmt(owed)} still owed` : ""}
           </p>
+          {lastEmail?.sentAt ? (
+            <p className="text-xs text-zinc-500">
+              Last emailed to {lastEmail.to.join(", ")} on {lastEmail.sentAt.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}
+            </p>
+          ) : null}
         </div>
         <div className="flex flex-wrap gap-2 text-sm">
           <a
@@ -322,6 +332,18 @@ export async function InvoiceDetail({
           >
             Download PDF
           </a>
+          {canEmail ? (
+            <form action={emailInvoiceAction}>
+              <input type="hidden" name="id" value={invoice.id} />
+              <button
+                disabled={!invoice.contact.email}
+                title={invoice.contact.email ? `Send the PDF to ${invoice.contact.email}` : "Add the customer's email on their contact page first"}
+                className="rounded-md border border-zinc-300 px-3 py-2 font-medium hover:bg-zinc-50 disabled:opacity-50 dark:border-zinc-700 dark:hover:bg-zinc-900"
+              >
+                Email to customer
+              </button>
+            </form>
+          ) : null}
           {invoice.status === "DRAFT" && canEdit ? (
             <Link href={`${words.path}/${invoice.id}/edit`} className="rounded-md border border-zinc-300 px-3 py-2 font-medium hover:bg-zinc-50 dark:border-zinc-700 dark:hover:bg-zinc-900">
               Edit draft

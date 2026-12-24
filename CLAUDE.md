@@ -1326,7 +1326,11 @@ pay-link-data.ts (the only code that reads the key). Migration `invoice_pay_link
   reason. Stripe's fee (PaymentIntent → latest charge → balance transaction) is its own entry: Dr 6300 Card fees, Cr the deposit
   account, ref `stripe-fee:<session>`. Stripe's payout to the bank is then a transfer from 1090 (bank import or Review queue).
 - Locally a fake Stripe stands in through `STRIPE_API_BASE` (as for billing). Not done: Stripe webhooks for pay links (checked by
-  polling instead), ACH bank payments, partial payments chosen by the customer, emailing the link (copy it into your own email).
+  polling instead), ACH bank payments, partial payments chosen by the customer.
+- **Email to customer** (invoice page, members, recorded invoices, email on; `emailInvoice` in invoice-email-data.ts, text `invoiceEmail` in
+  email-format.ts): the invoice PDF (`loadInvoicePdf` in invoice-pdf-data.ts, shared with the download) to the contact's email, the balance
+  and due date, and the pay link (made first when online payments are connected); replies go to the sender. Outbox kind
+  `invoice:<id>:<ms>`; "Last emailed to … on …" under the status. Audited.
 
 ## Live bank feed: SimpleFIN (2026-12-23, user request)
 
@@ -1345,8 +1349,10 @@ the business pays SimpleFIN its own small yearly fee; Augustan reads only, it ca
   in the books' currency (`queueable`) become waiting `imported_lines` (ref `sfin:<transaction id>`, file name "Bank feed", no actor at night);
   already queued or in the books are skipped. SimpleFIN's own messages (`errlist`/`errors`, cleaned by `clean`) show on both pages; errors
   are kept as the last problem. Amounts are exact decimal strings → cents (`toCents`). Disconnect deletes the sealed URL; queued lines stay.
+- **Bank page**: each matched account's card shows the bank's balance on its balance date against the books' balance that day
+  (`feedBalanceNote`: "books match", or the difference and how many lines wait in the Review queue).
 - Checked end to end against a fake SimpleFIN on 127.0.0.1 (connect, other host refused, match, double match refused, fetch 3 lines, again 0,
-  reused token warned, disconnect). Not done: showing the bank's balance on the Bank page next to the books', pending transactions.
+  reused token warned, disconnect). Not done: pending transactions.
 
 ## Settings: editing the organization (2026-12-22)
 

@@ -4,6 +4,7 @@ import {
   accountsUrl,
   allowedUrl,
   balanceDifference,
+  feedBalanceNote,
   basicAuth,
   clean,
   feedRef,
@@ -162,5 +163,30 @@ describe("problems and matching", () => {
     expect(balanceDifference(100_000n, 90_000n, false)).toBe(10_000n);
     expect(balanceDifference(-5_000n, 5_000n, true)).toBe(0n);
     expect(balanceDifference(null, 5_000n, false)).toBeNull();
+  });
+});
+
+describe("feedBalanceNote", () => {
+  const fmt = (c: bigint) => `$${(Number(c) / 100).toFixed(2)}`;
+  test("bank account matching", () => {
+    expect(feedBalanceNote({ bank: 100_000n, bankDate: "Dec 22", books: 100_000n, isCard: false, waiting: 0, fmt })).toEqual({
+      text: "Bank: $1000.00 on Dec 22 · books match",
+      tone: "good",
+    });
+  });
+  test("bank account with lines waiting", () => {
+    expect(feedBalanceNote({ bank: 100_000n, bankDate: "Dec 22", books: 90_000n, isCard: false, waiting: 3, fmt })).toEqual({
+      text: "Bank: $1000.00 on Dec 22 · books $100.00 lower (3 lines wait in the Review queue)",
+      tone: "warn",
+    });
+    expect(feedBalanceNote({ bank: 100_000n, bankDate: "Dec 22", books: 100_500n, isCard: false, waiting: 1, fmt }).text).toBe(
+      "Bank: $1000.00 on Dec 22 · books $5.00 higher (1 line waits in the Review queue)",
+    );
+  });
+  test("card: SimpleFIN reports owed as negative", () => {
+    expect(feedBalanceNote({ bank: -5_000n, bankDate: "Dec 22", books: 5_000n, isCard: true, waiting: 0, fmt }).text).toBe("Bank: owed $50.00 on Dec 22 · books match");
+    expect(feedBalanceNote({ bank: -7_000n, bankDate: "Dec 22", books: 5_000n, isCard: true, waiting: 0, fmt }).text).toBe(
+      "Bank: owed $70.00 on Dec 22 · bank says $20.00 more owed",
+    );
   });
 });
