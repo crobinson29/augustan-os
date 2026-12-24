@@ -1452,7 +1452,7 @@ Settings → Organization edits what onboarding created. Rules in [org-settings.
 Ask Augustan now pulls and checks source data instead of only showing reports, and never shows missing data as zero.
 - **`payroll_hours`** ("pull payroll data from the POS", "last week's hours"; tools-payroll.ts, pure rules in
   [pos-hours.ts](src/modules/payroll/pos-hours.ts), tests in `tests/pos-hours.test.ts`, data in pos-hours-data.ts): reads the POS's
-  time entries (Toast labor API, read-only: `ToastClient.timeEntries` / `employees`; Square time cards are reported as not supported)
+  time entries (Toast labor API, read-only: `ToastClient.timeEntries` / `employees`; Square: `SquareClient.timecards` (POST /v2/labor/timecards/search, workday date range in the connection's time zone, cursor pages) and `teamMembers` (POST /v2/team-members/search), read by `readSquareTimecards` (business date = local start day, minutes less unpaid breaks, OPEN = no minutes yet, wage only in the books' currency) and `readSquareTeamMembers`; the token needs TIMECARDS_READ and EMPLOYEES_READ, which a personal production token has)
   for each linked shop, with no week given the **last completed week** (Mon–Sun, said in the answer, `lastCompletedWeek`). Matches people
   by email, then name (`matchStaff`) and sets POS hours against Augustan timecards, the schedule and a pay run whose period or week is
   exactly the period (`payRunFor`; otherwise it says which dates to ask for). Exceptions (`checkHours`): shops whose entries didn't come

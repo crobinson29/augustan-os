@@ -49,7 +49,11 @@ export class SquareClient extends PosHttpClient implements PosSource {
       );
     }
     if (res.status === 403) {
-      throw new ToastApiError("Square says the access token can't read this (it needs to read orders, payments and locations).");
+      throw new ToastApiError(
+        path.startsWith("/v2/labor") || path.startsWith("/v2/team-members")
+          ? "Square says the access token can't read timecards or team members (it needs TIMECARDS_READ and EMPLOYEES_READ)."
+          : "Square says the access token can't read this (it needs to read orders, payments and locations).",
+      );
     }
     if (res.status === 429) throw new ToastApiError("Square says too many requests. Try again in a few minutes.");
     if (!res.ok) throw new ToastApiError(`Square answered with error ${res.status}. Try again later.`);
@@ -116,6 +120,50 @@ export class SquareClient extends PosHttpClient implements PosSource {
       cursor = body.cursor;
     }
     throw new ToastApiError(`More than ${MAX_PAGES} pages of refunds on ${date}: stopped, to be safe.`);
+  }
+
+  /**
+   * Every timecard at one location that started on the days from..to (the business's own time zone),
+   * all pages. Needs the token to read timecards (TIMECARDS_READ).
+   */
+  async timecards(locationId: string, from: string, to: string): Promise<unknown[]> {
+    const all: unknown[] = [];
+    let cursor: string | undefined;
+    for (let page = 1; page <= MAX_PAGES; page++) {
+      const body = await this.request<{ timecards?: unknown[]; cursor?: string }>("POST", "/v2/labor/timecards/search", {
+        query: {
+          filter: {
+            location_ids: [locationId],
+            workday: { date_range: { start_date: from, end_date: to }, match_timecards_by: "START_AT", default_timezone: this.settings.timeZone },
+          },
+        },
+        limit: 200,
+        ...(cursor ? { cursor } : {}),
+      });
+      if (body.timecards !== undefined && !Array.isArray(body.timecards)) throw new ToastApiError("Square's timecards answer wasn't a list.");
+      all.push(...(body.timecards ?? []));
+      if (!body.cursor) return all;
+      cursor = body.cursor;
+    }
+    throw new ToastApiError(`More than ${MAX_PAGES} pages of timecards: stopped, to be safe.`);
+  }
+
+  /** The team members assigned to one location, active or not (needs EMPLOYEES_READ). */
+  async teamMembers(locationId: string): Promise<unknown[]> {
+    const all: unknown[] = [];
+    let cursor: string | undefined;
+    for (let page = 1; page <= MAX_PAGES; page++) {
+      const body = await this.request<{ team_members?: unknown[]; cursor?: string }>("POST", "/v2/team-members/search", {
+        query: { filter: { location_ids: [locationId] } },
+        limit: 200,
+        ...(cursor ? { cursor } : {}),
+      });
+      if (body.team_members !== undefined && !Array.isArray(body.team_members)) throw new ToastApiError("Square's team member list wasn't a list.");
+      all.push(...(body.team_members ?? []));
+      if (!body.cursor) return all;
+      cursor = body.cursor;
+    }
+    throw new ToastApiError(`More than ${MAX_PAGES} pages of team members: stopped, to be safe.`);
   }
 
   async dayTotals(locationId: string, date: string): Promise<ToastDay> {

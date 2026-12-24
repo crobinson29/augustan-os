@@ -62,9 +62,7 @@ export const payrollHoursTool: Tool = {
           ? "the POS isn't connected to Augustan"
           : sources.pos.kind === "problem"
             ? sources.pos.message.replace(/\.$/, "")
-            : check.missing.every((m) => m.why.includes("Square"))
-              ? "reading time cards from Square isn't supported yet"
-              : `none of the shops' time entries could be read (${check.missing.map((m) => `${m.shop}: ${m.why}`).join("; ")})`;
+            : `none of the shops' time entries could be read (${check.missing.map((m) => `${m.shop}: ${m.why}`).join("; ")})`;
       const own = check.totals.timecardsAll;
       return {
         title: `Payroll hours, ${period.label}`,

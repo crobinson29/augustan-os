@@ -8,6 +8,8 @@ import {
   payRunFor,
   readHoursPeriod,
   readPosEmployees,
+  readSquareTeamMembers,
+  readSquareTimecards,
   readTimeEntries,
   requestRanges,
   type ShopPull,
@@ -209,5 +211,48 @@ describe("wages and pay runs", () => {
     expect(r.run).toBeNull();
     expect(r.note).toMatch(/counts weeks from Sunday.*ask for 2026-12-13 to 2026-12-26/);
     expect(payRunFor(week, [])).toEqual({ run: null, note: null });
+  });
+});
+
+describe("Square timecards", () => {
+  const week = { from: "2026-12-07", to: "2026-12-13" };
+  test("minutes less unpaid breaks, local business date, open and unreadable ones", () => {
+    const cards = [
+      // 9:00–17:30 in Chicago with a 30-minute unpaid and a 10-minute paid break: 8 h.
+      {
+        id: "t1",
+        team_member_id: "m1",
+        timezone: "America/Chicago",
+        start_at: "2026-12-07T15:00:00Z",
+        end_at: "2026-12-07T23:30:00Z",
+        status: "CLOSED",
+        wage: { hourly_rate: { amount: 1525, currency: "USD" } },
+        breaks: [
+          { start_at: "2026-12-07T18:00:00Z", end_at: "2026-12-07T18:30:00Z", is_paid: false },
+          { start_at: "2026-12-07T20:00:00Z", end_at: "2026-12-07T20:10:00Z", is_paid: true },
+        ],
+      },
+      // 23:00 Sunday Dec 13 in Chicago is Monday in UTC: still the 13th.
+      { id: "t2", team_member_id: "m1", timezone: "America/Chicago", start_at: "2026-12-14T05:00:00Z", end_at: "2026-12-14T07:00:00Z", status: "CLOSED" },
+      { id: "t3", team_member_id: "m2", start_at: "2026-12-09T14:00:00Z", status: "OPEN" },
+      { id: "t4", team_member_id: "m2", start_at: "2026-12-15T14:00:00Z", end_at: "2026-12-15T16:00:00Z" },
+      { id: "t5", start_at: "2026-12-09T14:00:00Z" },
+      { id: "t6", team_member_id: "m3", start_at: "2026-12-09T14:00:00Z", end_at: "2026-12-09T13:00:00Z" },
+    ];
+    const r = readSquareTimecards(cards, week, "America/Chicago", "USD");
+    if ("error" in r) throw new Error(r.error);
+    expect(r.entries).toEqual([
+      { id: "t1", employeeId: "m1", businessDate: "2026-12-07", minutes: 480, posWage: 1525n },
+      { id: "t2", employeeId: "m1", businessDate: "2026-12-13", minutes: 120, posWage: null },
+      { id: "t3", employeeId: "m2", businessDate: "2026-12-09", minutes: null, posWage: null },
+    ]);
+    expect(r.unreadable).toBe(2);
+    expect(readSquareTimecards({}, week, "UTC", "USD")).toEqual({ error: expect.stringContaining("list") });
+  });
+
+  test("team members", () => {
+    expect(readSquareTeamMembers([{ id: "m1", given_name: "Sam", family_name: "Lee", email_address: "Sam@Example.com", reference_id: "7" }, { given_name: "No id" }])).toEqual([
+      { id: "m1", firstName: "Sam", lastName: "Lee", chosenName: "", email: "sam@example.com", externalId: "7" },
+    ]);
   });
 });

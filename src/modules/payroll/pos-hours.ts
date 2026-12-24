@@ -145,6 +145,87 @@ export function readPosEmployees(json: unknown): PosEmployee[] | { error: string
     .filter((e) => e.id);
 }
 
+/** The calendar day an instant falls on in a time zone ("" when either can't be read). */
+function localDay(iso: string, timeZone: string): string {
+  const t = Date.parse(iso);
+  if (Number.isNaN(t)) return "";
+  try {
+    return new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(t));
+  } catch {
+    return "";
+  }
+}
+
+/**
+ * Square timecards (POST /v2/labor/timecards/search): the business date is the day the timecard started
+ * in its own time zone (else the connection's); minutes are clock-out less clock-in less unpaid breaks;
+ * an OPEN timecard (still clocked in) has no minutes yet. The hourly rate counts only in the books' currency.
+ */
+export function readSquareTimecards(json: unknown, p: Period, defaultTimeZone: string, currency: string): { entries: PosTimeEntry[]; unreadable: number } | { error: string } {
+  if (!Array.isArray(json)) return { error: "Square's timecards answer wasn't a list." };
+  const entries: PosTimeEntry[] = [];
+  let unreadable = 0;
+  for (const raw of json) {
+    if (!raw || typeof raw !== "object") {
+      unreadable += 1;
+      continue;
+    }
+    const e = raw as Record<string, unknown>;
+    const id = str(e.id);
+    const employeeId = str(e.team_member_id) || str(e.employee_id);
+    const startAt = str(e.start_at, 40);
+    const businessDate = localDay(startAt, str(e.timezone, 60) || defaultTimeZone) || localDay(startAt, defaultTimeZone);
+    if (!id || !employeeId || !businessDate) {
+      unreadable += 1;
+      continue;
+    }
+    if (businessDate < p.from || businessDate > p.to) continue;
+    const endAt = str(e.end_at, 40);
+    const open = str(e.status) === "OPEN" || !endAt;
+    let minutes: number | null = null;
+    if (!open) {
+      const worked = (Date.parse(endAt) - Date.parse(startAt)) / 60_000;
+      let unpaid = 0;
+      let bad = !Number.isFinite(worked) || worked < 0;
+      for (const b of Array.isArray(e.breaks) ? e.breaks : []) {
+        if (!b || typeof b !== "object") continue;
+        const br = b as Record<string, unknown>;
+        if (br.is_paid === true) continue;
+        const bs = Date.parse(str(br.start_at, 40));
+        const be = Date.parse(str(br.end_at, 40));
+        if (Number.isNaN(bs) || Number.isNaN(be) || be < bs) bad = true;
+        else unpaid += (be - bs) / 60_000;
+      }
+      if (bad) {
+        unreadable += 1;
+        continue;
+      }
+      minutes = Math.max(0, Math.round(worked - unpaid));
+    }
+    const rate = (e.wage as { hourly_rate?: { amount?: unknown; currency?: unknown } } | undefined)?.hourly_rate;
+    const amount = num(rate?.amount);
+    const posWage = amount !== null && Number.isInteger(amount) && str(rate?.currency) === currency ? BigInt(amount) : null;
+    entries.push({ id, employeeId, businessDate, minutes, posWage });
+  }
+  return { entries, unreadable };
+}
+
+/** Square team members (POST /v2/team-members/search), inactive ones kept so their old timecards get a name. */
+export function readSquareTeamMembers(json: unknown): PosEmployee[] | { error: string } {
+  if (!Array.isArray(json)) return { error: "Square's team member list wasn't a list." };
+  return json
+    .filter((e): e is Record<string, unknown> => Boolean(e) && typeof e === "object")
+    .map((e) => ({
+      id: str(e.id),
+      firstName: str(e.given_name, 60),
+      lastName: str(e.family_name, 60),
+      chosenName: "",
+      email: str(e.email_address, 200).toLowerCase(),
+      externalId: str(e.reference_id, 60),
+    }))
+    .filter((e) => e.id);
+}
+
 // ─── Matching POS staff to Augustan employees ────────────────────────────────
 
 export type StaffMember = { id: string; firstName: string; lastName: string; email: string | null; locationId: string };

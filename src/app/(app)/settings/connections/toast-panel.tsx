@@ -125,7 +125,7 @@ export function ToastPanel({
                 Sign in at developer.squareup.com with your Square account, create an application (any name), open its
                 Credentials page, switch to <span className="font-medium">Production</span> and copy the Production access
                 token into the box below. Never send it by email, text or chat. It is saved encrypted and never shown again.
-                Square doesn&apos;t charge for this; Augustan only reads locations, orders and refunds.
+                Square doesn&apos;t charge for this; Augustan only reads locations, orders, refunds, timecards and team members.
               </p>
             ) : (
               <p className="text-xs text-zinc-500">
