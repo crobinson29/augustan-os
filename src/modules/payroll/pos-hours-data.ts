@@ -5,7 +5,21 @@ import { toastSettingsFor } from "@/modules/finance/toast-sync";
 import { paidMinutes } from "@/modules/scheduling/schedule";
 import { shiftsByEmployee, timecardApprovals } from "@/modules/scheduling/schedule-data";
 import { rateOn } from "./employees";
-import { addDays, checkHours, type HoursCheck, mondayOf, type Period, payRunFor, readPosEmployees, readTimeEntries, requestRanges, type ShopPull } from "./pos-hours";
+import { SquareClient } from "@/modules/finance/square-client";
+import {
+  addDays,
+  checkHours,
+  type HoursCheck,
+  mondayOf,
+  type Period,
+  payRunFor,
+  readPosEmployees,
+  readSquareTeamMembers,
+  readSquareTimecards,
+  readTimeEntries,
+  requestRanges,
+  type ShopPull,
+} from "./pos-hours";
 
 // Loads everything the payroll hours check needs for one company and a period: the POS's time entries per
 // linked shop (read-only; each shop's failure recorded, never turned into zero), Augustan's timecards,
@@ -34,6 +48,7 @@ export async function loadHoursCheck(
     db.entity.findFirstOrThrow({
       where: { id: entityId, organizationId },
       select: {
+        currency: true,
         locations: { where: { archivedAt: null }, orderBy: [{ code: "asc" }, { name: "asc" }], select: { id: true, name: true, toastGuid: true } },
         employees: {
           select: {
@@ -62,23 +77,35 @@ export async function loadHoursCheck(
   } else if ("problem" in settings) {
     pos = { kind: "problem", message: settings.problem };
     for (const s of shops) pulls.push({ shopId: s.id, shopName: s.name, status: "error", message: settings.problem });
-  } else if (settings.provider === "SQUARE") {
-    pos = { kind: "connected", provider: "SQUARE" };
-    for (const s of shops) pulls.push({ shopId: s.id, shopName: s.name, status: "unsupported", message: "reading time cards from Square isn't supported yet" });
   } else {
-    pos = { kind: "connected", provider: "TOAST" };
-    const client = new ToastClient(settings);
-    client.deadline = Date.now() + POS_BUDGET_MS;
-    const ranges = requestRanges(period);
+    pos = { kind: "connected", provider: settings.provider === "SQUARE" ? "SQUARE" : "TOAST" };
+    // Both POS clients share the deadline and 429 handling (PosHttpClient); each reads its own format.
+    const fetchShop =
+      settings.provider === "SQUARE"
+        ? (() => {
+            const client = new SquareClient(settings);
+            client.deadline = Date.now() + POS_BUDGET_MS;
+            return async (guid: string) => ({
+              read: readSquareTimecards(await client.timecards(guid, period.from, period.to), period, settings.timeZone, entity.currency),
+              people: readSquareTeamMembers(await client.teamMembers(guid)),
+            });
+          })()
+        : (() => {
+            const client = new ToastClient(settings);
+            client.deadline = Date.now() + POS_BUDGET_MS;
+            const ranges = requestRanges(period);
+            return async (guid: string) => ({
+              read: readTimeEntries(await client.timeEntries(guid, ranges), period),
+              people: readPosEmployees(await client.employees(guid)),
+            });
+          })();
     for (const s of shops) {
       if (!s.toastGuid) {
         pulls.push({ shopId: s.id, shopName: s.name, status: "not_linked", message: "the shop isn't linked to a POS location under Settings → Connections" });
         continue;
       }
       try {
-        const [rawEntries, rawEmployees] = [await client.timeEntries(s.toastGuid, ranges), await client.employees(s.toastGuid)];
-        const read = readTimeEntries(rawEntries, period);
-        const people = readPosEmployees(rawEmployees);
+        const { read, people } = await fetchShop(s.toastGuid);
         if ("error" in read) pulls.push({ shopId: s.id, shopName: s.name, status: "error", message: read.error });
         else if ("error" in people) pulls.push({ shopId: s.id, shopName: s.name, status: "error", message: people.error });
         else pulls.push({ shopId: s.id, shopName: s.name, status: "ok", entries: read.entries, employees: people, unreadable: read.unreadable });
