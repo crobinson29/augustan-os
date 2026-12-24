@@ -39,7 +39,7 @@ const secondaryClass =
 const cardClass =
   "flex flex-col gap-3 rounded-lg border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-950";
 const fileAccept =
-  ".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+  ".csv,.xlsx,.iif,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 
 export function QuickBooksImport(props: Props) {
   return (
@@ -48,7 +48,9 @@ export function QuickBooksImport(props: Props) {
         Moving from QuickBooks (Online or Desktop)? Bring things over in this
         order: the chart of accounts, then customers and vendors, then the
         transactions. Every file is an export from QuickBooks&apos; Reports, as
-        CSV or Excel. Nothing is saved until you press the button under the
+        CSV or Excel; QuickBooks Desktop IIF files (File → Utilities → Export →
+        Lists to IIF Files, or transactions exported as IIF) work in steps 1 to
+        3 too. Nothing is saved until you press the button under the
         preview, and importing a file again never records anything twice.
       </p>
       <Restartable
