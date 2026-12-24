@@ -10,6 +10,7 @@ import { monthLabel, usualMonthly } from "@/modules/finance/assets";
 import { loadAssets } from "@/modules/finance/asset-data";
 import { card, Notices, one, primary } from "../inventory/shared";
 import { matchRunAction, recordRunAction, undoRunAction } from "./actions";
+import { TaxSummary } from "./tax-summary";
 
 const je = (n: number) => `JE-${String(n).padStart(4, "0")}`;
 const secondary = "rounded-md border border-zinc-300 px-3 py-1.5 text-sm hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800";
@@ -46,6 +47,9 @@ async function Assets({ searchParams }: { searchParams: PageProps<"/assets">["se
   const accumulated = inUse.reduce((t, r) => t + r.accumulated, 0n);
   const monthly = inUse.reduce((t, r) => t + usualMonthly(r.terms), 0n);
   const lastRun = data.runs[0];
+  const thisYear = Number(today.slice(0, 4));
+  const asked = Number(one(params.taxYear));
+  const taxYear = Number.isInteger(asked) && asked >= 1990 && asked <= thisYear + 5 ? asked : thisYear;
 
   return (
     <div className="mt-6 flex flex-col gap-4">
@@ -211,6 +215,7 @@ async function Assets({ searchParams }: { searchParams: PageProps<"/assets">["se
           </ul>
         </section>
       )}
+      <TaxSummary organizationId={organization.id} entityId={chosen.id} year={taxYear} thisYear={thisYear} fmt={fmt} />
     </div>
   );
 }

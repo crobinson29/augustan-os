@@ -143,6 +143,7 @@ const listPages = (o: SeededOrg) => {
     `/sales-tax?${e}`,
     `/sales-tax/settings?${e}`,
     `/assets?${e}`,
+    `/assets?${e}&taxYear=2026`,
     `/assets/new?${e}`,
     `/bookkeeping/review?${e}`,
     `/bookkeeping/review?${e}&status=IGNORED`,
@@ -202,6 +203,8 @@ describe("downloads", () => {
     `/payroll/taxes/export?entity=${b.entityId}&year=2026&quarter=4&file=941`,
     `/customers/1099/export?year=2026`,
     `/sales-tax/export?entity=${b.entityId}&period=2026-11-01`,
+    `/sales-tax/export?entity=${a.entityId}&return=${b.ids.taxReturnId}&period=2026-11-01`,
+    `/assets/tax-export?entity=${b.entityId}&year=2026`,
   ])("%s gives nothing of Bravo's", async (path) => {
     const res = await get(path);
     expect(res.status, `${path} answered ${res.status}`).not.toBe(500);
