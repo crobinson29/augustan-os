@@ -115,7 +115,7 @@ async function BankView({ searchParams }: { searchParams: PageProps<"/bank">["se
   // The bank's own balance from the live feed (SimpleFIN), against the books on the same day.
   const feedAccounts = await db.bankFeedAccount.findMany({
     where: { ledgerAccountId: { in: cards.map((a) => a.id) }, balance: { not: null }, balanceDate: { not: null } },
-    select: { ledgerAccountId: true, balance: true, balanceDate: true },
+    select: { ledgerAccountId: true, balance: true, balanceDate: true, pendingCount: true, pendingTotal: true },
   });
   const feedBooks = await Promise.all(
     feedAccounts.map(async (f) => {
@@ -145,6 +145,7 @@ async function BankView({ searchParams }: { searchParams: PageProps<"/bank">["se
           isCard: card.kind === "card",
           waiting: waitingRows.find((w) => w.accountId === card.id)?._count._all ?? 0,
           fmt: (n: bigint) => formatMoney(money(n, scope.currency)),
+          pending: { count: f.pendingCount, total: f.pendingTotal },
         }),
       ];
     }),

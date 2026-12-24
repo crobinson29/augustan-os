@@ -1377,12 +1377,14 @@ the business pays SimpleFIN its own small yearly fee; Augustan reads only, it ca
 - **Fetch** (`fetchBankFeed`; "Fetch now" on Connections and the Review queue, and nightly in /api/cron/pos-sales within a 45 s budget,
   `fetchAllBankFeeds`): 60 days the first time, then from 10 days before the last day fetched, at most 60 (`fetchRange`). Posted, non-zero lines
   in the books' currency (`queueable`) become waiting `imported_lines` (ref `sfin:<transaction id>`, file name "Bank feed", no actor at night);
-  already queued or in the books are skipped. SimpleFIN's own messages (`errlist`/`errors`, cleaned by `clean`) show on both pages; errors
+  already queued or in the books are skipped. **Pending** transactions (fetched with `pending=1`) are never queued: each account keeps `pendingCount`, `pendingTotal`
+  and the newest 20 (`pendingItems`, from `pendingSummary`, read back with `readPendingItems`; migration `bank_feed_pending`), shown as
+  "Pending at the bank" on the Review queue and after the balance note on the Bank page. SimpleFIN's own messages (`errlist`/`errors`, cleaned by `clean`) show on both pages; errors
   are kept as the last problem. Amounts are exact decimal strings → cents (`toCents`). Disconnect deletes the sealed URL; queued lines stay.
 - **Bank page**: each matched account's card shows the bank's balance on its balance date against the books' balance that day
   (`feedBalanceNote`: "books match", or the difference and how many lines wait in the Review queue).
 - Checked end to end against a fake SimpleFIN on 127.0.0.1 (connect, other host refused, match, double match refused, fetch 3 lines, again 0,
-  reused token warned, disconnect). Not done: pending transactions.
+  reused token warned, disconnect; pending shown, not queued).
 
 ## Settings: editing the organization (2026-12-22)
 

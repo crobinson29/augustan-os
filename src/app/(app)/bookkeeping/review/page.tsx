@@ -8,6 +8,7 @@ import { requireMember } from "@/lib/session";
 import { approvableInBulk, ruleKeyword } from "@/modules/bookkeeping/expense-agent";
 import { loadQueue, type QueueFilter } from "@/modules/bookkeeping/review-data";
 import { bankFeedFor } from "@/modules/bookkeeping/bank-feed-data";
+import { readPendingItems } from "@/modules/bookkeeping/bank-feed";
 import { fetchBankFeedAction } from "../../settings/connections/bank-feed-actions";
 import { aiSettings } from "@/modules/finance/ai-chat";
 import { card, EntitySwitch, Notices, one, pickEntity, primary } from "../../inventory/shared";
@@ -111,6 +112,41 @@ async function Review({ searchParams }: { searchParams: PageProps<"/bookkeeping/
                   <input type="hidden" name="from" value="review" />
                   <button className={secondary}>Fetch now</button>
                 </form>
+                {feed.accounts.some((a) => a.ledgerAccount && a.pendingCount > 0) ? (
+                  <details className="w-full text-sm">
+                    <summary className="cursor-pointer text-zinc-600">
+                      Pending at the bank:{" "}
+                      {feed.accounts
+                        .filter((a) => a.ledgerAccount && a.pendingCount > 0)
+                        .map((a) => `${a.pendingCount} on ${a.ledgerAccount!.code} (${fmt(a.pendingTotal)})`)
+                        .join(" · ")}
+                    </summary>
+                    <p className="mt-1 text-xs text-zinc-500">
+                      Not posted yet, so not in the queue: they come in by themselves once the bank posts them (amounts can still change).
+                    </p>
+                    {feed.accounts
+                      .filter((a) => a.ledgerAccount && a.pendingCount > 0)
+                      .map((a) => (
+                        <div key={a.id} className="mt-2">
+                          <p className="font-medium">
+                            {a.ledgerAccount!.code} {a.ledgerAccount!.name}
+                            {a.pendingCount > 20 ? <span className="font-normal text-zinc-500"> (newest 20 of {a.pendingCount})</span> : null}
+                          </p>
+                          <table className="mt-1 w-full text-sm">
+                            <tbody>
+                              {readPendingItems(a.pendingItems).map((p, i) => (
+                                <tr key={i} className="border-t border-zinc-100 dark:border-zinc-800">
+                                  <td className="py-1 pr-3 text-zinc-500">{p.date}</td>
+                                  <td className="py-1 pr-3">{p.description}</td>
+                                  <td className="py-1 text-right tabular-nums">{fmt(p.cents)}</td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      ))}
+                  </details>
+                ) : null}
               </>
             ) : (
               <span className="text-zinc-600">

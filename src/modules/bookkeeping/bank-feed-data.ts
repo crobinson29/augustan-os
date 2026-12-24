@@ -13,6 +13,7 @@ import {
   fetchRange,
   mappingProblem,
   queueable,
+  pendingSummary,
   readAccessUrl,
   readAccountSet,
   readSetupToken,
@@ -61,10 +62,15 @@ function accessFor(row: { credentials: string }, organizationId: string, entityI
   return readAccessUrl((JSON.parse(plain) as { url: string }).url, production());
 }
 
-/** Saves (adds or refreshes) what SimpleFIN says about each account: name, bank, balance. */
-async function saveAccounts(connectionId: string, set: AccountSet) {
+/** Saves (adds or refreshes) what SimpleFIN says about each account: name, bank, balance; and, after a fetch with transactions
+ * (`currency` given), what is pending at the bank. */
+async function saveAccounts(connectionId: string, set: AccountSet, currency?: string) {
   for (const a of set.accounts) {
+    const pending = currency ? pendingSummary(a, currency) : null;
     const data = {
+      ...(pending
+        ? { pendingCount: pending.count, pendingTotal: pending.total, pendingItems: pending.items, pendingAt: new Date() }
+        : {}),
       name: a.name,
       orgName: a.orgName,
       currency: a.currency,
@@ -103,6 +109,10 @@ export async function bankFeedFor(organizationId: string, entityId: string) {
           currency: true,
           balance: true,
           balanceDate: true,
+          pendingCount: true,
+          pendingTotal: true,
+          pendingItems: true,
+          pendingAt: true,
           ledgerAccount: { select: { id: true, code: true, name: true } },
         },
       },
@@ -212,7 +222,7 @@ export async function fetchBankFeed(organizationId: string, entityId: string, ac
   } catch (e) {
     return fail(e instanceof FeedError ? e.message : "The fetch failed: try again later.");
   }
-  await saveAccounts(conn.id, set);
+  await saveAccounts(conn.id, set, conn.entity.currency);
 
   const byExternal = new Map(set.accounts.map((a) => [a.id, a]));
   let added = 0;

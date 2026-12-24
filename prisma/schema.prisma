@@ -913,6 +913,13 @@ model BankFeedAccount {
   balance          BigInt?
   availableBalance BigInt?   @map("available_balance")
   balanceDate      DateTime? @map("balance_date") @db.Date
+  /// Pending at the bank (not posted) at the last fetch: shown only, never queued. Signed like the bank.
+  pendingCount     Int       @default(0) @map("pending_count")
+  pendingTotal     BigInt    @default(0) @map("pending_total")
+  /// Up to 20 { date, cents (text), description }, newest first.
+  pendingItems     Json      @default("[]") @map("pending_items")
+  /// Null: never fetched with transactions.
+  pendingAt        DateTime? @map("pending_at")
   /// Null: not matched yet, nothing is queued.
   ledgerAccountId  String?   @map("ledger_account_id") @db.Uuid
   lastSeenAt       DateTime  @default(now()) @map("last_seen_at")
