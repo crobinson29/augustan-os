@@ -1355,7 +1355,13 @@ transactions/import/quickbooks-actions.ts, forms in quickbooks-forms.tsx. The pr
   name, date and amount (`planOpenItems`); new names are added as customers / vendors. They are paid like any other (Pay bills, payments,
   pay links) but can't be voided (`voidInvoice` says to write off with a journal entry). Actions in quickbooks-open-actions.ts (shared file
   reading in quickbooks-files.ts). Sample [docs/samples/quickbooks-open-invoices-sample.csv](docs/samples/quickbooks-open-invoices-sample.csv).
-- Opening balances from a QuickBooks trial balance stay on Opening balances. Not done: QuickBooks Desktop IIF files, the QuickBooks API (Intuit's app review and
+- **IIF files** (QuickBooks Desktop; 2026-12-24) work in steps 1–3: `readTable(form, section)` in quickbooks-files.ts turns a `.iif`
+  (`looksLikeIif`, `readIif` by its "!" header rows) into the table that step already reads ([quickbooks-iif.ts](src/modules/finance/quickbooks-iif.ts),
+  tests in `tests/quickbooks-iif.test.ts`): ACCNT → Account List (`iifAccountsTable`, IIF types mapped), CUST / VEND → Contact List
+  (`iifContactsTable`; both in one file asks which), TRNS / SPL / ENDTRNS → Journal report (`iifJournalTable`: one Trans # per TRNS, signed
+  AMOUNT split into debit / credit). The wrong step says what the file holds (`iifContents`). Sample
+  [docs/samples/quickbooks-desktop-sample.iif](docs/samples/quickbooks-desktop-sample.iif).
+- Opening balances from a QuickBooks trial balance stay on Opening balances. Not done: the QuickBooks API (Intuit's app review and
   metered API).
 
 ## Invoice pay links (2026-12-23, user request)

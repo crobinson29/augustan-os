@@ -108,7 +108,7 @@ export async function previewQbChart(
   const ctx = await requireRole("ADMIN");
   const entity = await loadEntity(ctx, form);
   if (!entity) return { error: "Company not found." };
-  const file = await readTable(form);
+  const file = await readTable(form, { section: "accounts" });
   if ("error" in file) return { error: file.error };
   const parsed = parseQbAccountList(file.table);
   if ("error" in parsed) return { error: parsed.error };
@@ -138,7 +138,7 @@ export async function commitQbChart(
   const ctx = await requireRole("ADMIN");
   const entity = await loadEntity(ctx, form);
   if (!entity) return { error: "Company not found." };
-  const file = await readTable(form);
+  const file = await readTable(form, { section: "accounts" });
   if ("error" in file) return { error: file.error };
   const parsed = parseQbAccountList(file.table);
   if ("error" in parsed) return { error: parsed.error };
@@ -207,7 +207,7 @@ export async function previewQbContacts(
   form: FormData,
 ): Promise<QbState> {
   const ctx = await requireRole("MEMBER");
-  const file = await readTable(form);
+  const file = await readTable(form, { section: "contacts", kind: contactKind(form, null) });
   if ("error" in file) return { error: file.error };
   const parsed = parseQbContacts(file.table);
   if ("error" in parsed) return { error: parsed.error };
@@ -237,7 +237,7 @@ export async function commitQbContacts(
   form: FormData,
 ): Promise<QbState> {
   const ctx = await requireRole("MEMBER");
-  const file = await readTable(form);
+  const file = await readTable(form, { section: "contacts", kind: contactKind(form, null) });
   if ("error" in file) return { error: file.error };
   const parsed = parseQbContacts(file.table);
   if ("error" in parsed) return { error: parsed.error };
@@ -331,7 +331,7 @@ export async function previewQbJournal(
   const ctx = await requireRole("MEMBER");
   const entity = await loadEntity(ctx, form);
   if (!entity) return { error: "Company not found." };
-  const file = await readTable(form);
+  const file = await readTable(form, { section: "journal" });
   if ("error" in file) return { error: file.error };
   const parsed = parseQbJournal(file.table, entity.currency);
   if ("error" in parsed) return { error: parsed.error };
@@ -377,7 +377,7 @@ export async function previewQbJournal(
   return {
     csv: file.csv,
     fileName: file.fileName,
-    problems: parsed.problems,
+    problems: [...(file.problems ?? []), ...parsed.problems],
     journal: {
       transactions: txns.length,
       first,
@@ -409,7 +409,7 @@ export async function commitQbJournal(
   const ctx = await requireRole("MEMBER");
   const entity = await loadEntity(ctx, form);
   if (!entity) return { error: "Company not found." };
-  const file = await readTable(form);
+  const file = await readTable(form, { section: "journal" });
   if ("error" in file) return { error: file.error };
   const parsed = parseQbJournal(file.table, entity.currency);
   if ("error" in parsed) return { error: parsed.error };
