@@ -62,6 +62,7 @@ export function accountsUrl(a: AccessUrl, range: { from: string; through: string
   const q = new URLSearchParams();
   if (range === "balances") q.set("balances-only", "1");
   else {
+    q.set("pending", "1");
     q.set("start-date", String(Date.parse(`${range.from}T00:00:00Z`) / 1000));
     q.set("end-date", String(Date.parse(`${range.through}T00:00:00Z`) / 1000 + 86_400));
   }
@@ -166,6 +167,39 @@ export function queueable(account: FeedAccount, currency: string): FeedTransacti
   return account.transactions.filter((t) => !t.pending && t.amount !== 0n);
 }
 
+export const MAX_PENDING_SHOWN = 20;
+export type PendingItem = { date: string; cents: string; description: string };
+export type PendingSummary = { count: number; total: bigint; items: PendingItem[] };
+
+/**
+ * Transactions the bank shows as pending (not posted yet): never queued, only shown, since a pending line can change or vanish
+ * and usually comes back with a new id once it posts. Total is signed like the bank (money out negative). Newest first, at most
+ * MAX_PENDING_SHOWN listed. Nothing when the account isn't in the books' currency.
+ */
+export function pendingSummary(account: FeedAccount, currency: string): PendingSummary {
+  if (account.currency.toUpperCase() !== currency.toUpperCase()) return { count: 0, total: 0n, items: [] };
+  const pending = account.transactions.filter((t) => t.pending && t.amount !== 0n);
+  const total = pending.reduce((s, t) => s + t.amount, 0n);
+  const items = [...pending]
+    .sort((a, b) => (a.date === b.date ? a.id.localeCompare(b.id) : a.date < b.date ? 1 : -1))
+    .slice(0, MAX_PENDING_SHOWN)
+    .map((t) => ({ date: t.date, cents: t.amount.toString(), description: t.description }));
+  return { count: pending.length, total, items };
+}
+
+/** Pending items as saved (JSON), checked again when read back. */
+export function readPendingItems(json: unknown): { date: string; cents: bigint; description: string }[] {
+  if (!Array.isArray(json)) return [];
+  const out: { date: string; cents: bigint; description: string }[] = [];
+  for (const r of json.slice(0, MAX_PENDING_SHOWN)) {
+    if (!r || typeof r !== "object") continue;
+    const o = r as Record<string, unknown>;
+    if (typeof o.date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(o.date) || typeof o.cents !== "string" || !/^-?\d{1,15}$/.test(o.cents)) continue;
+    out.push({ date: o.date, cents: BigInt(o.cents), description: clean(o.description, 300) });
+  }
+  return out;
+}
+
 /** What SimpleFIN's HTTP status means for the person. */
 export function statusProblem(status: number, claiming: boolean): string {
   if (claiming && status === 403)
@@ -208,14 +242,17 @@ export function feedBalanceNote(input: {
   isCard: boolean;
   waiting: number;
   fmt: (cents: bigint) => string;
+  /** Pending at the bank, not in this balance or the books yet. */
+  pending?: { count: number; total: bigint };
 }): { text: string; tone: "good" | "warn" } {
-  const { bank, bankDate, books, isCard, waiting, fmt } = input;
+  const { bank, bankDate, books, isCard, waiting, fmt, pending } = input;
+  const tail = pending && pending.count > 0 ? ` · ${pending.count} pending at the bank (${fmt(pending.total)})` : "";
   const diff = balanceDifference(bank, books, isCard) ?? 0n;
   const shown = isCard ? -bank : bank;
   const head = `Bank: ${isCard ? "owed " : ""}${fmt(shown)} on ${bankDate}`;
-  if (diff === 0n) return { text: `${head} · books match`, tone: "good" };
+  if (diff === 0n) return { text: `${head} · books match${tail}`, tone: "good" };
   const size = fmt(diff < 0n ? -diff : diff);
   const side = isCard ? (diff > 0n ? `bank says ${size} more owed` : `bank says ${size} less owed`) : diff > 0n ? `books ${size} lower` : `books ${size} higher`;
   const why = waiting > 0 ? ` (${waiting} ${waiting === 1 ? "line waits" : "lines wait"} in the Review queue)` : "";
-  return { text: `${head} · ${side}${why}`, tone: "warn" };
+  return { text: `${head} · ${side}${why}${tail}`, tone: "warn" };
 }

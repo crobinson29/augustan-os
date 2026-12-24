@@ -10,7 +10,9 @@ import {
   feedRef,
   fetchRange,
   mappingProblem,
+  pendingSummary,
   queueable,
+  readPendingItems,
   readAccessUrl,
   readAccountSet,
   readSetupToken,
@@ -62,7 +64,7 @@ describe("access URL", () => {
   test("accounts URL: unix seconds, end the day after", () => {
     const a = { base: "https://bridge.simplefin.org/simplefin", username: "u", password: "p" };
     expect(accountsUrl(a, { from: "2026-12-01", through: "2026-12-23" })).toBe(
-      "https://bridge.simplefin.org/simplefin/accounts?start-date=1796083200&end-date=1798070400",
+      "https://bridge.simplefin.org/simplefin/accounts?pending=1&start-date=1796083200&end-date=1798070400",
     );
     expect(accountsUrl(a, "balances")).toBe("https://bridge.simplefin.org/simplefin/accounts?balances-only=1");
   });
@@ -188,5 +190,46 @@ describe("feedBalanceNote", () => {
     expect(feedBalanceNote({ bank: -7_000n, bankDate: "Dec 22", books: 5_000n, isCard: true, waiting: 0, fmt }).text).toBe(
       "Bank: owed $70.00 on Dec 22 · bank says $20.00 more owed",
     );
+    expect(feedBalanceNote({ bank: 5_000n, bankDate: "Dec 22", books: 5_000n, isCard: false, waiting: 0, fmt, pending: { count: 2, total: -1_975n } }).text).toBe(
+      "Bank: $50.00 on Dec 22 · books match · 2 pending at the bank ($-19.75)",
+    );
+  });
+});
+
+describe("pending transactions", () => {
+  const set = {
+    accounts: [
+      {
+        id: "A",
+        name: "Checking",
+        currency: "USD",
+        balance: "100",
+        transactions: [
+          { id: "P1", posted: 0, transacted_at: 1797768000, amount: "-12.50", description: "COFFEE", pending: true },
+          { id: "P2", posted: 0, transacted_at: 1797854400, amount: "-7.25", description: "GAS", pending: true },
+          { id: "P3", posted: 0, transacted_at: 1797854400, amount: "0", description: "HOLD", pending: true },
+          { id: "T1", posted: 1797854400, amount: "-3.00", description: "POSTED" },
+        ],
+      },
+    ],
+  };
+  test("are summed and listed newest first, never queued", () => {
+    const r = readAccountSet(set);
+    if ("error" in r) throw new Error(r.error);
+    const s = pendingSummary(r.accounts[0], "USD");
+    expect(s.count).toBe(2);
+    expect(s.total).toBe(-1_975n);
+    expect(s.items).toEqual([
+      { date: "2026-12-21", cents: "-725", description: "GAS" },
+      { date: "2026-12-20", cents: "-1250", description: "COFFEE" },
+    ]);
+    expect(queueable(r.accounts[0], "USD").map((t) => t.id)).toEqual(["T1"]);
+    expect(pendingSummary(r.accounts[0], "CAD")).toEqual({ count: 0, total: 0n, items: [] });
+  });
+  test("saved items are checked when read back", () => {
+    expect(readPendingItems([{ date: "2026-12-21", cents: "-725", description: "GAS" }, { date: "x", cents: "1" }, { date: "2026-12-21", cents: "1.5" }, null])).toEqual([
+      { date: "2026-12-21", cents: -725n, description: "GAS" },
+    ]);
+    expect(readPendingItems("nope")).toEqual([]);
   });
 });
