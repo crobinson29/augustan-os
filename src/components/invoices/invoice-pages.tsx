@@ -375,6 +375,8 @@ export async function InvoiceDetail({
               <Link href={`/transactions/${invoice.entry.id}`} className="underline">
                 {formatEntryNumber(invoice.entry.number)}
               </Link>
+            ) : invoice.openingSource === "quickbooks" ? (
+              "Brought over from QuickBooks (its balance was already in the books)"
             ) : (
               "Not yet (draft)"
             )}
@@ -532,7 +534,7 @@ export async function InvoiceDetail({
         </section>
       ) : null}
 
-      {canEdit && invoice.status === "OPEN" && invoice.amountPaid === 0n ? (
+      {canEdit && invoice.status === "OPEN" && invoice.amountPaid === 0n && invoice.entryId ? (
         <section className="rounded-lg border border-zinc-200 p-4 dark:border-zinc-800">
           <h3 className="mb-2 font-semibold">Made a mistake?</h3>
           <VoidForm id={invoice.id} what={words.one} />

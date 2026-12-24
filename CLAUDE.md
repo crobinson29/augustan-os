@@ -1346,8 +1346,16 @@ transactions/import/quickbooks-actions.ts, forms in quickbooks-forms.tsx. The pr
   opening balances dated on or after the first transaction. Closed books are left out. Recording runs at most 40 s per request
   (`BATCH_MS`; page `maxDuration = 60`) and the browser (`commitAllQb`) asks again until none are left. Sample
   [docs/samples/quickbooks-journal-sample.csv](docs/samples/quickbooks-journal-sample.csv).
-- Opening balances from a QuickBooks trial balance stay on Opening balances. Not done: open invoices and bills as separate
-  records (they arrive as A/R and A/P balances), QuickBooks Desktop IIF files, the QuickBooks API (Intuit's app review and
+- **4. Open invoices and unpaid bills** (members; 2026-12-24): QuickBooks' Open Invoices / Unpaid Bills / A/R or A/P Aging Detail report
+  (`parseQbOpenItems` in [quickbooks-open.ts](src/modules/finance/quickbooks-open.ts), tests in `tests/quickbooks-open.test.ts`; names from a
+  column or from group rows, Desktop style; only invoices / bills with something still owed, credits and payments listed as left out) →
+  OPEN invoices or bills with **no entry** (`Invoice.openingSource = "quickbooks"`, migration `qb_open_items`): total = what is still owed,
+  one line on the control account (1200 / 2000), memo with the original amount. The balances must already be in the books (step 3 or
+  opening balances): the preview shows the file's total against the control account today. Already here = same name and number, or same
+  name, date and amount (`planOpenItems`); new names are added as customers / vendors. They are paid like any other (Pay bills, payments,
+  pay links) but can't be voided (`voidInvoice` says to write off with a journal entry). Actions in quickbooks-open-actions.ts (shared file
+  reading in quickbooks-files.ts). Sample [docs/samples/quickbooks-open-invoices-sample.csv](docs/samples/quickbooks-open-invoices-sample.csv).
+- Opening balances from a QuickBooks trial balance stay on Opening balances. Not done: QuickBooks Desktop IIF files, the QuickBooks API (Intuit's app review and
   metered API).
 
 ## Invoice pay links (2026-12-23, user request)

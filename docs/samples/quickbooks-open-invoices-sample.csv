@@ -1,0 +1,9 @@
+Sample Company
+Open Invoices
+"As of December 23, 2026"
+
+Date,Transaction type,Num,Customer,Due date,Amount,Open balance
+11/15/2026,Invoice,1042,Sample Catering Co,12/15/2026,"1,200.00",700.00
+12/01/2026,Invoice,1050,Sample Summer Camp,12/31/2026,350.00,350.00
+12/02/2026,Credit Memo,1051,Sample Summer Camp,,-50.00,-50.00
+,,,,,TOTAL,"1,000.00"

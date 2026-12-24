@@ -210,6 +210,9 @@ export async function deleteDraft(tx: Tx, input: { organizationId: string; invoi
 export async function voidInvoice(tx: Tx, input: { organizationId: string; invoiceId: string; actorId: string | null; date: Date }) {
   const invoice = await lockInvoice(tx, input.organizationId, input.invoiceId);
   const words = kindWords[invoice.kind];
+  if (invoice.status === "OPEN" && !invoice.entryId && invoice.openingSource) {
+    throw new PostingError(`This ${words.one} came over from QuickBooks with its balance already in the books, so it can't be voided here. Record the payment, or write the balance off with a journal entry.`);
+  }
   if (invoice.status !== "OPEN" || !invoice.entryId) throw new PostingError(`Only an unpaid, recorded ${words.one} can be voided.`);
   if (invoice.amountPaid > 0n) throw new PostingError(`Undo the payments on this ${words.one} first.`);
   const reversal = await reverseEntry(tx, {
