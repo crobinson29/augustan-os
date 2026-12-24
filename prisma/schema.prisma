@@ -272,6 +272,7 @@ model Entity {
   payRuns            PayRun[]
   depositFiles       DirectDepositFile[]
   vendorPaymentFiles VendorPaymentFile[]
+  posMenuLinks       PosMenuLink[]
   prenoteFiles       PrenoteFile[]
   inventoryMovements InventoryMovement[]
   creditLines        CreditLine[]
@@ -304,6 +305,7 @@ model Location {
   payLines    PayRunLine[]
 
   salesDayStats   SalesDayStat[]
+  itemSales       PosItemSale[]
   inventoryCounts InventoryCount[]
   purchaseOrders  PurchaseOrder[]
   shifts          Shift[]
@@ -1476,6 +1478,45 @@ model SalesDayStat {
   @@map("sales_day_stats")
 }
 
+/// Menu item sales per shop per day, from the POS link or a product-mix file (not money in the books: for
+/// theoretical usage). A day's rows from one source are replaced together.
+model PosItemSale {
+  id            String   @id @default(uuid(7)) @db.Uuid
+  locationId    String   @map("location_id") @db.Uuid
+  date          DateTime @db.Date
+  /// The POS's item id, or "name:<name>" when it gives none.
+  posItemId     String   @map("pos_item_id")
+  name          String
+  quantityMilli BigInt   @map("quantity_milli")
+  netCents      BigInt   @map("net_cents")
+  /// "pos-link", "file" or "demo".
+  source        String
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  location Location @relation(fields: [locationId], references: [id], onDelete: Cascade)
+
+  @@unique([locationId, date, posItemId])
+  @@index([locationId, date])
+  @@map("pos_item_sales")
+}
+
+/// Which recipe a POS menu item is (per company), or that it isn't food (drinks bought ready, merchandise).
+model PosMenuLink {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  entityId  String   @map("entity_id") @db.Uuid
+  posItemId String   @map("pos_item_id")
+  name      String
+  recipeId  String?  @map("recipe_id") @db.Uuid
+  ignored   Boolean  @default(false)
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  entity Entity  @relation(fields: [entityId], references: [id], onDelete: Cascade)
+  recipe Recipe? @relation(fields: [recipeId], references: [id], onDelete: SetNull)
+
+  @@unique([entityId, posItemId])
+  @@map("pos_menu_links")
+}
+
 /// A bill that comes every month (rent, utilities, a loan payment). Each night (and with
 /// "Create due bills now") every one whose next date has come is made into a bill.
 model RecurringBill {
@@ -1627,9 +1668,10 @@ model Recipe {
   createdAt     DateTime  @default(now()) @map("created_at")
   updatedAt     DateTime  @updatedAt @map("updated_at")
 
-  entity Entity       @relation(fields: [entityId], references: [id], onDelete: Cascade)
-  lines  RecipeLine[] @relation("RecipeLines")
-  usedIn RecipeLine[] @relation("SubRecipe")
+  entity    Entity        @relation(fields: [entityId], references: [id], onDelete: Cascade)
+  lines     RecipeLine[]  @relation("RecipeLines")
+  usedIn    RecipeLine[]  @relation("SubRecipe")
+  menuLinks PosMenuLink[]
 
   @@unique([entityId, name])
   @@map("recipes")

@@ -14,6 +14,7 @@ import { belowPar, countValue, lineValue, showQuantity } from "@/modules/invento
 import { costAccounts, usageSincePrevious } from "@/modules/inventory/inventory-data";
 import { deleteCountAction, reopenCountAction, saveCountAction } from "../../actions";
 import { card, Notices, one, primary } from "../../shared";
+import { UsageReport } from "./usage-report";
 
 export default function Page({ params, searchParams }: PageProps<"/inventory/counts/[id]">) {
   return (
@@ -79,6 +80,7 @@ async function Count({ params, searchParams }: { params: PageProps<"/inventory/c
         ) : !draft ? (
           <p className="text-sm text-zinc-500">The next finished count at this shop will show what was used in between.</p>
         ) : null}
+        {usage && !draft ? <UsageReport organizationId={organization.id} countId={count.id} entityId={count.entityId} currency={count.entity.currency} /> : null}
 
         <form action={saveCountAction} className="flex flex-col gap-4">
           <input type="hidden" name="id" value={count.id} />

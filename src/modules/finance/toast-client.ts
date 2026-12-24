@@ -8,7 +8,7 @@
  * shop in the Toast-Restaurant-External-ID header; ordersBulk pages hold at most 100 orders;
  * on 429 (too many requests) wait as Toast says, then try again.
  */
-import { businessDateParam, toastDayTotals, type ToastDay, type ToastOrder, type ToastPayment, type ToastSettings } from "./toast-api";
+import { businessDateParam, toastDayTotals, toastItemSales, type ToastDay, type ToastOrder, type ToastPayment, type ToastSettings } from "./toast-api";
 
 export type Fetch = (url: string, init: RequestInit) => Promise<Response>;
 
@@ -93,7 +93,7 @@ export class ToastClient extends PosHttpClient implements PosSource {
   async dayTotals(restaurantGuid: string, date: string): Promise<ToastDay> {
     const orders = await this.ordersForDay(restaurantGuid, date);
     const refunds = await this.refundsForDay(restaurantGuid, date);
-    return toastDayTotals(orders, refunds);
+    return { ...toastDayTotals(orders, refunds), items: toastItemSales(orders) };
   }
 
   /** Signs in (or reuses the token until a minute before it runs out). */

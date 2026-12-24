@@ -344,6 +344,13 @@ async function syncToastOnce(input: {
             create: { locationId: shop.id, date: day0, orders: total.orders, source: "pos-link" },
             update: { orders: total.orders, source: "pos-link" },
           });
+          // Menu item sales, for theoretical usage (Inventory → Menu items). Not money: never in the books.
+          if (total.items?.length) {
+            await tx.posItemSale.deleteMany({ where: { locationId: shop.id, date: day0 } });
+            await tx.posItemSale.createMany({
+              data: total.items.map((i) => ({ locationId: shop.id, date: day0, posItemId: i.posItemId, name: i.name.slice(0, 200), quantityMilli: i.quantityMilli, netCents: i.netCents, source: "pos-link" })),
+            });
+          }
         });
         days.push({ shop: shop.name, date, status: "recorded", detail: `${total.orders} orders` });
       }
