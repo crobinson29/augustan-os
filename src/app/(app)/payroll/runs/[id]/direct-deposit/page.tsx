@@ -126,6 +126,15 @@ async function DepositView({ params, searchParams }: Pick<PageProps<"/payroll/ru
               <p className="text-muted">Only an owner can make the real file.</p>
             ) : null}
             {locked ? <p className="text-muted">A real file was made, so this pay run can no longer be voided.</p> : null}
+            {liveFiles.length > 0 ? (
+              <p className="text-muted">
+                Did the bank send a deposit back?{" "}
+                <Link href={`/bank/returns?entity=${run.entityId}`} className="text-accent hover:underline">
+                  Record it on Bank → Returned payments
+                </Link>
+                , then send it again here as a re-issue once the bank details are fixed.
+              </p>
+            ) : null}
           </section>
 
           {settings.live ? (

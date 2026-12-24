@@ -1018,7 +1018,7 @@ ACH/NACHA files for approved pay runs, behind a safety switch. Pure rules in [na
   `createPrenoteFile`, same advisory lock and file ID modifiers as deposit files) builds $0 entries with codes 23 / 33 (`buildAchFile` with
   `prenote: true`, batch "PRENOTE"), saves it sealed in `prenote_files`, marks the accounts (`EmployeeBankAccount.prenoteSentAt`, cleared when
   the number changes); owners download it at `/payroll/prenotes/file?id=` (audited). Prenotes never block a deposit.
-- Not done: sending files to the bank automatically (needs the bank's SFTP/API), returns (R01…) handling, debits.
+- Not done: sending files to the bank automatically (needs the bank's SFTP/API), notifications of change (C01…), debits. Returns: see below.
 
 ## Bill payments by ACH (2026-12-23)
 
@@ -1038,6 +1038,21 @@ Pay vendors with a bank file instead of checks, reusing the direct-deposit piece
   unique), owners download again (`?file=`). The day's file letter counts payroll, prenote and vendor files together.
 - The payments are already in the books from Pay bills; the file only tells the bank to send them. Not done: re-issuing a returned payment,
   sending files to the bank automatically.
+
+## Returned ACH payments (2026-12-24)
+
+**Bank → Returned payments** (`/bank/returns`, tab of Bank via `GroupTabs group="banking"`; admins and owners): real direct deposit files and
+vendor payment files of the last 120 days (`RETURNS_LOOKBACK_DAYS`), each line with **Record a return** (reason code from `RETURN_CODES`, R01–R31,
+the date it came back, not before the file nor in the future, `returnDateProblem`). Pure rules in [ach-returns.ts](src/modules/payroll/ach-returns.ts)
+(tests in `tests/ach-returns.test.ts`), data in ach-return-data.ts, under the `ach:<entity>` advisory lock. Table `ach_returns` (migration `ach_returns`;
+`entryIds`, `paymentIds` as uuid arrays; `undoneAt`). New entry kind **ACH_RETURN** (locked in Transactions):
+- **Paycheck**: Dr the bank account chosen (default 1010), Cr 2300 net pay (`payrollReturnLines`): the employee is owed again; then pay by check or a
+  re-issue file (linked from the pay run's Direct deposit page).
+- **Vendor** (one vendor in one file = all its payments): each payment's entry turned around (`vendorReturnLines`, own entry per payment since
+  `InvoicePayment.undoEntryId` is unique) and the payment marked undone, so the bills are owed again. A new entry, not a reversal, so it works when
+  the payment is on a finished reconciliation.
+- **Undo** (with a reason) reverses them; refused once the paycheck went out again in a later file or a bill was paid again. `returnAdvice` says what
+  to do next (new bank details for R02/R03/R04…, the estate for R14/R15). Audited (AchReturn, last 4 only).
 
 ## Email (Resend, 2026-12-22, user choice)
 
