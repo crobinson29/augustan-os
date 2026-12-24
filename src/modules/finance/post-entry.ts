@@ -201,6 +201,9 @@ export async function reverseEntry(
   if (original.kind === "SALES_TAX_PAYMENT" && !input.allowDocument) {
     throw new PostingError("This records a sales tax payment. To undo it, use Undo on Sales tax (Finance → Sales tax).");
   }
+  if (original.kind === "ACH_RETURN" && !input.allowDocument) {
+    throw new PostingError("This records a payment the bank sent back. To undo it, use Undo on Bank → Returned payments.");
+  }
   if (original.kind === "PAYROLL" && !input.allowDocument) {
     throw new PostingError("This records a pay run. To undo it, void the pay run (Payroll → Pay runs).");
   }

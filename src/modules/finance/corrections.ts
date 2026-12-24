@@ -9,7 +9,7 @@ import { MoneyError, parseMoney } from "@/lib/money";
 import type { LineDraft } from "./journal";
 
 /** Entries that are edited elsewhere (or not at all) and so can't be edited here. */
-export const notEditableKinds: readonly EntryKind[] = ["REVERSAL", "OPENING_BALANCE", "YEAR_END_CLOSE", "INVOICE", "BILL", "PAYMENT", "PAYROLL", "INVENTORY", "LOAN_PAYMENT", "SALES_TAX_PAYMENT", "DEPRECIATION", "ASSET_DISPOSAL", "ASSET_TRANSFER", "STOCK_TRANSFER"];
+export const notEditableKinds: readonly EntryKind[] = ["REVERSAL", "OPENING_BALANCE", "YEAR_END_CLOSE", "INVOICE", "BILL", "PAYMENT", "PAYROLL", "INVENTORY", "LOAN_PAYMENT", "SALES_TAX_PAYMENT", "DEPRECIATION", "ASSET_DISPOSAL", "ASSET_TRANSFER", "STOCK_TRANSFER", "ACH_RETURN"];
 
 /** Why an entry can't be edited, or null when it can. */
 export function whyNotEditable(entry: { kind: EntryKind; reversed: boolean; corrected: boolean }): string | null {
@@ -42,6 +42,8 @@ export function whyNotEditable(entry: { kind: EntryKind; reversed: boolean; corr
       return "This records stock moved between shops. To undo it, use Undo on Inventory → Waste & transfers.";
     case "SALES_TAX_PAYMENT":
       return "This records a sales tax payment. To undo it, use Undo on Sales tax (Finance → Sales tax).";
+    case "ACH_RETURN":
+      return "This records a payment the bank sent back. To undo it, use Undo on Bank → Returned payments.";
     default:
       return null;
   }

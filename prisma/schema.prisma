@@ -139,6 +139,7 @@ model Organization {
   sensitiveIds       SensitiveId[]
   bankAccounts       EmployeeBankAccount[]
   vendorBankAccounts VendorBankAccount[]
+  achReturns         AchReturn[]
   subscriptions      DivisionSubscription[]
   forecastScenarios  ForecastScenario[]
 
@@ -272,6 +273,7 @@ model Entity {
   payRuns            PayRun[]
   depositFiles       DirectDepositFile[]
   vendorPaymentFiles VendorPaymentFile[]
+  achReturns         AchReturn[]
   posMenuLinks       PosMenuLink[]
   prenoteFiles       PrenoteFile[]
   inventoryMovements InventoryMovement[]
@@ -441,6 +443,8 @@ enum EntryKind {
   ASSET_TRANSFER
   /// Stock moved between shops: the item's cost leaves one shop and goes to the other (Inventory → Waste & transfers).
   STOCK_TRANSFER
+  /// A direct deposit or vendor payment the bank sent back (Bank → Returned payments). Undone from there.
+  ACH_RETURN
 }
 
 /// Where an entry came from.
@@ -841,6 +845,46 @@ model VendorPaymentFile {
 }
 
 /// One bill payment in a real vendor ACH file (a payment is in at most one).
+enum AchReturnKind {
+  PAYROLL
+  VENDOR
+}
+
+/// One ACH line the bank sent back: a direct deposit (one DirectDepositEntry) or a vendor payment (one vendor in one file,
+/// all of its payments). Its entries (kind ACH_RETURN) put the money back in the bank: payroll Cr 2300, vendor Cr accounts
+/// payable per payment (the payments marked undone, so the bills are owed again).
+model AchReturn {
+  id             String        @id @default(uuid(7)) @db.Uuid
+  organizationId String        @map("organization_id") @db.Uuid
+  entityId       String        @map("entity_id") @db.Uuid
+  kind           AchReturnKind
+  depositEntryId String?       @map("deposit_entry_id") @db.Uuid
+  vendorFileId   String?       @map("vendor_file_id") @db.Uuid
+  contactId      String?       @map("contact_id") @db.Uuid
+  /// Who it was for (employee or vendor name at the time), for the list.
+  name           String
+  code           String
+  returnedOn     DateTime      @map("returned_on") @db.Date
+  cents          BigInt
+  /// The ACH_RETURN entries this return posted (one for payroll, one per payment for vendors).
+  entryIds       String[]      @map("entry_ids") @db.Uuid
+  /// Vendor returns: the payments it undid.
+  paymentIds     String[]      @map("payment_ids") @db.Uuid
+  note           String        @default("")
+  undoneAt       DateTime?     @map("undone_at")
+  undoReason     String?       @map("undo_reason")
+  createdById    String?       @map("created_by_id") @db.Uuid
+  createdAt      DateTime      @default(now()) @map("created_at")
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  entity       Entity       @relation(fields: [entityId], references: [id], onDelete: Cascade)
+
+  @@index([entityId, returnedOn])
+  @@index([depositEntryId])
+  @@index([vendorFileId, contactId])
+  @@map("ach_returns")
+}
+
 model VendorPaymentEntry {
   id           String @id @default(uuid(7)) @db.Uuid
   fileId       String @map("file_id") @db.Uuid

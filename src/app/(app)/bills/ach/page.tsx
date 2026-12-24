@@ -142,6 +142,13 @@ async function AchView({ searchParams }: { searchParams: PageProps<"/bills/ach">
               </li>
             ))}
           </ul>
+          <p className="mt-2 text-sm text-zinc-600">
+            Did the bank send a payment back?{" "}
+            <Link href={`/bank/returns?entity=${entity.id}`} className="underline">
+              Record it on Bank → Returned payments
+            </Link>
+            : its bills become owed again.
+          </p>
         </section>
       ) : null}
     </div>
