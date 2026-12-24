@@ -1,4 +1,5 @@
 import "server-only";
+import type { TaxClass, TaxConvention } from "./macrs";
 import type { Prisma } from "@/generated/prisma/client";
 import { recordAudit } from "@/lib/audit";
 import { db } from "@/lib/db";
@@ -594,4 +595,54 @@ export async function undoDisposal(ctx: MemberContext, assetId: string, today: s
     await recordAudit(tx, { organizationId: ctx.organization.id, actorId: ctx.user.id, action: "reopen", objectType: "FixedAsset", objectId: a.id, after: { reversed: r.id } });
     return { done: true, assetId: a.id };
   });
+}
+
+// ─── Tax depreciation (MACRS; never posted) ──────────────────────────────────
+
+/** Saves an asset's tax depreciation settings (null stops tracking it). Allowed any time: nothing is in the books. */
+export async function saveAssetTax(
+  ctx: MemberContext,
+  assetId: string,
+  value: { cls: string; convention: string; section179: bigint; bonusBp: number } | null,
+): Promise<{ error: string } | { id: string }> {
+  const asset = await db.fixedAsset.findFirst({ where: { id: assetId, entity: { organizationId: ctx.organization.id } } });
+  if (!asset) return { error: "That asset wasn't found." };
+  const data = value
+    ? { taxClass: value.cls, taxConvention: value.convention, taxSection179: value.section179, taxBonusBp: value.bonusBp }
+    : { taxClass: null, taxConvention: "HALF_YEAR", taxSection179: 0n, taxBonusBp: 0 };
+  await db.$transaction(async (tx) => {
+    await tx.fixedAsset.update({ where: { id: asset.id }, data });
+    await recordAudit(tx, {
+      organizationId: ctx.organization.id,
+      actorId: ctx.user.id,
+      action: "update",
+      objectType: "FixedAssetTax",
+      objectId: asset.id,
+      before: { taxClass: asset.taxClass, taxConvention: asset.taxConvention, taxSection179: asset.taxSection179.toString(), taxBonusBp: asset.taxBonusBp },
+      after: { ...data, taxSection179: data.taxSection179.toString() },
+    });
+  });
+  return { id: asset.id };
+}
+
+/** Every tracked asset of a company with its MACRS inputs, for the yearly tax depreciation summary. */
+export async function taxAssets(organizationId: string, entityId: string) {
+  const rows = await db.fixedAsset.findMany({
+    where: { entityId, entity: { organizationId }, taxClass: { not: null } },
+    orderBy: [{ inServiceMonth: "asc" }, { name: "asc" }],
+    select: { id: true, name: true, cost: true, inServiceMonth: true, disposedOn: true, taxClass: true, taxConvention: true, taxSection179: true, taxBonusBp: true },
+  });
+  return rows.map((r) => ({
+    id: r.id,
+    name: r.name,
+    input: {
+      cls: r.taxClass as TaxClass,
+      convention: (r.taxConvention === "MID_QUARTER" ? "MID_QUARTER" : "HALF_YEAR") as TaxConvention,
+      cost: r.cost,
+      section179: r.taxSection179,
+      bonusBp: r.taxBonusBp,
+      inService: r.inServiceMonth.toISOString().slice(0, 7),
+      disposedOn: r.disposedOn ? r.disposedOn.toISOString().slice(0, 10) : null,
+    },
+  }));
 }

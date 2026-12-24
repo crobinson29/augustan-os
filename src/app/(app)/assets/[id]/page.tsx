@@ -9,6 +9,7 @@ import { requireMember } from "@/lib/session";
 import { addMonths, lifeEndMonth, methodLabel, monthLabel, monthsBetween, usualMonthly } from "@/modules/finance/assets";
 import { assetChoices, loadAsset } from "@/modules/finance/asset-data";
 import { card, Notices, one } from "../../inventory/shared";
+import { TaxSection } from "./tax-section";
 import { deleteAssetAction, disposeAssetAction, transferAssetAction, undoDisposalAction, undoTransferAction } from "../actions";
 
 const je = (n: number) => `JE-${String(n).padStart(4, "0")}`;
@@ -271,6 +272,7 @@ async function AssetPage({ params, searchParams }: { params: PageProps<"/assets/
             </tbody>
           </table>
         </section>
+        <TaxSection asset={asset} terms={terms} isAdmin={isAdmin} fmt={fmt} thisYear={Number(today.slice(0, 4))} currency={asset.entity.currency} />
       </div>
     </>
   );

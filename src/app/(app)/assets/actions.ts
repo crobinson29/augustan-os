@@ -4,8 +4,10 @@ import { redirect } from "next/navigation";
 import { db } from "@/lib/db";
 import { requireRole } from "@/lib/session";
 import { readAsset, readDisposal, readShare } from "@/modules/finance/assets";
-import { createAsset, deleteAsset, disposeAsset, disposePart, matchRun, recordRun, transferAsset, undoDisposal, undoRun, undoTransfer, updateAsset } from "@/modules/finance/asset-data";
+import { createAsset, deleteAsset, disposeAsset, disposePart, matchRun, recordRun, saveAssetTax, transferAsset, undoDisposal, undoRun, undoTransfer, updateAsset } from "@/modules/finance/asset-data";
 import { PostingError } from "@/modules/finance/post-entry";
+import { readTaxDepreciation } from "@/modules/finance/macrs";
+import { parseMoney } from "@/lib/money";
 
 // Fixed assets: admins and owners add, change, sell and undo; members and above record each
 // month's depreciation (like any other entry).
@@ -124,4 +126,24 @@ export async function deleteAssetAction(form: FormData) {
   const r = await deleteAsset(ctx, id);
   if ("error" in r) back(`/assets/${encodeURIComponent(id)}`, "error", r.error);
   back(`/assets?entity=${encodeURIComponent(r.entityId)}`, "done", "Asset deleted.");
+}
+
+/** Tax depreciation (MACRS) settings of an asset: admins and owners. Never touches the books. */
+export async function saveAssetTaxAction(form: FormData) {
+  const ctx = await requireRole("ADMIN");
+  const id = text(form, "id");
+  const asset = await db.fixedAsset.findFirst({ where: { id, entity: { organizationId: ctx.organization.id } }, select: { cost: true, entity: { select: { currency: true } } } });
+  if (!asset) back(`/assets/${id}`, "error", "That asset wasn't found.");
+  const cents = (t: string) => {
+    try {
+      return parseMoney(t.replace(/^\$/, ""), asset.entity.currency).amount;
+    } catch {
+      return null;
+    }
+  };
+  const read = readTaxDepreciation({ taxClass: text(form, "taxClass"), convention: text(form, "convention"), section179: text(form, "section179"), bonus: text(form, "bonus") }, asset.cost, cents);
+  if (read && "error" in read) back(`/assets/${id}`, "error", read.error);
+  const r = await saveAssetTax(ctx, id, read);
+  if ("error" in r) back(`/assets/${id}`, "error", r.error);
+  back(`/assets/${id}`, "done", read ? "Tax depreciation saved." : "Tax depreciation no longer tracked for this asset.");
 }

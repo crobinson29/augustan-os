@@ -2361,6 +2361,14 @@ model FixedAsset {
   splitFromId      String?            @map("split_from_id") @db.Uuid
   /// Recorded depreciation moved by a split (positive on the part sold, negative on the rest), cents.
   carriedAccum     BigInt             @default(0) @map("carried_accum")
+  /// Tax depreciation (MACRS, never posted): class "3"…"39", null = not tracked.
+  taxClass         String?            @map("tax_class")
+  /// HALF_YEAR or MID_QUARTER (real property is always mid-month).
+  taxConvention    String             @default("HALF_YEAR") @map("tax_convention")
+  /// Section 179 deduction taken, cents.
+  taxSection179    BigInt             @default(0) @map("tax_section_179")
+  /// Bonus depreciation, basis points of the cost left after section 179.
+  taxBonusBp       Int                @default(0) @map("tax_bonus_bp")
   createdAt        DateTime           @default(now()) @map("created_at")
   updatedAt        DateTime           @updatedAt @map("updated_at")
 

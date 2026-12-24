@@ -323,6 +323,8 @@ describe("server actions handed Bravo's IDs", () => {
       ["record Bravo's depreciation", assets.recordRunAction, { entity: b.entityId, month: "2026-09" }],
       ["match Bravo's depreciation", assets.matchRunAction, { entity: b.entityId, month: "2026-09", entry: b.ids.saleEntryId }],
       ["undo Bravo's depreciation", assets.undoRunAction, { entity: b.entityId }],
+      ["change Bravo's tax depreciation", assets.saveAssetTaxAction, { id: b.ids.assetId, taxClass: "5", convention: "MID_QUARTER", section179: "1", bonus: "100" }],
+      ["stop tracking Bravo's tax depreciation", assets.saveAssetTaxAction, { id: b.ids.assetId, taxClass: "" }],
       ["sell Bravo's asset", assets.disposeAssetAction, { asset: b.ids.assetId, date: "2026-12-01", proceeds: "1", bank: b.ids.accountId, gainLoss: b.ids.accountId }],
       ["undo sale of Bravo's asset", assets.undoDisposalAction, { asset: b.ids.assetId }],
       ["sell part of Bravo's asset", assets.disposeAssetAction, { asset: b.ids.assetId, date: "2026-12-01", share: "25", proceeds: "1", bank: b.ids.accountId, gainLoss: b.ids.accountId }],

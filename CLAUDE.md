@@ -936,7 +936,17 @@ Eight more read-only tools in [tools-business.ts](src/modules/finance/tools-busi
   salvage, before and recorded depreciation, which it carries as `carriedAccum`; the rest gets the negative) and sells it. Recorded depreciation
   everywhere = run lines + `carriedAccum`. "Undo the sale" on the part merges it back (refused once later runs, moves or part sales exist).
   Undoing a month is refused when an asset in it was moved or partly sold later.
-- Not done: MACRS / tax depreciation, impairment.
+- **Tax depreciation (MACRS)** (2026-12-24; migration `asset_tax_depreciation`; never posted): per asset `taxClass` ("3"…"39", null = not
+  tracked), `taxConvention` (HALF_YEAR / MID_QUARTER; 27.5 and 39 always mid-month), `taxSection179` (cents) and `taxBonusBp`, editable any
+  time by admins (section "Tax depreciation (MACRS)" on the asset page, `saveAssetTaxAction`, audited FixedAssetTax). Pure rules in
+  [macrs.ts](src/modules/finance/macrs.ts) (tests in `tests/macrs.test.ts`): `macrsTable` builds the Pub. 946 percentages the IRS way (200% DB
+  for 3–10 years, 150% for 15–20, switching to straight line, each year rounded; reproduces Tables A-1 to A-5), `taxSchedule` (section 179 and
+  bonus first, then the table × basis, the last year taking the cents left; disposal = half year / quarter fraction / mid-month, nothing in
+  the year placed in service), `midQuarterRequired` (40% test), `taxYearSummary` (Form 4562 layout: Part I, line 14, line 17, line 19 by
+  class). Fixed assets shows "Tax depreciation for <year>" (`?taxYear=`) with the mid-quarter warning; CSV `/assets/tax-export?entity=&year=`
+  (audited "export"). Calendar tax years only; ADS, 150% election, listed property limits, section 179 income/dollar limits not checked; a
+  split part starts untracked.
+- Not done: impairment.
 
 ## Expense agent: review queue and rules (2026-12-21)
 
