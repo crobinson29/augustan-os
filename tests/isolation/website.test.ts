@@ -145,6 +145,7 @@ const listPages = (o: SeededOrg) => {
     `/assets?${e}`,
     `/assets?${e}&taxYear=2026`,
     `/assets/new?${e}`,
+    `/bank/deposits?${e}`,
     `/bookkeeping/review?${e}`,
     `/bookkeeping/review?${e}&status=IGNORED`,
     `/bookkeeping/rules?${e}`,

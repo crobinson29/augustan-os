@@ -234,6 +234,10 @@ async function seedOrg(label: "Alpha" | "Bravo", saleCents: bigint, ssn: string,
         data: { entityId: entity.id, accountId: acct("2100"), date: day("2026-11-20"), description: `${label} private card charge`, amount: -saleCents, ref: "iso:1", fileName: `${label}-statement.csv` },
       });
       const rule = await tx.categoryRule.create({ data: { entityId: entity.id, contains: `${label.toLowerCase()} vendor`, direction: "OUT", accountId: acct("6800"), vendor: `${label} Vendor` } });
+      // A card deposit (as if fetched from Square) for the shop, for the same amount as the sale.
+      await tx.posPayout.create({
+        data: { entityId: entity.id, locationId: location.id, externalId: `${label}-payout`, status: "PAID", amount: saleCents, madeAt: new Date(Date.now() - 2 * 86_400_000), sales: saleCents, refunds: 0n, fees: 0n, disputes: 0n, other: 0n, entriesNet: saleCents, detailsAt: new Date() },
+      });
       const chat = await tx.chatMessage.create({
         data: { userId: user.id, organizationId: org.id, question: `${label} private question`, answer: `${label} private answer` },
       });

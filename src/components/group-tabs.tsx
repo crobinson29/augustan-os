@@ -10,6 +10,7 @@ const groups = {
   banking: [
     { key: "bank", label: "Accounts & activity", href: "/bank" },
     { key: "loans", label: "Loans", href: "/loans" },
+    { key: "deposits", label: "Card deposits", href: "/bank/deposits" },
     { key: "returns", label: "Returned payments", href: "/bank/returns" },
   ],
 } as const;

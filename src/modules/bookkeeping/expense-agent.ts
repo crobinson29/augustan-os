@@ -8,6 +8,7 @@
  */
 import { moneyInLines, moneyOutLines, type LineDraft } from "@/modules/finance/journal";
 import { matchLocation, possibleMatches, suggestCategory, type BookLine } from "@/modules/finance/imports";
+import { matchPayouts, type PayoutLike } from "@/modules/finance/square-payouts";
 
 export type QueueAccount = { id: string; code: string; name: string; type: string };
 export type QueueShop = { id: string; name: string; code: string | null };
@@ -26,7 +27,11 @@ export type Rule = { id: string; contains: string; direction: RuleDirection; acc
 
 export type FlagKind = "duplicate" | "in_books" | "transfer" | "personal";
 export type Flag = { kind: FlagKind; note: string; entryId?: string };
-export type SuggestionSource = "rule" | "transfer" | "ai" | "built_in" | "none";
+export type SuggestionSource = "payout" | "rule" | "transfer" | "ai" | "built_in" | "none";
+/** A POS deposit (Square payout) a bank line can be: card money arriving from 1100 Card deposits in transit. */
+export type QueuePayout = PayoutLike & { locationId: string | null; shopName: string | null };
+/** The account POS sales put card money in until it's deposited. */
+export const CARD_CLEARING_CODE = "1100";
 export type Suggestion = {
   accountId: string | null;
   locationId: string | null;
@@ -143,6 +148,8 @@ export type SuggestContext = {
   lines: readonly QueueLine[];
   /** Per statement account: entries already in the books near the lines' dates (amount = debit − credit). */
   book: ReadonlyMap<string, readonly BookLine[]>;
+  /** POS deposits near the lines' dates (optional: only with a Square connection). */
+  payouts?: readonly QueuePayout[];
 };
 
 const money = (cents: bigint) => {
@@ -160,11 +167,18 @@ export function suggestAll(ctx: SuggestContext): Map<string, Suggestion> {
     const rows = ctx.lines.filter((l) => l.accountId === accountId);
     possibleMatches(rows, book).forEach((m, i) => m && inBooks.set(rows[i].id, m));
   }
-  for (const line of ctx.lines) out.set(line.id, suggestLine(line, ctx, inBooks.get(line.id)));
+  // POS deposits: only bank lines (not cards) not already in the books, each deposit once.
+  const accountCode = new Map(ctx.accounts.map((a) => [a.id, a.code]));
+  const bankLines = ctx.lines.filter((l) => {
+    const code = accountCode.get(l.accountId);
+    return code !== undefined && isMoneyAccount(code) && !isCardAccount(code) && !inBooks.has(l.id);
+  });
+  const deposits = ctx.payouts?.length ? matchPayouts(bankLines, ctx.payouts) : new Map<string, QueuePayout>();
+  for (const line of ctx.lines) out.set(line.id, suggestLine(line, ctx, inBooks.get(line.id), deposits.get(line.id)));
   return out;
 }
 
-export function suggestLine(line: QueueLine, ctx: SuggestContext, booked?: BookLine): Suggestion {
+export function suggestLine(line: QueueLine, ctx: SuggestContext, booked?: BookLine, deposit?: QueuePayout): Suggestion {
   const byId = new Map(ctx.accounts.map((a) => [a.id, a]));
   const byCode = new Map(ctx.accounts.map((a) => [a.code, a]));
   const shopIds = new Set(ctx.shops.map((s) => s.id));
@@ -187,7 +201,18 @@ export function suggestLine(line: QueueLine, ctx: SuggestContext, booked?: BookL
   const rule = pickRule(ctx.rules, line);
   const pair = transferPair(line, ctx.lines);
   const words = TRANSFER_WORDS.test(line.description);
-  if (rule && valid(rule.accountId)) {
+  const clearing = byCode.get(CARD_CLEARING_CODE);
+  if (deposit && clearing && valid(clearing.id)) {
+    const when = deposit.arrivalDate ?? deposit.createdAt.toISOString().slice(0, 10);
+    result = {
+      accountId: clearing.id,
+      locationId: deposit.locationId && shopIds.has(deposit.locationId) ? deposit.locationId : fallbackShop,
+      vendor: "Square",
+      memo: `Square deposit${deposit.shopName ? ` for ${deposit.shopName}` : ""}, ${line.amount < 0n ? "taken" : "paid"} ${shortDate(when)}`,
+      confidence: 97,
+      source: "payout",
+    };
+  } else if (rule && valid(rule.accountId)) {
     result = {
       accountId: rule.accountId,
       locationId: rule.locationId && shopIds.has(rule.locationId) ? rule.locationId : fallbackShop,
@@ -228,7 +253,9 @@ export function suggestLine(line: QueueLine, ctx: SuggestContext, booked?: BookL
   }
 
   const chosen = result.accountId ? byId.get(result.accountId) : undefined;
-  if (words || pair || (chosen && isMoneyAccount(chosen.code))) {
+  if (result.source === "payout") {
+    flags.push({ kind: "transfer", note: "Matches a deposit Square made: card sales already in the books moving from Card deposits in transit to the bank." });
+  } else if (words || pair || (chosen && isMoneyAccount(chosen.code))) {
     flags.push({ kind: "transfer", note: "Money moving between the business's own accounts: recorded as a transfer, not income or an expense." });
   }
   const personal = line.amount < 0n ? personalReason(line.description) : null;

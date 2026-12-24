@@ -9,6 +9,7 @@ import { runSummary } from "@/modules/operations/bills";
 import { runRecurringBills } from "@/modules/operations/recurring-bills";
 import { checkOpenCheckouts } from "@/modules/operations/pay-link-data";
 import { fetchAllBankFeeds } from "@/modules/bookkeeping/bank-feed-data";
+import { fetchSquarePayouts, hasSquare, payoutSummary } from "@/modules/finance/square-payout-data";
 
 /**
  * The nightly POS sales fetch (skipped while the site shows "Updating"). Vercel's scheduler (vercel.json "crons") calls this address with
@@ -55,9 +56,16 @@ export async function GET(request: Request) {
       select: { id: true },
     });
     const done: string[] = [];
+    const square = await hasSquare(org.id);
     for (const e of entities) {
       const r = await syncToast({ organizationId: org.id, entityId: e.id, actorId: owner.userId });
       done.push(syncSummary(r));
+      // Square's deposits too (read-only), within what's left of the run's time.
+      const left = started + 50_000 - Date.now();
+      if (square && left > 5_000) {
+        const p = await fetchSquarePayouts(org.id, e.id, { deadline: Date.now() + Math.min(left, 20_000), actorId: null });
+        done.push(`Deposits: ${payoutSummary(p)}`);
+      }
     }
     results.push({ organization: org.slug, results: done });
   }

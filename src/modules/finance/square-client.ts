@@ -1,5 +1,5 @@
 /**
- * Talks to Square's API with the seller's own access token, read-only: it lists locations,
+ * Talks to Square's API with the seller's own access token, read-only: it lists locations, deposits,
  * searches orders and lists refunds, nothing else. The fetch function is passed in, so tests
  * use a fake Square and cost nothing.
  *
@@ -52,7 +52,9 @@ export class SquareClient extends PosHttpClient implements PosSource {
       throw new ToastApiError(
         path.startsWith("/v2/labor") || path.startsWith("/v2/team-members")
           ? "Square says the access token can't read timecards or team members (it needs TIMECARDS_READ and EMPLOYEES_READ)."
-          : "Square says the access token can't read this (it needs to read orders, payments and locations).",
+          : path.startsWith("/v2/payouts")
+            ? "Square says the access token can't read deposits (it needs PAYOUTS_READ)."
+            : "Square says the access token can't read this (it needs to read orders, payments and locations).",
       );
     }
     if (res.status === 429) throw new ToastApiError("Square says too many requests. Try again in a few minutes.");
@@ -164,6 +166,46 @@ export class SquareClient extends PosHttpClient implements PosSource {
       cursor = body.cursor;
     }
     throw new ToastApiError(`More than ${MAX_PAGES} pages of team members: stopped, to be safe.`);
+  }
+
+  /** The deposits Square made for one location, created in [begin, end) (ISO times), all pages (needs PAYOUTS_READ). */
+  async payouts(locationId: string, begin: string, end: string): Promise<unknown[]> {
+    const all: unknown[] = [];
+    let cursor: string | undefined;
+    for (let page = 1; page <= MAX_PAGES; page++) {
+      const query = new URLSearchParams({
+        location_id: locationId,
+        begin_time: begin,
+        end_time: end,
+        sort_order: "ASC",
+        limit: "100",
+        ...(cursor ? { cursor } : {}),
+      });
+      const body = await this.request<{ payouts?: unknown[]; cursor?: string }>("GET", `/v2/payouts?${query}`);
+      if (body.payouts !== undefined && !Array.isArray(body.payouts)) throw new ToastApiError("Square's deposits answer wasn't a list.");
+      all.push(...(body.payouts ?? []));
+      if (!body.cursor) return all;
+      cursor = body.cursor;
+    }
+    throw new ToastApiError(`More than ${MAX_PAGES} pages of deposits: stopped, to be safe.`);
+  }
+
+  /** What one deposit is made of (sales, refunds, fees…), all pages. */
+  async payoutEntries(payoutId: string): Promise<unknown[]> {
+    const all: unknown[] = [];
+    let cursor: string | undefined;
+    for (let page = 1; page <= MAX_PAGES; page++) {
+      const query = new URLSearchParams({ sort_order: "ASC", limit: "100", ...(cursor ? { cursor } : {}) });
+      const body = await this.request<{ payout_entries?: unknown[]; cursor?: string }>(
+        "GET",
+        `/v2/payouts/${encodeURIComponent(payoutId)}/payout-entries?${query}`,
+      );
+      if (body.payout_entries !== undefined && !Array.isArray(body.payout_entries)) throw new ToastApiError("Square's deposit details weren't a list.");
+      all.push(...(body.payout_entries ?? []));
+      if (!body.cursor) return all;
+      cursor = body.cursor;
+    }
+    throw new ToastApiError(`More than ${MAX_PAGES} pages of deposit details: stopped, to be safe.`);
   }
 
   async dayTotals(locationId: string, date: string): Promise<ToastDay> {
