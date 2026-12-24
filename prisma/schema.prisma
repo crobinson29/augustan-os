@@ -1093,6 +1093,8 @@ model Employee {
   /// IL-W-4 allowances (Illinois only).
   ilLine1           Int          @default(0) @map("il_line1")
   ilLine2           Int          @default(0) @map("il_line2")
+  stateAllowances   Int          @default(0) @map("state_allowances")
+  stateDependents   Int          @default(0) @map("state_dependents")
   /// Extra state withholding each paycheck.
   stateExtra        BigInt       @default(0) @map("state_extra")
   createdAt         DateTime     @default(now()) @map("created_at")

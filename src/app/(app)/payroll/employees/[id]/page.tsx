@@ -191,6 +191,8 @@ async function EmployeeView({ params }: { params: PageProps<"/payroll/employees/
                 w4Step4cExtra: amountText(e.w4Step4cExtra),
                 ilLine1: e.ilLine1 ? String(e.ilLine1) : "",
                 ilLine2: e.ilLine2 ? String(e.ilLine2) : "",
+                stateAllowances: e.stateAllowances ? String(e.stateAllowances) : "",
+                stateDependents: e.stateDependents ? String(e.stateDependents) : "",
                 stateExtra: amountText(e.stateExtra),
               }}
             />

@@ -75,6 +75,9 @@ export type EmployeeFormText = {
   w4Step4cExtra: string;
   ilLine1: string;
   ilLine2: string;
+  /** State form allowances (or personal exemptions) and dependents. */
+  stateAllowances?: string;
+  stateDependents?: string;
   stateExtra: string;
 };
 
@@ -101,6 +104,8 @@ export type EmployeeValues = {
   w4Step4cExtra: bigint;
   ilLine1: number;
   ilLine2: number;
+  stateAllowances: number;
+  stateDependents: number;
   stateExtra: bigint;
 };
 
@@ -162,6 +167,10 @@ export function readEmployee(
   const ilLine1 = count(text.ilLine1);
   const ilLine2 = count(text.ilLine2);
   if (ilLine1 === null || ilLine2 === null) return { error: "IL-W-4 allowances must be whole numbers." };
+  const stateAllowances = count(text.stateAllowances ?? "");
+  const stateDependents = count(text.stateDependents ?? "");
+  if (stateAllowances === null || stateDependents === null)
+    return { error: "State form allowances and dependents must be whole numbers (0 to 99)." };
   const w4Allowances = count(text.w4Allowances);
   if (w4Allowances === null) return { error: "W-4 allowances must be a whole number (0 to 99)." };
   if (w4Form === "PRE_2020") {
@@ -206,6 +215,8 @@ export function readEmployee(
       w4Step4cExtra: yearly.w4Step4cExtra,
       ilLine1,
       ilLine2,
+      stateAllowances,
+      stateDependents,
       stateExtra: yearly.stateExtra,
     },
   };
@@ -223,6 +234,8 @@ export function taxSetupOf(e: {
   w4Step4cExtra: bigint;
   ilLine1: number;
   ilLine2: number;
+  stateAllowances?: number;
+  stateDependents?: number;
   stateExtra: bigint;
 }): TaxSetup {
   return {
@@ -236,6 +249,8 @@ export function taxSetupOf(e: {
     step4cExtra: e.w4Step4cExtra,
     ilLine1: e.ilLine1,
     ilLine2: e.ilLine2,
+    stateAllowances: e.stateAllowances ?? 0,
+    stateDependents: e.stateDependents ?? 0,
     stateExtra: e.stateExtra,
   };
 }

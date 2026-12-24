@@ -53,6 +53,8 @@ function employeeText(form: FormData): EmployeeFormText {
     w4Step4cExtra: text(form, "w4Step4cExtra"),
     ilLine1: text(form, "ilLine1"),
     ilLine2: text(form, "ilLine2"),
+    stateAllowances: text(form, "stateAllowances"),
+    stateDependents: text(form, "stateDependents"),
     stateExtra: text(form, "stateExtra"),
   };
 }
