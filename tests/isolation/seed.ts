@@ -192,6 +192,7 @@ async function seedOrg(label: "Alpha" | "Bravo", saleCents: bigint, ssn: string,
           file: { create: { data: PNG } },
         },
       });
+      await tx.aiUsage.create({ data: { organizationId: org.id, feature: "chat", model: "claude-haiku-5-5", inputTokens: 1000, outputTokens: 100, costNano: saleCents * 1000n } });
       const scan = await tx.document.create({
         data: {
           organizationId: org.id,

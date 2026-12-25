@@ -9,7 +9,8 @@ import Anthropic from "@anthropic-ai/sdk";
 import { recordAudit } from "@/lib/audit";
 import { db } from "@/lib/db";
 import type { MemberContext } from "@/lib/session";
-import { aiCost, aiSettings } from "@/modules/finance/ai-chat";
+import { aiCost, aiOffReason } from "@/modules/finance/ai-chat";
+import { aiFor, recordAiUsage } from "@/modules/finance/ai-usage-data";
 import { AI_BATCH, aiPrompt, aiSchema, pickRule, readAiReply, suggestAll, type QueueLine } from "./expense-agent";
 import { queueChoices } from "./review-data";
 
@@ -19,8 +20,8 @@ const claude = () => (client ??= new Anthropic({ maxRetries: 2, timeout: 90_000 
 export type AiRun = { asked: number; suggested: number; cost: string | null } | { error: string };
 
 export async function suggestWithAi(ctx: MemberContext, entityId: string): Promise<AiRun> {
-  const settings = aiSettings(process.env, ctx.organization.slug);
-  if (!settings.on) return { error: settings.why === "no_key" ? "AI suggestions are off: no Claude API key is set." : "AI suggestions are off for this organization (its data isn't sent to an AI service)." };
+  const settings = await aiFor(ctx.organization);
+  if (!settings.on) return { error: aiOffReason(settings.why) };
   const choices = await queueChoices(ctx.organization.id, entityId);
   if (!choices) return { error: "Company not found." };
 
@@ -50,6 +51,8 @@ export async function suggestWithAi(ctx: MemberContext, entityId: string): Promi
     if (error instanceof Anthropic.APIError) return { error: `The Claude API returned an error (${error.status ?? "no connection"}).` };
     return { error: "The AI couldn't be reached." };
   }
+  const used = (response.usage.input_tokens ?? 0) + (response.usage.cache_read_input_tokens ?? 0) + (response.usage.cache_creation_input_tokens ?? 0);
+  await recordAiUsage(ctx.organization.id, "expense-review", settings.model, used, response.usage.output_tokens, ctx.user.id);
   if (response.stop_reason === "refusal") return { error: "The AI declined to suggest categories for these lines." };
   const text = response.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join("");
   const guesses = readAiReply(text, todo, choices.accounts, choices.shops);

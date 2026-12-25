@@ -4,7 +4,8 @@ import { auditJson, recordAudit } from "@/lib/audit";
 import { db } from "@/lib/db";
 import type { MemberContext } from "@/lib/session";
 import { uploadDocument } from "@/modules/documents/documents-data";
-import { aiCost, aiSettings } from "@/modules/finance/ai-chat";
+import { aiCost } from "@/modules/finance/ai-chat";
+import { aiFor, recordAiUsage } from "@/modules/finance/ai-usage-data";
 import { PostingError } from "@/modules/finance/post-entry";
 import { saveDraft } from "@/modules/operations/invoice-posting";
 import { dueDateFor } from "@/modules/operations/invoices";
@@ -36,12 +37,13 @@ export async function uploadChatDocument(ctx: MemberContext, file: File): Promis
   let details: StoredDetails | null = null;
   let usage: { model: string; inputTokens: number; outputTokens: number } | null = null;
   let note = "";
-  const ai = aiSettings(process.env, ctx.organization.slug);
+  const ai = await aiFor(ctx.organization);
   if (ai.on && READABLE.has(doc.mimeType)) {
     const read = await readWithAi(ai.model, doc.mimeType, new Uint8Array(await file.arrayBuffer()));
     if ("error" in read) note = ` The AI couldn't read it (${read.error}): type the details below.`;
     else {
       usage = { model: ai.model, inputTokens: read.inputTokens, outputTokens: read.outputTokens };
+      await recordAiUsage(ctx.organization.id, "chat-upload", ai.model, read.inputTokens, read.outputTokens, ctx.user.id);
       details = { ...read.details, total: read.details.total?.toString() ?? null, aiCost: aiCost(ai.model, read.inputTokens, read.outputTokens) };
       if (read.details.kind === "BILL") await db.document.update({ where: { id: saved.id }, data: { kind: "INVOICE_COPY" } });
     }

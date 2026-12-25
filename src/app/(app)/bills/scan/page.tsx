@@ -5,7 +5,7 @@ import { db } from "@/lib/db";
 import { formatMoney, money, toDecimalString } from "@/lib/money";
 import { hasRole } from "@/lib/roles";
 import { requireMember } from "@/lib/session";
-import { aiSettings } from "@/modules/finance/ai-chat";
+import { aiFor } from "@/modules/finance/ai-usage-data";
 import { loadScan, waitingScans } from "@/modules/operations/bill-scan-data";
 import { discardScanAction, draftFromScanAction, scanBillAction } from "./actions";
 
@@ -65,7 +65,7 @@ async function ScanPage({ searchParams }: { searchParams: PageProps<"/bills/scan
   ]);
   if (entities.length === 0) return <p className="mt-6 text-sm text-zinc-600">No companies yet.</p>;
   const entity = entities.find((e) => e.id === one(params.entity)) ?? entities[0];
-  const ai = aiSettings(process.env, organization.slug);
+  const ai = await aiFor(organization);
   return (
     <div className="mt-6 flex flex-col gap-4">
       <Link href="/bills" className="text-sm underline">‹ Bills</Link>
