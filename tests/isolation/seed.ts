@@ -43,6 +43,7 @@ export type SeededOrg = {
     payRunId: string;
     reconciliationId: string;
     documentId: string;
+    scanId: string;
     chatId: string;
     loanId: string;
     rateChangeId: string;
@@ -191,6 +192,20 @@ async function seedOrg(label: "Alpha" | "Bravo", saleCents: bigint, ssn: string,
           file: { create: { data: PNG } },
         },
       });
+      const scan = await tx.document.create({
+        data: {
+          organizationId: org.id,
+          entityId: entity.id,
+          kind: "INVOICE_COPY",
+          title: `${label} scanned bill`,
+          fileName: `${lower}-bill.png`,
+          mimeType: "image/png",
+          size: PNG.length,
+          sha256: `${lower}bill`.padEnd(64, "0"),
+          readDetails: { method: "none", vendor: `${label} Vendor Co`, vendorId: null, reference: `${label}-INV-1`, issueDate: "2026-11-02", dueDate: null, termsDays: null, total: "4321", notes: [] },
+          file: { create: { data: PNG } },
+        },
+      });
       const loan = await tx.loan.create({
         data: {
           entityId: entity.id,
@@ -272,6 +287,7 @@ async function seedOrg(label: "Alpha" | "Bravo", saleCents: bigint, ssn: string,
           payRunId: payRun.id,
           reconciliationId: reconciliation.id,
           documentId: document.id,
+          scanId: scan.id,
           chatId: chat.id,
           loanId: loan.id,
           rateChangeId: rateChange.id,

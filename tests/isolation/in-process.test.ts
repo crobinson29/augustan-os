@@ -100,9 +100,10 @@ async function bravoRows(): Promise<string> {
 }
 
 /** Runs an action the way a form would, and returns what it said (or the error it threw). */
-async function call(action: (...args: never[]) => unknown, fields: Record<string, string | string[]>): Promise<unknown> {
+async function call(action: (...args: never[]) => unknown, fields: Record<string, string | string[] | File>): Promise<unknown> {
   const form = new FormData();
-  for (const [k, v] of Object.entries(fields)) for (const one of [v].flat()) form.append(k, one);
+  for (const [k, v] of Object.entries(fields)) if (v instanceof File) form.append(k, v);
+  else for (const one of [v].flat()) form.append(k, one);
   try {
     const fn = action as (...args: unknown[]) => unknown;
     return fn.length >= 2 ? await fn({}, form) : await fn(form);
@@ -215,13 +216,14 @@ describe("server actions handed Bravo's IDs", () => {
     const assets = await r("@/app/(app)/assets/actions");
     const cardDeposits = await r("@/app/(app)/bank/deposits/actions");
     const iris = await r("@/app/(app)/customers/1099/efile/actions");
+    const scans = await r("@/app/(app)/bills/scan/actions");
     const books = await r("@/app/(app)/bookkeeping/actions");
     const qb = await r("@/app/(app)/transactions/import/quickbooks-actions");
     const qbJournal = "Date,Type,Account,Debit,Credit\n01/02/2026,Check,Rent,5.00,\n,,Checking,,5.00\n";
 
     const B = b.ids;
     const bravoMembership = (await db.membership.findFirstOrThrow({ where: { organizationId: b.organizationId }, select: { id: true } })).id;
-    const attempts: [string, (...args: never[]) => unknown, Record<string, string | string[]>][] = [
+    const attempts: [string, (...args: never[]) => unknown, Record<string, string | string[] | File>][] = [
       ["archive contact", customers.setContactArchived, { id: B.contactId, archive: "yes" }],
       ["edit contact", customers.updateContact, { id: B.contactId, name: "Taken over", isVendor: "on" }],
       ["set tax ID on Bravo's vendor", customers.updateContact, { id: B.contactId, name: "Bravo Vendor Co", isVendor: "on", taxIdKind: "EIN", taxId: "12-3456789" }],
@@ -340,6 +342,9 @@ describe("server actions handed Bravo's IDs", () => {
       ["move Alpha's asset to Bravo's shop", assets.transferAssetAction, { asset: a.ids.assetId, date: "2026-12-01", to: b.locationId }],
       ["delete Bravo's asset", assets.deleteAssetAction, { asset: b.ids.assetId }],
       ["fetch Bravo's card deposits", cardDeposits.fetchDepositsAction, { entity: b.entityId }],
+      ["make a draft from Bravo's scanned bill", scans.draftFromScanAction, { doc: B.scanId, contactId: "", newVendor: "Taken over", issueDate: "2026-11-02", total: "10.00", accountId: a.ids.accountId }],
+      ["delete Bravo's scanned bill", scans.discardScanAction, { doc: B.scanId }],
+      ["read a bill into Bravo's company", scans.scanBillAction, { entity: b.entityId, file: new File([new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 0x31, 0x2e, 0x37, 0x0a])], "taken.pdf", { type: "application/pdf" }) }],
       ["record a 1099 filing for Bravo's company", iris.recordFilingAction, { entity: b.entityId, year: "2025", filedOn: "2026-02-01", receiptId: "1099-TAKEN-OVER" }],
       ["save an IRIS template (Alpha only)", iris.saveTemplateAction, { entity: b.entityId, year: "2025", headers: "Payer TIN,Recipient TIN,Box 1" }],
       ["approve Bravo's queue line in Bravo's company", books.reviewAction, { entity: b.entityId, intent: "selected", shown: b.ids.importedLineId, pick: b.ids.importedLineId, [`account_${b.ids.importedLineId}`]: b.ids.accountId, [`memo_${b.ids.importedLineId}`]: "Taken over" }],
@@ -368,7 +373,7 @@ describe("server actions handed Bravo's IDs", () => {
     expect(await bravoRows()).toBe(before);
     // Nothing an action said back reveals Bravo's records (beyond the IDs it was handed).
     for (const [label, , fields] of attempts) {
-      expect(leaks(results[label], Object.values(fields).flat()), `${label}: ${JSON.stringify(results[label])}`).toEqual([]);
+      expect(leaks(results[label], Object.values(fields).flat().filter((v): v is string => typeof v === "string")), `${label}: ${JSON.stringify(results[label])}`).toEqual([]);
     }
     // Bravo's owner was not pulled into Alpha's organization.
     expect(await db.membership.count({ where: { userId: b.userId, organizationId: a.organizationId } })).toBe(0);

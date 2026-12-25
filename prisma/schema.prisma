@@ -2291,6 +2291,8 @@ model Document {
   /// When it runs out (insurance, licenses, permits, contracts).
   expiresOn      DateTime?    @map("expires_on") @db.Date
   note           String       @default("")
+  /// What "Read a bill" found in it (Bills → Read a bill): method, fields as text, notes.
+  readDetails    Json?        @map("read_details")
   uploadedById   String?      @map("uploaded_by_id") @db.Uuid
   createdAt      DateTime     @default(now()) @map("created_at")
 

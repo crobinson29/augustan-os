@@ -63,7 +63,7 @@ export async function uploadChatDocument(ctx: MemberContext, file: File): Promis
   });
 }
 
-async function readWithAi(model: string, mime: string, bytes: Uint8Array): Promise<{ details: DocDetails; inputTokens: number; outputTokens: number } | { error: string }> {
+export async function readWithAi(model: string, mime: string, bytes: Uint8Array): Promise<{ details: DocDetails; inputTokens: number; outputTokens: number } | { error: string }> {
   const data = Buffer.from(bytes).toString("base64");
   const media: Anthropic.ContentBlockParam =
     mime === "application/pdf"

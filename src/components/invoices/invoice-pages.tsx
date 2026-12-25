@@ -107,6 +107,7 @@ export async function InvoiceList({ kind, searchParams }: { kind: InvoiceKind; s
             <>
               <Link href="/bills/pay" className="underline">Pay bills</Link>
               <Link href="/bills/recurring" className="underline">Recurring</Link>
+              {hasRole(role, "MEMBER") ? <Link href="/bills/scan" className="underline">Read a bill (PDF or photo)</Link> : null}
               {hasRole(role, "MEMBER") ? <Link href="/bills/import" className="underline">Import</Link> : null}
             </>
           ) : null}
