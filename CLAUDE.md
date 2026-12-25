@@ -584,7 +584,7 @@ Bills (`/bills`) gained, with pure rules in [bills.ts](src/modules/operations/bi
   these columns" overrides), grouped by vendor + invoice number; `planBillImport` matches vendors by name (new ones are
   added, audited), accounts by code or name (else the vendor's default), shops with `matchLocation`, and skips bills already
   entered. Everything comes in as drafts. Sample [docs/samples/bills-sample.csv](docs/samples/bills-sample.csv).
-- Not done (need paid or outside services): reading bill PDFs or photos (OCR/AI), bills by email, vendor portals.
+- Reading bill PDFs and photos: see "Read a bill". Not done (need outside services): bills by email, vendor portals.
 
 ## Module 4: inventory and recipe costing (2026-12-21)
 
@@ -1495,3 +1495,26 @@ address `parseUsAddress`); vendors with a problem are left out of the file and n
 (409 while the payer or template has a blocker; audited "export", Iris1099File; tax IDs in full). **Record the filing** with the
 receipt ID (`readFiling`, audited NecFiling). Needs the business's own IRIS TCC (free, applied for at irs.gov, up to 45 days).
 Not done: Copy B for vendors, corrections, state filing.
+
+## Read a bill: PDFs and photos (2026-12-25)
+
+**Bills → Read a bill (PDF or photo)** (`/bills/scan`, members): upload a vendor's bill; it is saved in Documents (kind INVOICE_COPY,
+the company set) and read, then a review screen shows the fields next to the file; **Make a draft bill** creates a DRAFT (one line:
+total, account, optional shop) with the document attached, recorded later on the bill's page as usual. Nothing reaches the books here.
+- **Free reading** of PDFs with text (most emailed bills): [pdf-text.ts](src/lib/pdf-text.ts) (no package; node:zlib; objects found
+  by scanning, so no xref needed; Flate, PNG predictors, object streams, page tree with inherited resources, ToUnicode CMaps with one-
+  or two-byte codes, simple-font and CID widths, Tj/TJ/'/"/Td/TD/Tm/T*/cm; inline images skipped; 40 MB inflate cap; encrypted PDFs
+  give no text); runs grouped into lines by baseline, columns 3 spaces apart. Tests in `tests/pdf-text.test.ts` (made-up PDFs from
+  `tests/support/make-pdf.ts`). Checked against a Chrome-printed invoice.
+- **Rules** in [bill-reader.ts](src/modules/operations/bill-reader.ts) (tests in `tests/bill-reader.test.ts`): vendor = the longest of
+  your vendors named in the text (`matchVendor`, ignoring Inc/LLC/Co), else a guess from the letterhead (`guessVendorName`, skipping
+  headings, addresses, phones and your own companies); invoice number after "Invoice No/#/Number" (`findReference`); bill date and due
+  date by label (a year wrapped to the next line's column is joined); "Net 30" / "due on receipt" (`findTerms`) gives the due date;
+  total from Amount/Balance/Total due, then Invoice/Grand total, then Total (never subtotal, tax, past due; `findTotal`). Each field
+  comes with a note on how it was found. `readReview` checks the form.
+- **Photos and scanned PDFs** are read by the AI (`readWithAi` from chat-documents.ts) only when AI mode is on for the organization
+  (`aiSettings`: API key + allowed organization; paid, about a cent each); otherwise the review screen is empty to type in. The AI also
+  fills fields the free reader missed.
+- `Document.readDetails` (migration `bill_reading`; `StoredRead`, `fromStored` trusts nothing) holds what was read; waiting scans
+  (read, no bill) are listed with Delete. Duplicate warning from `billDuplicates`. Audited (BillScan: create with which fields the person
+  changed, delete). Data in bill-scan-data.ts. Not done: line items, bills by email.
