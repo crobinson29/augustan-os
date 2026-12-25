@@ -92,6 +92,7 @@ async function bravoRows(): Promise<string> {
       db.posSyncStatus.findMany({ where: entity }),
       db.necFiling.findMany({ where: entity, orderBy: { id: "asc" } }),
       db.irisTemplate.findMany({ where: org, orderBy: { id: "asc" } }),
+      db.aiUsage.findMany({ where: org, orderBy: { id: "asc" } }),
       db.chatMessage.findMany({ where: org, orderBy: { id: "asc" } }),
       db.shopClosedDay.findMany({ where: { locationId: b.locationId }, orderBy: { id: "asc" } }),
       db.sensitiveId.findMany({ where: org, orderBy: { id: "asc" } }),
@@ -217,6 +218,7 @@ describe("server actions handed Bravo's IDs", () => {
     const cardDeposits = await r("@/app/(app)/bank/deposits/actions");
     const iris = await r("@/app/(app)/customers/1099/efile/actions");
     const scans = await r("@/app/(app)/bills/scan/actions");
+    const aiSet = await r("@/app/(app)/settings/ai/actions");
     const books = await r("@/app/(app)/bookkeeping/actions");
     const qb = await r("@/app/(app)/transactions/import/quickbooks-actions");
     const qbJournal = "Date,Type,Account,Debit,Credit\n01/02/2026,Check,Rent,5.00,\n,,Checking,,5.00\n";
@@ -342,6 +344,8 @@ describe("server actions handed Bravo's IDs", () => {
       ["move Alpha's asset to Bravo's shop", assets.transferAssetAction, { asset: a.ids.assetId, date: "2026-12-01", to: b.locationId }],
       ["delete Bravo's asset", assets.deleteAssetAction, { asset: b.ids.assetId }],
       ["fetch Bravo's card deposits", cardDeposits.fetchDepositsAction, { entity: b.entityId }],
+      ["turn AI on (Alpha only)", aiSet.setAiConsentAction, { on: "yes", agree: "on", organizationId: b.organizationId }],
+      ["set the AI limit (Alpha only)", aiSet.setAiCapAction, { cap: "99", organizationId: b.organizationId }],
       ["make a draft from Bravo's scanned bill", scans.draftFromScanAction, { doc: B.scanId, contactId: "", newVendor: "Taken over", issueDate: "2026-11-02", total: "10.00", accountId: a.ids.accountId }],
       ["delete Bravo's scanned bill", scans.discardScanAction, { doc: B.scanId }],
       ["read a bill into Bravo's company", scans.scanBillAction, { entity: b.entityId, file: new File([new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 0x31, 0x2e, 0x37, 0x0a])], "taken.pdf", { type: "application/pdf" }) }],

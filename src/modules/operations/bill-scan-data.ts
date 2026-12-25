@@ -5,7 +5,8 @@ import { db } from "@/lib/db";
 import { pdfText } from "@/lib/pdf-text";
 import type { MemberContext } from "@/lib/session";
 import { uploadDocument } from "@/modules/documents/documents-data";
-import { aiCost, aiSettings } from "@/modules/finance/ai-chat";
+import { aiCost } from "@/modules/finance/ai-chat";
+import { aiFor, recordAiUsage } from "@/modules/finance/ai-usage-data";
 import { PostingError } from "@/modules/finance/post-entry";
 import { isCashAccount } from "@/modules/finance/reports";
 import { readWithAi } from "@/modules/os/chat-documents";
@@ -57,7 +58,7 @@ export async function scanBill(ctx: MemberContext, file: File, entityId: string)
       method = "pdf-text";
     } else notes.push("The PDF has no text in it (it's a scan).");
   }
-  const ai = aiSettings(process.env, ctx.organization.slug);
+  const ai = await aiFor(ctx.organization);
   const missing = !read || read.total === null || read.vendor === null;
   if (missing && ai.on && AI_TYPES.has(doc.mimeType)) {
     const r = await readWithAi(ai.model, doc.mimeType, bytes);
@@ -69,6 +70,7 @@ export async function scanBill(ctx: MemberContext, file: File, entityId: string)
         ? { ...read, vendor: read.vendor ?? fromPicture.vendor, vendorId: read.vendorId ?? fromPicture.vendorId, reference: read.reference ?? fromPicture.reference, issueDate: read.issueDate ?? fromPicture.issueDate, total: read.total ?? fromPicture.total, notes: [...read.notes, "The AI filled in what the text didn't show."] }
         : fromPicture;
       method = "ai";
+      await recordAiUsage(organizationId, "bill-reading", ai.model, r.inputTokens, r.outputTokens, ctx.user.id);
       cost = aiCost(ai.model, r.inputTokens, r.outputTokens);
     }
   } else if (!read && !ai.on) {

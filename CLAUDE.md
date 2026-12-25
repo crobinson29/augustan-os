@@ -1518,3 +1518,18 @@ total, account, optional shop) with the document attached, recorded later on the
 - `Document.readDetails` (migration `bill_reading`; `StoredRead`, `fromStored` trusts nothing) holds what was read; waiting scans
   (read, no bill) are listed with Delete. Duplicate warning from `billDuplicates`. Audited (BillScan: create with which fields the person
   changed, delete). Data in bill-scan-data.ts. Not done: line items, bills by email.
+
+## Settings → AI: owner's consent, monthly limit, spending (2026-12-25)
+
+**Settings → AI** (`/settings/ai`, everyone sees; owners change): what AI mode adds, exactly what is sent to the Claude API (questions and
+the figures/names the tools return, Review queue lines with account and shop names, bill photos, staff names with hours when asked;
+never SSNs, tax IDs, bank account numbers or passwords), **Allow AI mode** (owner ticks the agreement; `Organization.aiConsentAt` /
+`aiConsentById`, audited AiConsent) and **Turn AI mode off**, a **monthly limit** (`aiMonthlyCapCents`, default $5, $0–$100 by `readCap`,
+audited AiCap) and spending this month (bar), by feature and for 6 months (`usageSummary`). Migration `ai_consent`.
+- `aiSettings(env, slug, choice)` (ai-chat.ts, tests in `tests/ai-usage.test.ts`): no key → off; on for the demo, `AI_ALLOWED_ORGS` or an
+  owner's consent; off for the rest of the month once spending reaches the limit (`overCap`, also for the demo). `aiFor(organization)`
+  in [ai-usage-data.ts](src/modules/finance/ai-usage-data.ts) reads the choice and this month's spending; every AI caller uses it
+  (Ask Augustan, OS chat, Review queue suggestions, chat uploads, Read a bill). `aiOffReason` says why it's off.
+- Every Claude API call is recorded in `ai_usage` (feature chat / expense-review / bill-reading / chat-upload, model, tokens, `costNano`
+  in billionths of a dollar from the price list, `costNano` / `formatNano`) by `recordAiUsage`, also calls that gave no usable answer.
+- Production still needs `ANTHROPIC_API_KEY` in Vercel (paid; never on screen or in code) and the owner's Allow on the page.

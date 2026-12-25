@@ -20,18 +20,57 @@ import type { ToolInfo, ToolInput, ToolName, ToolParamName, ToolResult } from ".
 export const DEMO_ORG_SLUG = "demo-creamery";
 export const DEFAULT_AI_MODEL = "claude-haiku-5-5";
 
-export type AiSettings = { on: true; model: string } | { on: false; why: "no_key" | "not_allowed" };
+export type AiSettings = { on: true; model: string } | { on: false; why: "no_key" | "not_allowed" | "over_cap" };
+
+/** What an organization decided on Settings → AI: the owner's yes, and the monthly cap. */
+export type AiChoice = { consented: boolean; capCents: bigint; spentNano: bigint };
 
 /**
- * Whether AI mode is on for an organization. Off unless ANTHROPIC_API_KEY is set, and
- * only for the demo company, or companies whose owner agreed, listed by slug in
- * AI_ALLOWED_ORGS (comma separated). The model comes from AUGUSTAN_AI_MODEL (default Haiku).
+ * Whether AI mode is on for an organization. Off unless ANTHROPIC_API_KEY is set, and only
+ * for the demo company, organizations whose owner turned it on in Settings → AI (`choice`),
+ * or slugs in AI_ALLOWED_ORGS (comma separated). Off for the rest of the month once this
+ * month's spending reaches the organization's cap. The model comes from AUGUSTAN_AI_MODEL
+ * (default Haiku).
  */
-export function aiSettings(env: Record<string, string | undefined>, orgSlug: string): AiSettings {
+export function aiSettings(env: Record<string, string | undefined>, orgSlug: string, choice?: AiChoice): AiSettings {
   if (!env.ANTHROPIC_API_KEY?.trim()) return { on: false, why: "no_key" };
   const allowed = (env.AI_ALLOWED_ORGS ?? "").split(",").map((s) => s.trim()).filter(Boolean);
-  if (orgSlug !== DEMO_ORG_SLUG && !allowed.includes(orgSlug)) return { on: false, why: "not_allowed" };
+  if (orgSlug !== DEMO_ORG_SLUG && !allowed.includes(orgSlug) && !choice?.consented) return { on: false, why: "not_allowed" };
+  if (choice && overCap(choice.spentNano, choice.capCents)) return { on: false, why: "over_cap" };
   return { on: true, model: env.AUGUSTAN_AI_MODEL?.trim() || DEFAULT_AI_MODEL };
+}
+
+/** True once this month's spending (billionths of a dollar) reaches the cap (cents). A cap of 0 turns AI off. */
+export function overCap(spentNano: bigint, capCents: bigint): boolean {
+  return spentNano >= capCents * 10_000_000n;
+}
+
+/** Highest monthly cap that can be set on screen ($100), so a typo can't run up a bill. */
+export const MAX_AI_CAP_CENTS = 10_000n;
+export const DEFAULT_AI_CAP_CENTS = 500n;
+
+/** Reads a cap typed in dollars ("5", "12.50"): whole cents, 0 to $100. */
+export function readCap(text: string): bigint | { error: string } {
+  const t = text.trim().replace(/^\$/, "");
+  if (!/^\d{1,3}(\.\d{1,2})?$/.test(t)) return { error: "Type the monthly limit in dollars, e.g. 5 or 12.50." };
+  const [whole, cents = ""] = t.split(".");
+  const value = BigInt(whole) * 100n + BigInt(cents.padEnd(2, "0"));
+  if (value > MAX_AI_CAP_CENTS) return { error: "The limit can be at most $100 a month." };
+  return value;
+}
+
+/** What a call cost in billionths of a dollar, or null for a model we have no prices for. */
+export function costNano(model: string, inputTokens: number, outputTokens: number): bigint | null {
+  const price = prices[model];
+  if (!price) return null;
+  return BigInt(Math.max(0, inputTokens)) * price.input + BigInt(Math.max(0, outputTokens)) * price.output;
+}
+
+/** Billionths of a dollar as "$1.2345" (rounded up to $0.0001). */
+export function formatNano(nano: bigint): string {
+  const t = (nano + 99_999n) / 100_000n;
+  const s = t.toString().padStart(5, "0");
+  return `$${s.slice(0, -4)}.${s.slice(-4)}`;
 }
 
 /** Prices per token in billionths of a dollar (nano-dollars), from the Claude API price list. */
@@ -226,4 +265,35 @@ export async function runAiChat(deps: AiChatDeps, req: AiChatRequest): Promise<A
     return { answer, calls, usage };
   }
   return { error: "The AI needed too many steps for this question.", calls, usage };
+}
+
+/** Why AI mode is off, in plain words. */
+export function aiOffReason(why: "no_key" | "not_allowed" | "over_cap"): string {
+  if (why === "no_key") return "AI mode is off: no Claude API key is set on the server.";
+  if (why === "over_cap") return "AI mode is paused until next month: this month's AI spending reached the limit set in Settings → AI.";
+  return "AI mode is off for this organization: an owner can turn it on in Settings → AI.";
+}
+
+export type UsageRow = { feature: string; costNano: bigint; inputTokens: number; outputTokens: number; createdAt: Date };
+
+/** AI spending per month (newest first, `months` months up to `now`'s) and per feature this month. */
+export function usageSummary(rows: readonly UsageRow[], now: Date, months = 6) {
+  const key = (d: Date) => `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
+  const list: { month: string; costNano: bigint; calls: number }[] = [];
+  for (let i = 0; i < months; i++) list.push({ month: key(new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - i, 1))), costNano: 0n, calls: 0 });
+  const thisMonth = key(now);
+  const features = new Map<string, { costNano: bigint; calls: number }>();
+  for (const r of rows) {
+    const m = list.find((x) => x.month === key(r.createdAt));
+    if (!m) continue;
+    m.costNano += r.costNano;
+    m.calls++;
+    if (m.month === thisMonth) {
+      const f = features.get(r.feature) ?? { costNano: 0n, calls: 0 };
+      f.costNano += r.costNano;
+      f.calls++;
+      features.set(r.feature, f);
+    }
+  }
+  return { months: list, features: [...features.entries()].map(([feature, v]) => ({ feature, ...v })).sort((a, b) => (b.costNano > a.costNano ? 1 : b.costNano < a.costNano ? -1 : 0)), spentNano: list[0].costNano };
 }

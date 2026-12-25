@@ -108,24 +108,30 @@ model SignInLock {
 /// Every piece of business data belongs to exactly one organization, and data from
 /// different organizations is never mixed.
 model Organization {
-  id                   String   @id @default(uuid(7)) @db.Uuid
+  id                   String    @id @default(uuid(7)) @db.Uuid
   name                 String
   /// Short unique name used in web addresses, e.g. "demo-creamery".
-  slug                 String   @unique
+  slug                 String    @unique
   /// Currency used for combined (consolidated) reports, e.g. "USD".
-  baseCurrency         String   @default("USD") @map("base_currency") @db.Char(3)
+  baseCurrency         String    @default("USD") @map("base_currency") @db.Char(3)
   /// Franchise fee pages, checks and tiles are shown (Settings → Connections). Off for new
   /// organizations; turned on for every organization that existed when it was added.
-  franchiseFeesEnabled Boolean  @default(false) @map("franchise_fees_enabled")
+  franchiseFeesEnabled Boolean   @default(false) @map("franchise_fees_enabled")
   /// Staff can sign in to the staff app (/staff) with an emailed link to see their own schedule.
-  staffAppEnabled      Boolean  @default(false) @map("staff_app_enabled")
+  staffAppEnabled      Boolean   @default(false) @map("staff_app_enabled")
+  /// When an owner let Augustan's AI read this organization's data (Settings → AI); null = not allowed.
+  aiConsentAt          DateTime? @map("ai_consent_at")
+  aiConsentById        String?   @map("ai_consent_by_id") @db.Uuid
+  /// AI stops for the rest of the month once this month's AI cost reaches this (cents).
+  aiMonthlyCapCents    BigInt    @default(500) @map("ai_monthly_cap_cents")
+  aiUsage              AiUsage[]
   /// Pilot organizations use every available division free, with no subscription
   /// (set for every organization that existed when billing was added, and for the demo).
-  pilot                Boolean  @default(false)
+  pilot                Boolean   @default(false)
   /// The organization's customer in Stripe (one for all its division subscriptions).
-  stripeCustomerId     String?  @unique @map("stripe_customer_id")
-  createdAt            DateTime @default(now()) @map("created_at")
-  updatedAt            DateTime @updatedAt @map("updated_at")
+  stripeCustomerId     String?   @unique @map("stripe_customer_id")
+  createdAt            DateTime  @default(now()) @map("created_at")
+  updatedAt            DateTime  @updatedAt @map("updated_at")
 
   memberships        Membership[]
   entities           Entity[]
@@ -3073,4 +3079,24 @@ model StaffSession {
 
   @@index([employeeId])
   @@map("staff_sessions")
+}
+
+/// Every call to the Claude API (Settings → AI): what it was for, the tokens and the cost.
+model AiUsage {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  /// chat, expense-review, bill-reading, chat-upload
+  feature        String
+  model          String
+  inputTokens    Int      @map("input_tokens")
+  outputTokens   Int      @map("output_tokens")
+  /// Billionths of a dollar, from the price list (prompt-cache discounts not counted).
+  costNano       BigInt   @map("cost_nano")
+  userId         String?  @map("user_id") @db.Uuid
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, createdAt])
+  @@map("ai_usage")
 }

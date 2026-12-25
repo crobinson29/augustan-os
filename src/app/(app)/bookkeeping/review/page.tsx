@@ -10,7 +10,7 @@ import { loadQueue, type QueueFilter } from "@/modules/bookkeeping/review-data";
 import { bankFeedFor } from "@/modules/bookkeeping/bank-feed-data";
 import { readPendingItems } from "@/modules/bookkeeping/bank-feed";
 import { fetchBankFeedAction } from "../../settings/connections/bank-feed-actions";
-import { aiSettings } from "@/modules/finance/ai-chat";
+import { aiFor } from "@/modules/finance/ai-usage-data";
 import { card, EntitySwitch, Notices, one, pickEntity, primary } from "../../inventory/shared";
 import { restoreLineAction, reviewAction, suggestWithAiAction, undoLineAction, uploadStatementAction } from "../actions";
 import { ReviewTable, type ReviewRow } from "../review-table";
@@ -42,7 +42,7 @@ async function Review({ searchParams }: { searchParams: PageProps<"/bookkeeping/
   const [data, feed] = await Promise.all([loadQueue(organization.id, entity.id, filter), bankFeedFor(organization.id, entity.id)]);
   if (!data) return <p className="mt-6 text-sm text-zinc-600">That company wasn&apos;t found.</p>;
   const canAct = hasRole(role, "MEMBER");
-  const ai = aiSettings(process.env, organization.slug);
+  const ai = await aiFor(organization);
   const fmt = (c: bigint) => formatMoney(money(c, data.entity.currency));
   const accountLabel = new Map(data.accounts.map((a) => [a.id, `${a.code} ${a.name}`]));
   const keep = { entity: entity.id, keep_status: status, keep_account: filter.accountId ?? "", keep_month: filter.month ?? "" };

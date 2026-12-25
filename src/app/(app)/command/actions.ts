@@ -5,7 +5,7 @@ import type { Prisma } from "@/generated/prisma/client";
 import { db } from "@/lib/db";
 import { requireMember } from "@/lib/session";
 import { askAi } from "@/modules/finance/ai-assistant";
-import { aiSettings } from "@/modules/finance/ai-chat";
+import { aiFor, recordAiUsage } from "@/modules/finance/ai-usage-data";
 import { interpretCommand } from "@/modules/finance/command";
 import { loadScope } from "@/modules/finance/report-data";
 import { isToolName, runTool, type ToolInput } from "@/modules/finance/tools";
@@ -61,12 +61,13 @@ export async function ask(form: FormData): Promise<void> {
   }
 
   let aiProblem: string | null = null;
-  const ai = aiSettings(process.env, organization.slug);
+  const ai = await aiFor(organization);
   if (ai.on && (form.get("mode") === "ai" || !("tool" in command))) {
     const earlier = await db.chatMessage.findMany({ where: { ...mine, conversationId: null }, orderBy: { createdAt: "desc" }, take: AI_HISTORY });
     const reply = await askAi({ model: ai.model, orgName: organization.name, shops, history: earlier.reverse(), question, today });
     const lastOk = reply.calls.findLast((c) => c.ok);
     const usage = { model: ai.model, inputTokens: reply.usage.inputTokens, outputTokens: reply.usage.outputTokens };
+    await recordAiUsage(organization.id, "chat", ai.model, usage.inputTokens, usage.outputTokens, user.id);
     if (!("error" in reply)) {
       await db.chatMessage.create({
         data: {

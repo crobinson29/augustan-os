@@ -5,7 +5,7 @@ import { PageHeader } from "@/components/page-header";
 import { AnswerLabel, ToolResultCard } from "@/components/tool-result";
 import { db } from "@/lib/db";
 import { requireMember } from "@/lib/session";
-import { aiSettings } from "@/modules/finance/ai-chat";
+import { aiFor } from "@/modules/finance/ai-usage-data";
 import { AiAnswer, callsOf } from "@/components/ai-answer";
 import { exampleQuestions } from "@/modules/finance/command";
 import { loadScope } from "@/modules/finance/report-data";
@@ -47,7 +47,7 @@ async function CommandView({ searchParams }: { searchParams: PageProps<"/command
   ]);
   const messages = recent.reverse(); // oldest first, like a conversation
   const latest = messages.at(-1);
-  const ai = aiSettings(process.env, organization.slug);
+  const ai = await aiFor(organization);
   // The latest answer is worked out again, live, with its full detail and sources: for an
   // AI answer, every tool it used (up to three); otherwise the one tool that answered.
   const latestCalls: { tool: string; input: ToolInput }[] =

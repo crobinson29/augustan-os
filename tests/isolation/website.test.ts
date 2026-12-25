@@ -121,6 +121,7 @@ const listPages = (o: SeededOrg) => {
     `/customers/1099?year=2026`,
     `/customers/1099/efile?${e}&year=2026`,
     `/bills/scan`,
+    `/settings/ai`,
     `/invoices`,
     `/bills`,
     `/bills/pay?${e}`,
