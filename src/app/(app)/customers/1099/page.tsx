@@ -4,6 +4,7 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { PageHeader } from "@/components/page-header";
 import { formatMoney, money } from "@/lib/money";
+import { hasRole } from "@/lib/roles";
 import { requireMember } from "@/lib/session";
 import { vendorPayments } from "@/modules/operations/vendor-data";
 import { maskedTaxId } from "@/lib/tax-ids";
@@ -23,7 +24,7 @@ export default function Vendor1099Page({ searchParams }: PageProps<"/customers/1
 }
 
 async function List({ searchParams }: { searchParams: PageProps<"/customers/1099">["searchParams"] }) {
-  const { organization } = await requireMember();
+  const { organization, role } = await requireMember();
   const params = await searchParams;
   const thisYear = new Date().getUTCFullYear();
   const asked = Number(Array.isArray(params.year) ? params.year[0] : params.year);
@@ -45,6 +46,9 @@ async function List({ searchParams }: { searchParams: PageProps<"/customers/1099
           </Link>
         ))}
         <a href={`/customers/1099/export?year=${year}`} className="ml-auto rounded-md border border-line px-3 py-1.5 text-sm hover:bg-zinc-100 dark:hover:bg-zinc-800">Download CSV</a>
+        {hasRole(role, "ADMIN") ? (
+          <Link href={`/customers/1099/efile?year=${year}`} className="rounded-md bg-accent px-3 py-1.5 text-sm font-medium text-white hover:opacity-90">File in IRIS</Link>
+        ) : null}
       </div>
 
       <section className={card}>

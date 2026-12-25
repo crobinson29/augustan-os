@@ -90,6 +90,8 @@ async function bravoRows(): Promise<string> {
       db.categoryRule.findMany({ where: entity, orderBy: { id: "asc" } }),
       db.posPayout.findMany({ where: entity, orderBy: { id: "asc" } }),
       db.posSyncStatus.findMany({ where: entity }),
+      db.necFiling.findMany({ where: entity, orderBy: { id: "asc" } }),
+      db.irisTemplate.findMany({ where: org, orderBy: { id: "asc" } }),
       db.chatMessage.findMany({ where: org, orderBy: { id: "asc" } }),
       db.shopClosedDay.findMany({ where: { locationId: b.locationId }, orderBy: { id: "asc" } }),
       db.sensitiveId.findMany({ where: org, orderBy: { id: "asc" } }),
@@ -212,6 +214,7 @@ describe("server actions handed Bravo's IDs", () => {
     const salesTax = await r("@/app/(app)/sales-tax/actions");
     const assets = await r("@/app/(app)/assets/actions");
     const cardDeposits = await r("@/app/(app)/bank/deposits/actions");
+    const iris = await r("@/app/(app)/customers/1099/efile/actions");
     const books = await r("@/app/(app)/bookkeeping/actions");
     const qb = await r("@/app/(app)/transactions/import/quickbooks-actions");
     const qbJournal = "Date,Type,Account,Debit,Credit\n01/02/2026,Check,Rent,5.00,\n,,Checking,,5.00\n";
@@ -337,6 +340,8 @@ describe("server actions handed Bravo's IDs", () => {
       ["move Alpha's asset to Bravo's shop", assets.transferAssetAction, { asset: a.ids.assetId, date: "2026-12-01", to: b.locationId }],
       ["delete Bravo's asset", assets.deleteAssetAction, { asset: b.ids.assetId }],
       ["fetch Bravo's card deposits", cardDeposits.fetchDepositsAction, { entity: b.entityId }],
+      ["record a 1099 filing for Bravo's company", iris.recordFilingAction, { entity: b.entityId, year: "2025", filedOn: "2026-02-01", receiptId: "1099-TAKEN-OVER" }],
+      ["save an IRIS template (Alpha only)", iris.saveTemplateAction, { entity: b.entityId, year: "2025", headers: "Payer TIN,Recipient TIN,Box 1" }],
       ["approve Bravo's queue line in Bravo's company", books.reviewAction, { entity: b.entityId, intent: "selected", shown: b.ids.importedLineId, pick: b.ids.importedLineId, [`account_${b.ids.importedLineId}`]: b.ids.accountId, [`memo_${b.ids.importedLineId}`]: "Taken over" }],
       ["approve Bravo's queue line from Alpha's company", books.reviewAction, { entity: a.entityId, intent: "all", shown: b.ids.importedLineId, pick: b.ids.importedLineId, [`account_${b.ids.importedLineId}`]: a.ids.accountId, [`memo_${b.ids.importedLineId}`]: "Taken over" }],
       ["ignore Bravo's queue line", books.reviewAction, { entity: a.entityId, intent: "ignore", shown: b.ids.importedLineId, pick: b.ids.importedLineId }],

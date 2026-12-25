@@ -806,7 +806,7 @@ Bills (`/bills`) gained, with pure rules in [bills.ts](src/modules/operations/bi
   `necThreshold(year)`: $600 for 2025, **$2,000 from 2026** (OBBBA; inflation-adjusted from 2027: add the figure to
   `NEC_THRESHOLDS` when the IRS publishes it). CSV at `/customers/1099/export?year=` (audited "export").
 - Expiring documents are emailed on Mondays to those who ticked it (see Email below).
-- Not done: OCR of bills, e-filing 1099s (tax IDs are stored now; e-filing needs IRS IRIS enrollment).
+- Not done: OCR of bills. E-filing: see "1099-NEC e-filing through IRIS".
 
 ## Module 9: Ask Augustan across the business (2026-12-21)
 
@@ -1480,3 +1480,18 @@ Ask Augustan now pulls and checks source data instead of only showing reports, a
 - AI mode's system prompt adds the same rules (intent, use `data_sources` first, never zero, explain + next step + one question).
 - Chat pages have `maxDuration = 60` (POS calls). Checked end to end against a fake labor POS on 127.0.0.1 (all four shops, planted
   difference, open clock-in, unknown person; one shop answering 500; not connected; empty period).
+
+## 1099-NEC e-filing through IRIS (2026-12-25)
+
+**Customers & vendors → 1099 list → File in IRIS** (`/customers/1099/efile?entity=&year=`, admins and owners). FIRE closed
+Nov 2026, so IRIS is the only e-file channel; the IRS posts its Taxpayer Portal CSV template in the portal each January and its
+headers must match exactly, so Augustan never guesses the layout: an admin pastes the template's header row (or uploads the
+template file) and Augustan fills each column it recognises in that order (`fieldFor`, `planHeaders` in
+[iris-1099.ts](src/modules/operations/iris-1099.ts), tests in `tests/iris-1099.test.ts`); unknown columns stay blank and are listed,
+required ones left blank are warned about, state boxes 5–7 are left blank. Table `iris_templates` (one per organization and form,
+headers, TINs with dashes or not) and `nec_filings` (company, year, filed date, IRIS receipt ID, forms, total; migration `nec_efile`).
+Readiness: payer (legal name, EIN and address from Payroll → Settings) and each vendor marked 1099 over the threshold (tax ID,
+address `parseUsAddress`); vendors with a problem are left out of the file and named. Download `/customers/1099/efile/file`
+(409 while the payer or template has a blocker; audited "export", Iris1099File; tax IDs in full). **Record the filing** with the
+receipt ID (`readFiling`, audited NecFiling). Needs the business's own IRIS TCC (free, applied for at irs.gov, up to 45 days).
+Not done: Copy B for vendors, corrections, state filing.

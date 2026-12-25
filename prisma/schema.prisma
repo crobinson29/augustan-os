@@ -142,6 +142,7 @@ model Organization {
   achReturns         AchReturn[]
   subscriptions      DivisionSubscription[]
   forecastScenarios  ForecastScenario[]
+  irisTemplates      IrisTemplate[]
 
   @@map("organizations")
 }
@@ -260,6 +261,7 @@ model Entity {
   categoryRules      CategoryRule[]
   posSyncStatus      PosSyncStatus?
   posPayouts         PosPayout[]
+  necFilings         NecFiling[]
   invoicePaySettings InvoicePaySettings?
   bankFeed           BankFeedConnection?
   timeClockPins      TimeClockPin[]
@@ -2542,6 +2544,45 @@ model PosSyncStatus {
   entity Entity @relation(fields: [entityId], references: [id], onDelete: Cascade)
 
   @@map("pos_sync_status")
+}
+
+/// The header row of the IRS's IRIS upload template for one form, pasted by the organization (the IRS
+/// posts each year's template inside its portal; Augustan fills the columns in that order).
+model IrisTemplate {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  /// "1099-NEC".
+  form           String
+  headers        String[]
+  /// Tax IDs written with dashes (12-3456789) instead of digits only.
+  dashes         Boolean  @default(false)
+  updatedById    String?  @map("updated_by_id") @db.Uuid
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, form])
+  @@map("iris_templates")
+}
+
+/// A record that a company filed its 1099-NECs for a year in IRIS (filed by a person in the IRS portal;
+/// Augustan only keeps the date and receipt ID). Rows are only added.
+model NecFiling {
+  id          String   @id @default(uuid(7)) @db.Uuid
+  entityId    String   @map("entity_id") @db.Uuid
+  year        Int
+  filedOn     DateTime @map("filed_on") @db.Date
+  receiptId   String   @map("receipt_id")
+  forms       Int
+  total       BigInt
+  note        String?
+  createdById String?  @map("created_by_id") @db.Uuid
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  entity Entity @relation(fields: [entityId], references: [id], onDelete: Cascade)
+
+  @@index([entityId, year])
+  @@map("nec_filings")
 }
 
 /// A deposit the POS (Square) made to the bank for one shop, as fetched (read-only). Never posts
