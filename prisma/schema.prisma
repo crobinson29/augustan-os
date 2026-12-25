@@ -1245,6 +1245,13 @@ model Employee {
   /// Current pay, in cents per hour. Every change is also a row in EmployeePayChange.
   // Contact and home address: printed on pay stubs and the W-2.
   email             String       @default("")
+  /// Mobile number for schedule texts, as +1XXXXXXXXXX ("" = none).
+  phone             String       @default("")
+  /// When they agreed to get schedule texts, and how ("staff" in the staff app, "manager" on their page).
+  textsOptInAt      DateTime?    @map("texts_opt_in_at")
+  textsOptInBy      String?      @map("texts_opt_in_by")
+  /// When they replied STOP (Twilio refuses texts to them after that).
+  textsOptOutAt     DateTime?    @map("texts_opt_out_at")
   addressLine1      String       @default("") @map("address_line1")
   addressLine2      String       @default("") @map("address_line2")
   city              String       @default("")
@@ -3099,4 +3106,22 @@ model AiUsage {
 
   @@index([organizationId, createdAt])
   @@map("ai_usage")
+}
+
+/// Every text message sent (or tried): only the last 4 of the number are kept.
+model OutboundText {
+  id             String    @id @default(uuid(7)) @db.Uuid
+  organizationId String    @map("organization_id") @db.Uuid
+  kind           String
+  toLast4        String    @map("to_last4")
+  employeeId     String?   @map("employee_id") @db.Uuid
+  body           String
+  providerId     String?   @map("provider_id")
+  sentAt         DateTime? @map("sent_at")
+  error          String?
+  createdAt      DateTime  @default(now()) @map("created_at")
+
+  @@index([organizationId, kind])
+  @@index([organizationId, createdAt])
+  @@map("outbound_texts")
 }

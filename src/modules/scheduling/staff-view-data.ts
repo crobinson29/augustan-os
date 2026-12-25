@@ -6,6 +6,9 @@ import { hoursText, paidMinutes, readableShift } from "./schedule";
 import { shortName, STAFF_DAYS_AHEAD, workingWith } from "./staff-app";
 import { swapView, type SwapActor, type TabletSchedule } from "./swap-data";
 import { localTime } from "./time-clock";
+import { saveTexts } from "./texts-data";
+import type { StaffMember } from "./staff-auth-data";
+export { smsConfigured } from "@/lib/sms";
 
 // What a person signed in to the staff app sees: their own shifts in published weeks for the next
 // four weeks (every shop of their company), who works with them on each (first name and last
@@ -75,3 +78,12 @@ export async function loadStaffHome(actor: SwapActor, now = new Date()): Promise
   const weekMinutes = visible.filter((s) => dayText(s.date) <= thisWeekEnd).reduce((a, s) => a + paidMinutes({ start: s.startMinute, end: s.endMinute, breakMinutes: s.breakMinutes }), 0);
   return { today, days: [...byDate.values()], weekHours: hoursText(weekMinutes), swaps };
 }
+
+/** The signed-in person's own schedule-text number and choice. */
+export async function loadStaffTexts(staff: StaffMember) {
+  return db.employee.findFirst({ where: { id: staff.person.id, entityId: staff.entityId }, select: { phone: true, textsOptInAt: true, textsOptOutAt: true } });
+}
+
+/** The signed-in person turns their own schedule texts on or off. */
+export const saveOwnTexts = (staff: StaffMember, input: { phone: string; on: boolean }) =>
+  saveTexts({ employeeId: staff.person.id, organizationId: staff.organizationId }, input, "staff", null);

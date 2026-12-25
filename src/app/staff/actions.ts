@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { clearStaffCookie, requireStaff, setStaffCookie } from "@/lib/staff-session";
 import { redeemStaffLink, requestStaffLink } from "@/modules/scheduling/staff-auth-data";
 import { offerAs, takeAs, withdrawAs } from "@/modules/scheduling/swap-data";
+import { saveOwnTexts } from "@/modules/scheduling/staff-view-data";
 
 // The staff app's actions. Asking for a link and using one are the only ones without a staff
 // session (that is how a session starts); everything else starts with requireStaff() and acts
@@ -42,4 +43,13 @@ export async function staffSwapAction(_prev: StaffFormState, form: FormData): Pr
   if ("error" in r) return r;
   revalidatePath("/staff");
   redirect(`/staff?${new URLSearchParams({ done: r.message })}`);
+}
+
+/** The person turns schedule texts on or off for themselves, with their own number. */
+export async function staffTextsAction(form: FormData) {
+  const staff = await requireStaff();
+  const on = text(form, "on", 3) === "yes";
+  if (on && text(form, "agree", 3) !== "on") redirect(`/staff?${new URLSearchParams({ done: "Tick the box to agree to texts first." })}`);
+  const r = await saveOwnTexts(staff, { phone: text(form, "phone", 40), on });
+  redirect(`/staff?${new URLSearchParams({ done: "error" in r ? r.error : r.on ? "Texts are on: you'll get your shifts by text when the schedule goes out." : "Texts are off." })}`);
 }
