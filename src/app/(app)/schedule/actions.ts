@@ -7,6 +7,7 @@ import { isDay, weekStart } from "@/modules/finance/flash";
 import { readTargetLabor } from "@/modules/scheduling/schedule";
 import { autoFillWeek, copyLastWeek, publishWeek, saveWeek, setTargetLabor } from "@/modules/scheduling/schedule-data";
 import { emailWeekToStaff } from "@/modules/scheduling/schedule-email-data";
+import { textWeekToStaff } from "@/modules/scheduling/schedule-text-data";
 import { decideSwap } from "@/modules/scheduling/swap-data";
 
 // Members and above make the schedule; it shows hours, not anyone's pay.
@@ -106,4 +107,18 @@ export async function decideSwapAction(form: FormData) {
   const r = await decideSwap(ctx, text(form, "swap"), text(form, "decision") === "approve");
   if ("error" in r) back(shop.entityId, shop.id, week, "error", r.error);
   back(shop.entityId, shop.id, week, "done", r.message);
+}
+
+export async function textScheduleAction(form: FormData) {
+  const ctx = await requireRole("MEMBER");
+  const { shop, week } = await target(ctx.organization.id, form);
+  if (!shop || !week) redirect("/schedule");
+  const r = await textWeekToStaff(ctx, shop.id, week);
+  if ("error" in r) back(shop.entityId, shop.id, week, "error", r.error);
+  const parts = [`Texted ${r.sent} ${r.sent === 1 ? "person" : "people"} their shifts.`];
+  if (r.skipped) parts.push(`${r.skipped} already had this version.`);
+  if (r.failed) parts.push(`${r.failed} couldn't be sent; press again to retry.`);
+  if (r.notAgreed.length) parts.push(`Not signed up for texts: ${r.notAgreed.join(", ")}.`);
+  if (r.stopped.length) parts.push(`Replied STOP: ${r.stopped.join(", ")}.`);
+  back(shop.entityId, shop.id, week, r.failed ? "error" : "done", parts.join(" "));
 }

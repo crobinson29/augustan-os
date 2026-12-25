@@ -14,7 +14,8 @@ import { canSeePayroll } from "../payroll/shared";
 import { card, Notices, one, primary } from "../inventory/shared";
 import { swapsForShop } from "@/modules/scheduling/swap-data";
 import { emailConfigured } from "@/lib/email";
-import { autoFillAction, copyWeekAction, emailScheduleAction, publishWeekAction, saveWeekAction, targetLaborAction, decideSwapAction } from "./actions";
+import { smsConfigured } from "@/lib/sms";
+import { autoFillAction, copyWeekAction, emailScheduleAction, textScheduleAction, publishWeekAction, saveWeekAction, targetLaborAction, decideSwapAction } from "./actions";
 import { ScheduleTabs } from "./schedule-tabs";
 
 /** Emailing staff their shifts waits about half a second between emails (Resend free plan). */
@@ -334,6 +335,12 @@ async function Schedule({ searchParams }: { searchParams: PageProps<"/schedule">
             <form action={emailScheduleAction}>
               {hidden}
               <button className={secondary}>Email staff their shifts</button>
+            </form>
+          ) : null}
+          {week.week?.publishedAt && smsConfigured() ? (
+            <form action={textScheduleAction}>
+              {hidden}
+              <button className={secondary}>Text staff their shifts</button>
             </form>
           ) : null}
           {others.length ? (

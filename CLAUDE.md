@@ -750,7 +750,7 @@ Bills (`/bills`) gained, with pure rules in [bills.ts](src/modules/operations/bi
   shift a day, no overlap (other shops' shifts count), `REST_MINUTES` (8 h) between shifts, never over 40 h; who usually works the
   shift first, then furthest below their usual weekly hours (`usualMinutesBy`, 20 h if none), then the lower rate. Saved as a draft
   (not published), audited as ScheduleWeek "filled automatically…"; shifts nobody was free for are listed.
-- Not done: photos at clock-in, location checks (the tablet stays at the shop), push notifications, texting the schedule (needs a paid service).
+- Not done: photos at clock-in, location checks (the tablet stays at the shop), push notifications. Texting: see "Schedule texts".
 
 ## Module 7: forecasting (2026-12-21)
 
@@ -1533,3 +1533,22 @@ audited AiCap) and spending this month (bar), by feature and for 6 months (`usag
 - Every Claude API call is recorded in `ai_usage` (feature chat / expense-review / bill-reading / chat-upload, model, tokens, `costNano`
   in billionths of a dollar from the price list, `costNano` / `formatNano`) by `recordAiUsage`, also calls that gave no usable answer.
 - Production still needs `ANTHROPIC_API_KEY` in Vercel (paid; never on screen or in code) and the owner's Allow on the page.
+
+## Schedule texts (Twilio, 2026-12-25)
+
+Staff get their week by text. [sms.ts](src/lib/sms.ts) sends through Twilio's HTTP API (no package) when `TWILIO_ACCOUNT_SID`,
+`TWILIO_AUTH_TOKEN` and `TWILIO_FROM` (or `TWILIO_MESSAGING_SERVICE_SID`) are set (paid; set-up in docs/DEPLOY.md step 8); every text is
+saved in `outbound_texts` first (last 4 of the number only), then marked sent or given the error. Pure parts in
+[sms-format.ts](src/lib/sms-format.ts) (tests in `tests/sms-format.test.ts`): `readUsPhone` (+1XXXXXXXXXX), `readSmsConfig` (local fake via
+`TWILIO_API_BASE` on 127.0.0.1 only outside production), `twilioRequest` (Basic auth, no redirects, ≤ 600 characters), `readTwilioReply`
+(21610 = replied STOP), `staffShiftsText` (only working days, "Mon 12/21 9a-5p", plain ASCII, "Reply STOP to stop texts."; no pay),
+`textsChange`. Migration `staff_texts`.
+- **Consent**: `Employee.phone`, `textsOptInAt` / `textsOptInBy` ("staff" or "manager"), `textsOptOutAt`. Staff turn texts on or off
+  themselves in the staff app (**Text me my shifts**, ticking an agreement; `saveOwnTexts` in staff-view-data.ts); admins and owners
+  record a number and that the person agreed on the employee page (section `#texts`, `saveTextsAction` in payroll/texts-actions.ts).
+  Data in texts-data.ts, audited (EmployeeTexts, last 4 only). A STOP reply (Twilio 21610) sets `textsOptOutAt`; turning texts on again
+  clears it as a new yes.
+- **Schedule → Text staff their shifts** (members, published weeks, texting set up; `textWeekToStaff` in schedule-text-data.ts): like the
+  email, each person with shifts at the shop that week who agreed and hasn't stopped; outbox kind
+  `schedule-text:<shop>:<week>:<employee>:<published ms>` (pressing again only retries failures; publishing again sends the new version);
+  names who isn't signed up or replied STOP. Audited with counts. Checked end to end against a fake Twilio on 127.0.0.1.

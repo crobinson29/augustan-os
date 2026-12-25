@@ -161,6 +161,21 @@ sends 3,000 emails a month (100 a day) and costs $0.
    (e.g. `Augustan <no-reply@yourdomain.com>`, on the verified domain), then redeploy.
 5. Check: Platform admin shows "Email: connected". Each employee needs an email on their page to get stubs.
 
+## 8. Texting staff their schedules (Twilio, paid)
+
+About a cent per text, plus a phone number (about $1–2 a month) and a one-time carrier registration that Twilio
+walks you through (US carriers require it for business texts; it can take a few days to a few weeks).
+
+1. Sign up at twilio.com and add a little credit (Billing).
+2. Buy a phone number that can send SMS (a toll-free number is simplest: Twilio asks you to verify it, which is
+   free). Fill in the registration Twilio asks for: the business, and that the texts are work schedules sent to
+   staff who agreed in the staff app or told a manager.
+3. From the Twilio console home, copy the **Account SID** and **Auth Token**. Don't paste them in chat.
+4. In Vercel → Settings → Environment Variables add `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN` and `TWILIO_FROM`
+   (the number, e.g. `+13125550100`), then redeploy.
+5. Check: Schedule shows **Text staff their shifts** on a published week. Staff turn texts on themselves in the
+   staff app ("Text me my shifts"), or a manager records their number and that they agreed on their employee page.
+
 ## Day to day
 
 - **Updating the site:** commit, then `git push`. Vercel rebuilds and updates the database by itself.

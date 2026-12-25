@@ -12,17 +12,20 @@ import { minimumWageFor } from "@/modules/payroll/paycheck";
 import { isEmptyLine } from "@/modules/payroll/pay-runs";
 import { dayText, loadEmployee, todayText, wageRulesFor } from "@/modules/payroll/payroll-data";
 import { EmployeeForm, PayButtons } from "../../payroll-forms";
+import { formatPhone } from "@/lib/sms-format";
+import { smsConfigured } from "@/lib/sms";
+import { saveTextsAction } from "../../texts-actions";
 import { amountText, canSeePayroll, longDate, PayrollNotAllowed, perHour, statusBadge, statusLabel, usd } from "../../shared";
 
-export default function EmployeePage({ params }: PageProps<"/payroll/employees/[id]">) {
+export default function EmployeePage({ params, searchParams }: PageProps<"/payroll/employees/[id]">) {
   return (
     <Suspense fallback={<p className="mt-6 text-sm text-muted">Loading…</p>}>
-      <EmployeeView params={params} />
+      <EmployeeView params={params} searchParams={searchParams} />
     </Suspense>
   );
 }
 
-async function EmployeeView({ params }: { params: PageProps<"/payroll/employees/[id]">["params"] }) {
+async function EmployeeView({ params, searchParams }: { params: PageProps<"/payroll/employees/[id]">["params"]; searchParams: PageProps<"/payroll/employees/[id]">["searchParams"] }) {
   const { organization, role } = await requireMember();
   if (!canSeePayroll(role)) return <PayrollNotAllowed />;
   const { id } = await params;
@@ -197,8 +200,47 @@ async function EmployeeView({ params }: { params: PageProps<"/payroll/employees/
               }}
             />
           </section>
+
+          <section id="texts" className="rounded-[10px] border border-line bg-panel p-5">
+            <h2 className="mb-1 text-sm font-semibold text-ink">Schedule texts</h2>
+            <TextsMessage searchParams={searchParams} />
+            {e.textsOptOutAt ? (
+              <p className="text-sm text-muted">
+                They replied STOP on {longDate(e.textsOptOutAt.toISOString().slice(0, 10))}: nobody can text them until they turn texts on again in the staff app,
+                or a manager records that they agreed again.
+              </p>
+            ) : null}
+            {e.textsOptInAt && !e.textsOptOutAt ? (
+              <p className="text-sm text-muted">
+                On since {longDate(e.textsOptInAt.toISOString().slice(0, 10))} ({e.textsOptInBy === "staff" ? "they turned it on in the staff app" : "a manager recorded that they agreed"}).
+              </p>
+            ) : null}
+            {smsConfigured() ? null : <p className="text-sm text-muted">Texting isn&apos;t set up for this business yet, so nothing is sent; the number and choice are kept.</p>}
+            <form action={saveTextsAction} className="mt-3 flex flex-wrap items-end gap-3">
+              <input type="hidden" name="id" value={e.id} />
+              <label className="text-sm">
+                <span className="mb-1 block text-xs text-muted">Mobile number</span>
+                <input name="phone" type="tel" defaultValue={e.phone ? formatPhone(e.phone) : ""} className="rounded-md border border-line bg-panel px-3 py-2 text-sm" />
+              </label>
+              <label className="flex items-center gap-2 text-sm">
+                <input type="checkbox" name="on" defaultChecked={Boolean(e.textsOptInAt && !e.textsOptOutAt)} />
+                They agreed to get their schedule by text
+              </label>
+              <button className="rounded-md border border-line px-3 py-2 text-sm">Save</button>
+            </form>
+            <p className="mt-2 text-xs text-muted">Only tick the box when they said yes. They can also turn texts on themselves in the staff app, and reply STOP at any time.</p>
+          </section>
         </div>
       </div>
     </>
   );
+}
+
+async function TextsMessage({ searchParams }: { searchParams: PageProps<"/payroll/employees/[id]">["searchParams"] }) {
+  const p = await searchParams;
+  const error = typeof p.error === "string" ? p.error.slice(0, 200) : "";
+  const done = typeof p.done === "string" ? p.done.slice(0, 200) : "";
+  if (error) return <p role="alert" className="mb-2 text-sm text-bad">{error}</p>;
+  if (done) return <p className="mb-2 text-sm text-good">{done}</p>;
+  return null;
 }

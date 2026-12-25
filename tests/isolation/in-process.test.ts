@@ -93,6 +93,7 @@ async function bravoRows(): Promise<string> {
       db.necFiling.findMany({ where: entity, orderBy: { id: "asc" } }),
       db.irisTemplate.findMany({ where: org, orderBy: { id: "asc" } }),
       db.aiUsage.findMany({ where: org, orderBy: { id: "asc" } }),
+      db.outboundText.findMany({ where: org, orderBy: { id: "asc" } }),
       db.chatMessage.findMany({ where: org, orderBy: { id: "asc" } }),
       db.shopClosedDay.findMany({ where: { locationId: b.locationId }, orderBy: { id: "asc" } }),
       db.sensitiveId.findMany({ where: org, orderBy: { id: "asc" } }),
@@ -219,6 +220,7 @@ describe("server actions handed Bravo's IDs", () => {
     const iris = await r("@/app/(app)/customers/1099/efile/actions");
     const scans = await r("@/app/(app)/bills/scan/actions");
     const aiSet = await r("@/app/(app)/settings/ai/actions");
+    const texts = await r("@/app/(app)/payroll/texts-actions");
     const books = await r("@/app/(app)/bookkeeping/actions");
     const qb = await r("@/app/(app)/transactions/import/quickbooks-actions");
     const qbJournal = "Date,Type,Account,Debit,Credit\n01/02/2026,Check,Rent,5.00,\n,,Checking,,5.00\n";
@@ -293,6 +295,7 @@ describe("server actions handed Bravo's IDs", () => {
       ["fill Bravo's week automatically", schedule.autoFillAction, { entity: b.entityId, shop: b.locationId, week: "2027-01-04", hours: "9-17", perShift: "2" }],
       ["fill Bravo's shop from Alpha's company", schedule.autoFillAction, { entity: a.entityId, shop: b.locationId, week: "2027-01-04", hours: "9-17", perShift: "2" }],
       ["email Bravo's schedule", schedule.emailScheduleAction, { entity: b.entityId, shop: b.locationId, week: "2026-11-09" }],
+      ["text Bravo's schedule", schedule.textScheduleAction, { entity: b.entityId, shop: b.locationId, week: "2026-11-09" }],
       ["schedule target in Bravo's company", schedule.targetLaborAction, { entity: b.entityId, shop: b.locationId, week: "2026-11-09", target: "50" }],
       ["save timecards in Bravo's shop", timecards.saveTimecardsAction, { entity: b.entityId, shop: b.locationId, week: "2026-11-09" }],
       ["timecards from Bravo's schedule", timecards.copyScheduleAction, { entity: b.entityId, shop: b.locationId, week: "2026-11-09" }],
@@ -344,6 +347,7 @@ describe("server actions handed Bravo's IDs", () => {
       ["move Alpha's asset to Bravo's shop", assets.transferAssetAction, { asset: a.ids.assetId, date: "2026-12-01", to: b.locationId }],
       ["delete Bravo's asset", assets.deleteAssetAction, { asset: b.ids.assetId }],
       ["fetch Bravo's card deposits", cardDeposits.fetchDepositsAction, { entity: b.entityId }],
+      ["texts for Bravo's employee", texts.saveTextsAction, { id: B.employeeId, phone: "(217) 555-0142", on: "on" }],
       ["turn AI on (Alpha only)", aiSet.setAiConsentAction, { on: "yes", agree: "on", organizationId: b.organizationId }],
       ["set the AI limit (Alpha only)", aiSet.setAiCapAction, { cap: "99", organizationId: b.organizationId }],
       ["make a draft from Bravo's scanned bill", scans.draftFromScanAction, { doc: B.scanId, contactId: "", newVendor: "Taken over", issueDate: "2026-11-02", total: "10.00", accountId: a.ids.accountId }],
